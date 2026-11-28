@@ -20,7 +20,7 @@ const sign = (l) => (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.s
   <div class="window" data-tabs data-demo>
     <div class="top">
       <p id="demo-title"><strong>Demonstration</strong> Replay of a repository example. Not an app or an agent runtime.</p>
-      <button type="button" class="play" data-play hidden>Play walkthrough</button>
+      <button type="button" class="play" data-play>Play walkthrough</button>
     </div>
     <div class="rail">
       <div role="tablist" aria-label="Walkthrough stages">
@@ -65,7 +65,7 @@ const sign = (l) => (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.s
         <p><code>PASS</code> means no violation was detected. It is not acceptance: re-run the checks and read the diff.</p>
         <p class="small">Worth noticing as the reviewer: the two existing tests do not try a missing name.</p>
         <p class="gate"><strong>Gate 2</strong> A person accepts or sends back the result.</p>
-        <div class="decision" data-decision hidden>
+        <div class="decision" data-decision>
           <button type="button" data-answer="Accepted in this demonstration. In a real task, acceptance covers the revision you reviewed, and releases nothing.">Accept</button>
           <button type="button" data-answer="Sent back in this demonstration. The work stays yours to keep, change or discard.">Send back</button>
           <p role="status"></p>
@@ -74,12 +74,12 @@ const sign = (l) => (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.s
       </div>
     </div>
     <div class="bottom">
-      <button type="button" data-next hidden>Next stage</button>
+      <button type="button" data-next>Next stage</button>
     </div>
   </div>
 </figure>
 
-{/* Inline, so the controls are in place before first paint. */}
+{/* Inline, so the controls answer as soon as they show. Their place is set by CSS, before this runs. */}
 <script is:inline>
   {
     const demo = document.querySelector('[data-demo]');
@@ -90,14 +90,11 @@ const sign = (l) => (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.s
     const current = () => Number(demo.dataset.index ?? 0);
     let timer = 0;
     const stop = () => { window.clearInterval(timer); timer = 0; play.textContent = 'Play walkthrough'; };
-    next.hidden = false;
     next.addEventListener('click', () => { stop(); show((current() + 1) % count); });
     demo.querySelector('[role="tablist"]').addEventListener('pointerdown', stop);
     demo.querySelector('[role="tablist"]').addEventListener('keydown', stop);
     // Automatic advance is opt-in, ends at the last stage, and is not offered with reduced motion.
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-    play.hidden = reduce.matches;
-    reduce.addEventListener('change', () => { stop(); play.hidden = reduce.matches; });
+    window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', stop);
     play.addEventListener('click', () => {
       if (timer) return stop();
       show(0);
@@ -105,7 +102,6 @@ const sign = (l) => (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.s
       timer = window.setInterval(() => { show(current() + 1); if (current() === count - 1) stop(); }, 2200);
     });
     const decision = demo.querySelector('[data-decision]');
-    decision.hidden = false;
     for (const button of decision.querySelectorAll('button')) {
       button.addEventListener('click', () => {
         decision.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
@@ -123,15 +119,18 @@ const sign = (l) => (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.s
   .top strong { margin-right: 0.5rem; color: var(--sl-color-white); font-family: var(--sl-font-mono); font-weight: 600; }
   button { padding: 0.4rem 0.9rem; border: 1px solid var(--site-line); border-radius: 6px; background: transparent; color: var(--sl-color-white); font: inherit; font-size: var(--sl-text-sm); font-weight: 600; cursor: pointer; }
   button:hover { border-color: var(--sl-color-white); }
-  button[hidden], [data-decision][hidden] { display: none; }
+  /* Controls need scripts, and automatic advance is not offered with reduced motion. */
+  .play, .decision, .bottom { display: none; }
+  :global(html.js) .decision, :global(html.js) .bottom { display: flex; }
+  @media (prefers-reduced-motion: no-preference) { :global(html.js) .play { display: block; } }
 
   .plan { --tone: var(--tone-plan); }
   .build { --tone: var(--tone-build); }
   .verify { --tone: var(--tone-verify); }
   .human { --tone: var(--tone-human); }
 
-  .rail { display: none; }
-  .window[data-ready] .rail { display: block; border-bottom: 1px solid var(--sl-color-hairline); }
+  .rail { display: none; border-bottom: 1px solid var(--sl-color-hairline); }
+  :global(html.js) .rail { display: block; }
   [role='tablist'] { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
   [role='tab'] { display: flex; align-items: center; justify-content: center; gap: 0.5rem; margin: 0; padding: 0.85rem 0.15rem; border: 0; border-radius: 0; color: var(--sl-color-gray-3); font-size: 0.8125rem; }
   [role='tab'][aria-selected='true'] { color: var(--sl-color-white); background: color-mix(in srgb, var(--tone) 12%, transparent); }
@@ -141,10 +140,11 @@ const sign = (l) => (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.s
   .track span { display: block; height: 100%; width: calc(20% + var(--progress, 0) * 80%); background: var(--site-accent); }
 
   .stage { min-width: 0; margin: 0; padding: clamp(1rem, 3.5vw, 2.25rem); border-top: 3px solid var(--tone); }
-  .window[data-ready] .stages { display: grid; }
-  /* All stages share one cell, so the window keeps the height of the tallest and nothing jumps. */
-  .window[data-ready] .stage { grid-area: 1 / 1; visibility: hidden; border-top: 0; }
-  .window[data-ready] .stage[data-active='true'] { visibility: visible; }
+  :global(html.js) .stages { display: grid; }
+  /* All stages share one cell, so the window keeps the height of the tallest and nothing jumps. This applies from
+     the first paint, which can come before the script that selects a stage. */
+  :global(html.js) .stage { grid-area: 1 / 1; visibility: hidden; border-top: 0; }
+  :global(html.js) .window:not([data-ready]) .stage:first-child, .window[data-ready] .stage[data-active='true'] { visibility: visible; }
   h2 { margin: 0 0 0.75rem; color: var(--sl-color-white); font-size: clamp(1.25rem, 2.6vw, 1.75rem); letter-spacing: -0.025em; line-height: 1.25; }
   .stage p { margin: 0.5rem 0; color: var(--sl-color-gray-2); }
   .small { color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
@@ -162,11 +162,10 @@ const sign = (l) => (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.s
   .row.pass { color: var(--tone-verify); font-weight: 700; }
   .gate { display: inline-block; padding: 0.6rem 1rem; border-left: 3px solid var(--tone-human); background: color-mix(in srgb, var(--tone-human) 10%, transparent); }
   .gate strong { margin-right: 0.5rem; color: var(--tone-human); font-family: var(--sl-font-mono); }
-  .decision { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
+  .decision { flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
   .decision button[aria-pressed='true'] { border-color: var(--tone-human); background: color-mix(in srgb, var(--tone-human) 18%, transparent); }
   .decision p { flex-basis: 100%; min-height: 1.5em; margin: 0; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
-  .bottom { display: flex; justify-content: flex-end; padding: 0.625rem 1rem; border-top: 1px solid var(--sl-color-hairline); }
-  .bottom:has([hidden]) { display: none; }
+  .bottom { justify-content: flex-end; padding: 0.625rem 1rem; border-top: 1px solid var(--sl-color-hairline); }
 
   @media (prefers-reduced-motion: no-preference) {
     .track span { transition: width 400ms ease; }

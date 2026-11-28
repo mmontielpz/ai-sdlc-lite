@@ -290,9 +290,27 @@ test('brand page: every download is served and colours copy', async ({ page, con
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('#14B8A6');
 });
 
+// A slow phone can paint the demonstration before its script has run. It must already have its final shape.
+test('the demonstration has its final shape before its script runs', async ({ page }) => {
+  const shape = () => page.evaluate(() => ['.demo', '.demo .stages', '.demo .bottom']
+    .map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, Math.round(r.top), Math.round(r.height)]; }));
+  await page.goto('./', { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+  const ready = await shape();
+  await page.route((url) => url.pathname.endsWith('/'), async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/<script>(?:(?!<\/script>)[\s\S])*?\[data-(?:tabs|demo)\][\s\S]*?<\/script>/g, '');
+    await route.fulfill({ response, body });
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator('[data-demo][data-ready]')).toHaveCount(0);
+  expect(await shape()).toEqual(ready);
+});
+
 test('the homepage holds still while it loads on a slow processor', async ({ page }) => {
   const session = await page.context().newCDPSession(page);
-  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 10 });
   await page.addInitScript(() => {
     window.shift = 0;
     new PerformanceObserver((list) => list.getEntries().forEach((e) => { if (!e.hadRecentInput) window.shift += e.value; })).observe({ type: 'layout-shift', buffered: true });

@@ -81,9 +81,10 @@
 .home h3, .home dt { color: var(--sl-color-white); font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; }
 .home a { color: var(--sl-color-text-accent); text-underline-offset: 0.25em; }
 
-/* Hero: statement, actions, then the demonstration on a quiet engineering grid. */
+/* Hero: statement, actions, then the demonstration on a quiet engineering grid. The grid starts at a fixed height:
+   a percentage would move it while a slow page is still arriving. */
 .home .hero { position: relative; isolation: isolate; margin-top: clamp(1rem, 2.5vw, 1.75rem); }
-.home .hero::before { content: ''; position: absolute; z-index: -1; inset: 40% -1rem -3rem; background-image: radial-gradient(circle, var(--site-dot) 1px, transparent 1.5px); background-size: 24px 24px; mask-image: linear-gradient(transparent, #000 35%, #000 75%, transparent); }
+.home .hero::before { content: ''; position: absolute; z-index: -1; inset: 22rem -1rem -3rem; background-image: radial-gradient(circle, var(--site-dot) 1px, transparent 1.5px); background-size: 24px 24px; mask-image: linear-gradient(transparent, #000 35%, #000 75%, transparent); }
 .home .hero > * { margin: 0; }
 .home .hero .status { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; color: var(--sl-color-gray-3); font-family: var(--sl-font-mono); font-size: 0.8125rem; }
 .home .hero .status span { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--sl-color-white); font-weight: 600; }
@@ -168,6 +169,8 @@
 
 /* Narrow screens: two equal actions (GitHub stays in the header), shorter documentation entries. */
 @media (max-width: 29.99rem) {
+  /* Two lines whichever font is in use, so a late monospace face cannot push the page down. */
+  .home .hero .status { flex-direction: column; align-items: flex-start; }
   .home .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home .actions .button { padding-inline: 0.75rem; }
   .home .button.github { display: none; }

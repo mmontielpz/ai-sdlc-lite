@@ -79,14 +79,14 @@ const brownfield = [
   .stop { --tone: var(--tone-stop); }
 
   [role='tablist'] { display: none; }
-  .cases[data-ready] [role='tablist'] { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.5rem; }
+  :global(html.js) [role='tablist'] { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.5rem; }
   [role='tab'] { margin: 0; padding: 0.55rem 0.9rem; border: 1px solid var(--site-line); border-radius: 999px; background: transparent; color: var(--sl-color-gray-3); font: inherit; font-size: var(--sl-text-sm); font-weight: 600; cursor: pointer; }
   [role='tab'][aria-selected='true'] { border-color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); color: var(--sl-color-white); }
-  .cases[data-ready] { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .cases[data-ready] [role='tablist'] { grid-row: 1; }
+  :global(html.js) .cases { display: grid; grid-template-columns: minmax(0, 1fr); }
+  :global(html.js) [role='tablist'] { grid-row: 1; }
   .case { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem 3rem; margin: 0 0 1.5rem; padding: clamp(1.25rem, 3.5vw, 2.5rem); border: 1px solid var(--sl-color-hairline); border-radius: 14px; background: var(--site-raised); box-shadow: var(--site-shadow); }
-  .cases[data-ready] .case { grid-area: 2 / 1; margin: 0; visibility: hidden; }
-  .cases[data-ready] .case[data-active='true'] { visibility: visible; }
+  :global(html.js) .case { grid-area: 2 / 1; margin: 0; visibility: hidden; }
+  :global(html.js) .cases:not([data-ready]) [role='tablist'] + .case, .cases[data-ready] .case[data-active='true'] { visibility: visible; }
   .about, .show { min-width: 0; margin: 0; }
   p, h3, ul, ol, pre { margin: 0; }
   .kind { display: inline-block; padding: 0.2rem 0.6rem; border-left: 3px solid var(--tone); background: color-mix(in srgb, var(--tone) 12%, transparent); color: var(--sl-color-white); font-family: var(--sl-font-mono); font-size: 0.75rem; }
