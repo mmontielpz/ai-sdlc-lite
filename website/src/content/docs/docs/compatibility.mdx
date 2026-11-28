@@ -1,0 +1,42 @@
+---
+title: Compatibility and releases
+sidebar:
+  label: Compatibility
+description: "Which agents and platforms have evidence, at which versions, and what has been released."
+---
+
+import Compatibility from '../../../components/Compatibility.astro';
+import { distribution } from '../../../lib/compat.mjs';
+import { doc } from '../../../lib/links.mjs';
+
+Each word below means a different strength of evidence. A version appears only where the repository records it; a newer version of an agent is not covered.
+
+| Word | Meaning |
+| --- | --- |
+| Documented | The repository describes how to set it up. Nothing was run to prove it. |
+| Observed | A specific behaviour was seen at the stated version. |
+| Tested | A recorded run with commands and a result. |
+| Qualified | A recorded deep run. **No agent is qualified today.** |
+| Not tested | No record. Do not assume it works. |
+
+## Releases and versions
+
+**No release is published.** Install from source, at a commit you have reviewed.
+
+<Compatibility part="versions" />
+
+Releases and registries were checked on {distribution.checkedOn}. The <a href={distribution.unrelated.url}><code>{distribution.unrelated.package}</code></a> package on {distribution.unrelated.name} belongs to an unrelated project: installing it does not install AI-SDLC Lite.
+
+## Agents
+
+<Compatibility part="agents" />
+
+AI-SDLC Lite is not a plugin and does not start these agents. Sources: <a href={doc('QUALIFICATION_MATRIX.md')}>qualification matrix</a>, <a href={doc('QUALIFICATION.md')}>historical qualification records</a> and the <a href={doc('adapters/README.md')}>adapter declarations</a>.
+
+## Model providers
+
+The command-line tool calls no model and no provider. Which models your agent can use is decided by that agent, and AI-SDLC Lite has qualified none. The one recorded smoke run names its model above.
+
+## Platforms
+
+<Compatibility part="platforms" />

@@ -1,37 +1,38 @@
 ---
-// Logos only where the owner's published terms allow it (recorded in src/data/assets.json); otherwise names as text.
-import { basePath, doc, repoUrl } from '../lib/links.mjs';
+// Names as typography, grouped by the evidence the repository holds. Logos only where the owner's published terms
+// allow it (recorded in src/data/assets.json). Status and versions come from src/lib/compat.mjs.
+import { agents } from '../lib/compat.mjs';
+import { basePath, doc, page, repoUrl } from '../lib/links.mjs';
 
-const agents = [
-  { name: 'Claude Code', level: 'Primary target', tone: 'verify', evidence: 'Skill target. Experimental smoke run, operator-orchestrated; independent qualification is pending.' },
-  { name: 'Codex', level: 'Historical observation', tone: 'plan', evidence: 'An explicit Skill invocation was observed once. Not verified.' },
-  { name: 'GitHub Copilot CLI', level: 'Historical observation', tone: 'plan', evidence: 'Adding a project Skill was observed. Not verified.' },
-  { name: 'Google Antigravity', level: 'Untested', tone: 'none', evidence: 'No tested integration.' },
-];
 const file = (name) => `${basePath}/ecosystem/${name}`;
+const notes = {
+  'Smoke tested': 'Operator-orchestrated. Not independently qualified.',
+  'Observed once': 'Earlier observation. Not verified.',
+  'Not tested': 'No record. Do not assume it works.',
+};
 ---
 <div class="ecosystem">
   <ul class="agents">
-    {agents.map((a) => (
-      <li class={a.tone}><h3>{a.name}</h3><p class="level">{a.level}</p><p>{a.evidence}</p></li>
+    {agents().map((a) => (
+      <li class={a.tone}>
+        <h3>{a.name}</h3>
+        <p class="level">{a.level}{a.version ? ` · ${a.version}` : ''}</p>
+        <p class="detail">{notes[a.level]}</p>
+      </li>
     ))}
   </ul>
 
-  <h3 class="sub">Built on familiar tools</h3>
-  <ul class="foundations">
-    <li><span class="icon"><img src={file('python.svg')} alt="" width="27" height="32" /></span><span><strong>Python</strong>3.9+, standard library only</span></li>
-    <li><span class="icon text" aria-hidden="true">±</span><span><strong>Git</strong>The record of what changed</span></li>
-    <li><span class="icon text" aria-hidden="true">$_</span><span><strong>Linux</strong>The platform tested so far</span></li>
+  <ul class="foundations" aria-label="Built on">
+    <li><img src={file('python.svg')} alt="" width="17" height="20" />Python 3.9+, standard library only</li>
+    <li>Git records what changed</li>
+    <li>Tested on Linux</li>
     <li>
-      <a href={repoUrl}>
-        <span class="icon"><img class="on-dark" src={file('github-white.svg')} alt="" width="28" height="28" /><img class="on-light" src={file('github-black.svg')} alt="" width="28" height="28" /></span>
-        <span><strong>GitHub</strong>Source and CI for this project</span>
-      </a>
+      <a href={repoUrl}><img class="on-dark" src={file('github-white.svg')} alt="" width="18" height="18" /><img class="on-light" src={file('github-black.svg')} alt="" width="18" height="18" />Source on GitHub</a>
     </li>
   </ul>
   <p class="note">
-    Names and logos belong to their owners. No partnership, sponsorship or endorsement is implied, and none of these products includes AI-SDLC Lite.
-    {' '}<a href={doc('website/src/data/assets.json')}>Logo sources and terms</a> · <a href={doc('QUALIFICATION_MATRIX.md')}>Qualification matrix</a>
+    <a href={page('compatibility')}>Compatibility and releases</a>. Names belong to their owners; no partnership or endorsement is implied.
+    {' '}<a href={doc('website/src/data/assets.json')}>Logo sources and terms</a>
   </p>
 </div>
 
@@ -40,29 +41,29 @@ const file = (name) => `${basePath}/ecosystem/${name}`;
   .plan { --tone: var(--tone-plan); }
   .none { --tone: var(--site-line); }
   ul { margin: 0; padding: 0; list-style: none; }
-  li { margin: 0; }
-  h3, p { margin: 0; }
-  .agents, .foundations { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
-  .agents li { padding-top: 1rem; border-top: 3px solid var(--tone); }
-  .agents h3 { color: var(--sl-color-white); font-size: 1.125rem; }
-  .level { margin-top: 0.5rem; color: var(--sl-color-white); font-family: var(--sl-font-mono); font-size: 0.75rem; }
-  .level + p { margin-top: 0.5rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
-  .sub { margin-top: 3.5rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); font-weight: 600; }
-  .foundations { gap: 1rem 1.5rem; margin-top: 1rem; }
-  .foundations li > span:last-child, .foundations a span:last-child { min-width: 0; }
-  .foundations li, .foundations a { display: flex; align-items: center; gap: 0.875rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
-  .foundations a { text-decoration: none; }
-  .foundations a:hover strong { text-decoration: underline; text-underline-offset: 0.3em; }
-  strong { display: block; color: var(--sl-color-white); font-size: 1rem; }
-  .icon { display: grid; flex: none; place-items: center; width: 3.25rem; height: 3.25rem; border-radius: 10px; background: var(--site-surface); }
-  .icon img { display: block; margin: 0; }
-  .text { color: var(--sl-color-white); font-family: var(--sl-font-mono); font-weight: 600; }
+  li, h3, p { margin: 0; }
+  .agents { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+  .agents li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.15rem 0.75rem; padding: 0.8rem 1rem; border: 1px solid var(--sl-color-hairline); border-left: 3px solid var(--tone); border-radius: 0 10px 10px 0; background: var(--site-raised); }
+  h3 { color: var(--sl-color-white); font-size: 1.125rem; letter-spacing: -0.02em; }
+  .level { color: var(--sl-color-gray-2); font-family: var(--sl-font-mono); font-size: 0.75rem; }
+  .detail { flex-basis: 100%; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
+  .none .detail { display: none; }
+  .foundations { display: flex; flex-wrap: wrap; gap: 0.5rem 1.75rem; margin-top: 1.5rem; padding-block: 0.75rem; border-block: 1px solid var(--sl-color-hairline); }
+  .foundations li, .foundations a { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.25rem; color: var(--sl-color-gray-2); font-size: var(--sl-text-sm); }
+  .foundations a { color: var(--sl-color-text-accent); text-underline-offset: 0.25em; }
+  img { display: block; margin: 0; }
   .on-light { display: none !important; }
   :global(:root[data-theme='light']) .on-light { display: block !important; }
   :global(:root[data-theme='light']) .on-dark { display: none; }
-  .note { margin-top: 2rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
+  .note { margin-top: 1rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
   a { color: var(--sl-color-text-accent); }
-  /* Four of each: one, two or four per row, never an orphan. */
-  @media (min-width: 34rem) { .agents, .foundations { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (min-width: 64rem) { .agents, .foundations { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  /* Five names: wide screens show them in one row, tablets in a three-and-two grid without a lone card. */
+  @media (min-width: 40rem) {
+    .agents { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .agents li { grid-column: span 2; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; border-left-width: 1px; border-top: 3px solid var(--tone); border-radius: 0 0 10px 10px; }
+    .agents li:nth-child(n + 4) { grid-column: span 3; }
+    .detail { flex-basis: auto; }
+    .none .detail { display: block; }
+  }
+  @media (min-width: 72rem) { .agents { grid-template-columns: repeat(5, minmax(0, 1fr)); } .agents li, .agents li:nth-child(n + 4) { grid-column: auto; } }
 </style>

@@ -76,6 +76,9 @@ test('keyboard: skip link, installation tabs and verification outcome', async ({
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
 
+  const more = page.locator('summary', { hasText: 'Install the CLI and connect your agent' });
+  await more.focus();
+  await page.keyboard.press('Enter');
   const first = page.getByRole('tab', { name: 'Claude Code' });
   await first.focus();
   await page.keyboard.press('ArrowRight');

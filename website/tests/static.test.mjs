@@ -42,13 +42,32 @@ test('local links and assets carry the base path and exist', () => {
   assert.ok(checked > 5);
 });
 
+const styles = (html) => [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n');
+
 test('stylesheet asset references carry the base path', () => {
-  for (const file of files.filter((f) => f.endsWith('.css'))) {
-    for (const [, url] of readFileSync(file, 'utf8').matchAll(/url\(["']?([^"')]+)/g)) {
-      if (url.startsWith('data:')) continue;
+  const sheets = [...files.filter((f) => f.endsWith('.css')).map((f) => [f, readFileSync(f, 'utf8')]), ...pages.map((p) => [p.file, styles(p.html)])];
+  let checked = 0;
+  for (const [file, css] of sheets) {
+    for (const [, url] of css.matchAll(/url\(["']?([^"')]+)/g)) {
+      if (/^(data:|#)/.test(url)) continue;
       assert.ok(url.startsWith(`${basePath}/`), `${file}: ${url}`);
       assert.ok(existsSync(join(dist, url.slice(basePath.length))), `${file}: ${url} does not exist`);
+      checked += 1;
     }
+  }
+  assert.ok(checked > pages.length);
+});
+
+test('every page carries its screen styles, so a failed or stale stylesheet cannot leave it unstyled', () => {
+  for (const { file, html } of pages) {
+    for (const [link] of html.matchAll(/<link [^>]*rel="stylesheet"[^>]*>/g)) assert.match(link, /media="print"/, `${file}: ${link}`);
+    const css = styles(html);
+    assert.match(css, /@layer starlight/, file);
+    assert.match(css, /--site-accent/, file);
+    assert.match(css, /\.no-layers/, file);
+    assert.ok(html.includes("classList.add('no-layers')"), file);
+    // Range syntax such as (width>=50em) is ignored by browsers released before 2022 to 2023.
+    assert.doesNotMatch(css, /@media[^{]*\((?:width|height)\s*[<>]/, file);
   }
 });
 
@@ -81,6 +100,22 @@ test('version and status come from the repository', () => {
   assert.match(text, /no release published/);
 });
 
+test('compatibility statements match the repository records', () => {
+  const page = pages.find((p) => p.file === join(dist, 'docs', 'compatibility', 'index.html'));
+  const shown = textOf(page.html);
+  for (const id of ['claude-code', 'codex', 'copilot']) {
+    const record = JSON.parse(readFileSync(join(repo, `adapters/agents/${id}/provider-adapter.json`), 'utf8'));
+    assert.ok(shown.includes(record.provider_version.observed), `${id} observed version`);
+  }
+  const smoke = readFileSync(join(repo, 'README.md'), 'utf8').match(/Claude Code \(`([\d.]+)`, Linux\)/)[1];
+  assert.ok(shown.includes(`Smoke tested · ${smoke}`) && text.includes(`Smoke tested · ${smoke}`));
+  for (const statement of ['No agent is qualified today', 'No release is published', 'belongs to an unrelated project', 'calls no model', 'The website version is not a framework release']) {
+    assert.ok(shown.includes(statement), `missing: ${statement}`);
+  }
+  assert.ok(shown.includes(JSON.parse(readFileSync('package.json', 'utf8')).version));
+  assert.match(page.html, /<code data-revision[^>]*>[0-9a-f]{12}<\/code>|Revision not recorded\./);
+});
+
 test('required limitations are stated', () => {
   for (const statement of [
     'No benchmark has been run',
@@ -90,7 +125,7 @@ test('required limitations are stated', () => {
     'There is no plugin or editor extension',
     'nothing is published to a package index',
     'Documented workflow · not qualified',
-    'No partnership, sponsorship or endorsement is implied',
+    'no partnership or endorsement is implied',
     'No tested integration',
     'is not a plugin and does not run it',
   ]) assert.ok(text.includes(statement), `missing: ${statement}`);

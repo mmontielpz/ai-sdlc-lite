@@ -10,6 +10,9 @@ const runs = [
   { title: 'After', line: afterLine, results: after, kind: 'add' },
 ];
 const readable = (name) => name.replace(/^test_/, '').replaceAll('_', ' ');
+const score = (run) => run.results.filter((r) => r.passed).length;
+// The table pairs the two runs row by row, so they must list the same tests in the same order.
+if (before.map((r) => r.name).join() !== after.map((r) => r.name).join()) throw new Error('the two runs differ in their tests');
 const feature = [
   ['plan', 'Bound', 'One observable outcome, its paths and its checks.'],
   ['human', 'Gate 1', 'You approve the plan once.'],
@@ -39,14 +42,19 @@ const brownfield = [
         {s.id === 'bug-fixing' && (
           <div class="runs">
             {runs.map((run) => (
-              <div>
-                <p class="label">{run.title} <strong>{run.results.filter((r) => r.passed).length} of {run.results.length} pass</strong></p>
+              <div class="run">
+                <p class="label">{run.title} <strong>{score(run)} of {run.results.length} pass</strong></p>
                 <pre><code class={run.kind}>{run.line}</code></pre>
-                <ul>
-                  {run.results.map((r) => <li class={r.passed ? 'ok' : 'fail'}><span aria-hidden="true">{r.passed ? '✓' : '✕'}</span> {readable(r.name)}<span class="sr-only">: {r.passed ? 'passes' : 'fails'}</span></li>)}
-                </ul>
               </div>
             ))}
+            <table>
+              <thead><tr><th scope="col">Test</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+              <tbody>
+                {before.map((r, i) => (
+                  <tr><th scope="row">{readable(r.name)}</th>{[r, after[i]].map((x) => <td class={x.passed ? 'ok' : 'fail'}><span aria-hidden="true">{x.passed ? '✓' : '✕'}</span><span class="sr-only">{x.passed ? 'passes' : 'fails'}</span></td>)}</tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
         {s.id === 'feature-implementation' && (
@@ -72,30 +80,34 @@ const brownfield = [
 
   [role='tablist'] { display: none; }
   .cases[data-ready] [role='tablist'] { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.5rem; }
-  [role='tab'] { margin: 0; padding: 0.55rem 1.1rem; border: 1px solid var(--site-line); border-radius: 999px; background: transparent; color: var(--sl-color-gray-3); font: inherit; font-size: var(--sl-text-sm); font-weight: 600; cursor: pointer; }
+  [role='tab'] { margin: 0; padding: 0.55rem 0.9rem; border: 1px solid var(--site-line); border-radius: 999px; background: transparent; color: var(--sl-color-gray-3); font: inherit; font-size: var(--sl-text-sm); font-weight: 600; cursor: pointer; }
   [role='tab'][aria-selected='true'] { border-color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); color: var(--sl-color-white); }
   .cases[data-ready] { display: grid; grid-template-columns: minmax(0, 1fr); }
   .cases[data-ready] [role='tablist'] { grid-row: 1; }
-  .case { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem 3rem; margin: 0 0 1.5rem; padding: clamp(1.25rem, 3.5vw, 2.5rem); border: 1px solid var(--sl-color-hairline); border-radius: 14px; background: var(--site-raised); box-shadow: var(--site-shadow); }
+  .case { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem 3rem; margin: 0 0 1.5rem; padding: clamp(1.25rem, 3.5vw, 2.5rem); border: 1px solid var(--sl-color-hairline); border-radius: 14px; background: var(--site-raised); box-shadow: var(--site-shadow); }
   .cases[data-ready] .case { grid-area: 2 / 1; margin: 0; visibility: hidden; }
   .cases[data-ready] .case[data-active='true'] { visibility: visible; }
   .about, .show { min-width: 0; margin: 0; }
   p, h3, ul, ol, pre { margin: 0; }
   .kind { display: inline-block; padding: 0.2rem 0.6rem; border-left: 3px solid var(--tone); background: color-mix(in srgb, var(--tone) 12%, transparent); color: var(--sl-color-white); font-family: var(--sl-font-mono); font-size: 0.75rem; }
-  h3 { margin-top: 1.25rem; color: var(--sl-color-white); font-size: clamp(1.35rem, 2.6vw, 1.75rem); letter-spacing: -0.025em; line-height: 1.25; }
+  h3 { margin-top: 0.875rem; color: var(--sl-color-white); font-size: clamp(1.35rem, 2.6vw, 1.75rem); letter-spacing: -0.025em; line-height: 1.25; }
   .about p + p, .about h3 + p { margin-top: 0.75rem; color: var(--sl-color-gray-3); }
   a { color: var(--sl-color-text-accent); text-underline-offset: 0.25em; }
-  .runs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1.25rem; }
-  .runs > div { min-width: 0; margin: 0; }
+  .runs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 0 1.25rem; }
+  .run { min-width: 0; margin: 0; }
   .label { color: var(--sl-color-gray-3); font-family: var(--sl-font-mono); font-size: 0.8125rem; }
   .label strong { margin-left: 0.5rem; color: var(--sl-color-white); }
-  pre { margin-block: 0.75rem; padding: 0.75rem 0; border-radius: 8px; background: var(--sl-color-bg); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-  code { display: block; padding: 0 0.75rem; background: transparent; color: var(--sl-color-white); font-family: var(--sl-font-mono); }
-  code.add { box-shadow: inset 3px 0 var(--tone-verify); }
-  code.del { box-shadow: inset 3px 0 var(--tone-stop); }
+  pre { margin-block: 0.5rem 0.75rem; padding: 0.6rem 0; border-radius: 8px; background: var(--sl-color-bg); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  code { display: block; padding: 0 0.75rem; border-left: 3px solid transparent; background: transparent; color: var(--sl-color-white); font-family: var(--sl-font-mono); }
+  code.add { border-left-color: var(--tone-verify); }
+  code.del { border-left-color: var(--tone-stop); }
   ul, ol { padding: 0; list-style: none; }
-  .runs li { margin: 0; padding-block: 0.3rem; color: var(--sl-color-gray-2); font-size: var(--sl-text-sm); }
-  .runs li span[aria-hidden] { display: inline-block; width: 1.25rem; font-weight: 700; }
+  table { grid-column: 1 / -1; width: 100%; margin: 0.25rem 0 0; border-collapse: collapse; font-size: var(--sl-text-sm); }
+  th, td { padding: 0.35rem 0; border-bottom: 1px solid var(--sl-color-hairline); text-align: left; }
+  thead th { color: var(--sl-color-gray-3); font-family: var(--sl-font-mono); font-size: 0.75rem; font-weight: 600; }
+  thead th + th, td { width: 4.5rem; text-align: center; }
+  tbody th { color: var(--sl-color-gray-2); font-weight: 400; }
+  td span[aria-hidden] { font-weight: 700; }
   .ok span[aria-hidden] { color: var(--tone-verify); }
   .fail span[aria-hidden] { color: var(--tone-stop); }
   .flow { display: grid; gap: 0.5rem; }

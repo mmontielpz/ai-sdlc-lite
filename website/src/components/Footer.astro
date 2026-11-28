@@ -1,10 +1,11 @@
 ---
 import Pagination from 'virtual:starlight/components/Pagination';
 import ThemeSelect from 'virtual:starlight/components/ThemeSelect';
-import { basePath, doc, repoUrl } from '../lib/links.mjs';
+import { basePath, doc, page, repoUrl } from '../lib/links.mjs';
 import { version } from '../lib/canonical.mjs';
 const links = [
   ['GitHub', repoUrl],
+  ['Compatibility', page('compatibility')],
   ['Brand assets', `${basePath}/brand/`],
   ['Qualification', doc('QUALIFICATION_MATRIX.md')],
   ['Security', doc('SECURITY.md')],

@@ -34,11 +34,69 @@
     }
   ],
   "shownAsText": [
-    { "name": "Claude Code", "reason": "Anthropic's trademark guidelines require approval in advance.", "terms": "https://www.anthropic.com/legal/trademark-guidelines" },
-    { "name": "Codex", "reason": "Permission for naming a third-party tool with the OpenAI logo is unclear.", "terms": "https://openai.com/brand/" },
-    { "name": "GitHub Copilot", "reason": "No permission found for showing the Copilot logo to name a tool.", "terms": "https://brand.github.com/foundations/logo" },
-    { "name": "Google Antigravity", "reason": "Google's brand resources require an application; permission is unclear.", "terms": "https://about.google/brand-resource-center/" },
-    { "name": "Git", "reason": "The logo is CC BY 3.0, but the trademark permission is worded for \"[Product Name] for Git\"; its application here is uncertain.", "terms": "https://git-scm.com/about/trademark" },
-    { "name": "Linux", "reason": "Logo use needs written permission or is not addressed.", "terms": "https://www.linuxfoundation.org/legal/trademark-usage" }
-  ]
+    {
+      "name": "Claude Code",
+      "owner": "Anthropic",
+      "reason": "Trademarks only in materials approved beforehand.",
+      "terms": "https://www.anthropic.com/legal/trademark-guidelines"
+    },
+    {
+      "name": "OpenAI Codex",
+      "owner": "OpenAI",
+      "reason": "Logo use without permission or outside OpenAI's terms is not allowed.",
+      "terms": "https://openai.com/brand/"
+    },
+    {
+      "name": "GitHub Copilot",
+      "owner": "GitHub",
+      "reason": "Logos need prior written permission outside the listed uses; naming a tool is not one of them.",
+      "terms": "https://brand.github.com/foundations/logo"
+    },
+    {
+      "name": "Google Antigravity",
+      "owner": "Google",
+      "reason": "A press kit is offered without usage terms; permission is unclear.",
+      "terms": "https://antigravity.google/press"
+    },
+    {
+      "name": "Gemini CLI",
+      "owner": "Google",
+      "reason": "Plain-text references are allowed; logos and product icons need permission.",
+      "terms": "https://about.google/brand-resource-center/guidance/"
+    },
+    {
+      "name": "Git",
+      "owner": "Software Freedom Conservancy",
+      "reason": "The logo is CC BY 3.0, but the trademark permission is worded for \"[Product Name] for Git\"; its application here is uncertain.",
+      "terms": "https://git-scm.com/about/trademark"
+    },
+    {
+      "name": "Linux",
+      "owner": "Linus Torvalds, managed by the Linux Foundation",
+      "reason": "Logo use needs written permission or is not addressed.",
+      "terms": "https://www.linuxfoundation.org/legal/trademark-usage"
+    }
+  ],
+  "providersNotShown": {
+    "reason": "AI-SDLC Lite calls no model provider and has no provider integration, so no provider is listed as part of the ecosystem. Their logo terms were still read: each requires approval or permission.",
+    "reviewed": [
+      {
+        "name": "Anthropic",
+        "terms": "https://www.anthropic.com/legal/trademark-guidelines"
+      },
+      {
+        "name": "OpenAI",
+        "terms": "https://openai.com/brand/"
+      },
+      {
+        "name": "Google",
+        "terms": "https://about.google/brand-resource-center/guidance/"
+      },
+      {
+        "name": "NVIDIA",
+        "terms": "https://www.nvidia.com/en-us/about-nvidia/legal-info/logo-brand-usage/"
+      }
+    ]
+  },
+  "reviewed": "2026-11-28"
 }

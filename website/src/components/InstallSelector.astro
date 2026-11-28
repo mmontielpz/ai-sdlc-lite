@@ -2,12 +2,14 @@
 import { TabItem, Tabs } from '@astrojs/starlight/components';
 import CodeBlock from './CodeBlock.astro';
 import { codeBlock, pick } from '../lib/canonical.mjs';
+import { claudeSmoke } from '../lib/compat.mjs';
 import { doc } from '../lib/links.mjs';
 
 // Commands are lines of docs/QUICKSTART.md, read at build time.
 const preview = codeBlock('docs/QUICKSTART.md', '2. Initialize a Target Repository', 0);
 const claude = pick(codeBlock('docs/QUICKSTART.md', '2. Initialize a Target Repository', 1),
   'ai-sdlc init --repo /path/to/repo --target claude-code --apply', 'ai-sdlc init --repo /path/to/repo --target claude-code --check');
+const smoke = claudeSmoke();
 const others = [
   { label: 'Codex', evidence: 'Limited, historical observation of an explicit Skill invocation. Automatic discovery is unverified.' },
   { label: 'Copilot CLI', evidence: 'Limited, historical observation of adding a project Skill. No recorded smoke run.' },
@@ -17,7 +19,7 @@ const others = [
 <div class="install">
   <Tabs>
     <TabItem label="Claude Code">
-      <p class="level"><strong>Documented.</strong> Experimental smoke run on Linux with version 2.1.329, operator-orchestrated; independent qualification is pending.</p>
+      <p class="level"><strong>Documented.</strong> Experimental smoke run on {smoke.platform} with version {smoke.version}, operator-orchestrated; independent qualification is pending.</p>
       <CodeBlock code={claude} />
     </TabItem>
     {others.map((agent) => (

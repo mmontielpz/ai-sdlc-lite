@@ -83,26 +83,29 @@ const lifecycle = [
       <p>Linux, Python 3.9+ and Git. Built from source; nothing is published to a package index.</p>
       <p><a href={page('installation')}>Full installation guide</a></p>
     </div>
-    <ol class="steps">
-      <li>
-        <h3>Run a real example</h3>
-        <CodeBlock code={attempt} />
-        <p class="note">Runs the five tests of the repaired bug-fix example. Nothing is installed.</p>
-      </li>
-      <li>
-        <h3>Build the wheel</h3>
-        <CodeBlock code={build} />
-        <p class="note">Replace <code>&lt;reviewed-commit&gt;</code> with the commit you reviewed.</p>
-      </li>
-      <li>
-        <h3>Install it</h3>
-        <CodeBlock code={install(2)} />
-      </li>
-      <li>
-        <h3>Connect your agent</h3>
-        <InstallSelector />
-      </li>
-    </ol>
+    <div class="try">
+      <h3>Run a real example</h3>
+      <CodeBlock code={attempt} />
+      <p class="note">Runs the five tests of the repaired bug-fix example. Nothing is installed.</p>
+      <details class="more">
+        <summary><span>Install the CLI and connect your agent</span></summary>
+        <ol class="steps">
+          <li>
+            <h3>Build the wheel</h3>
+            <CodeBlock code={build} />
+            <p class="note">Replace <code>&lt;reviewed-commit&gt;</code> with the commit you reviewed.</p>
+          </li>
+          <li>
+            <h3>Install it</h3>
+            <CodeBlock code={install(2)} />
+          </li>
+          <li>
+            <h3>Connect your agent</h3>
+            <InstallSelector />
+          </li>
+        </ol>
+      </details>
+    </div>
   </section>
 
   <section aria-labelledby="documentation" data-animate="reveal">

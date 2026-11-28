@@ -1,6 +1,7 @@
 {
   "name": "ai-sdlc-lite-website",
   "private": true,
+  "version": "1.1.0",
   "type": "module",
   "engines": {
     "node": ">=24.8"
