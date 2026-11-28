@@ -1,5 +1,6 @@
 // Checks on the built output and its claims. Run after `npm run build`.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -89,15 +90,42 @@ test('required limitations are stated', () => {
     'There is no plugin or editor extension',
     'nothing is published to a package index',
     'Documented workflow · not qualified',
+    'No partnership, sponsorship or endorsement is implied',
+    'No tested integration',
+    'is not a plugin and does not run it',
   ]) assert.ok(text.includes(statement), `missing: ${statement}`);
   // The detail behind these summaries lives in the canonical documents the page links to.
   for (const path of ['QUALIFICATION_MATRIX.md']) assert.ok(home.includes(`${repoUrl}/blob/main/${path}`), path);
 });
 
 test('the verification excerpts are the real output of the bounded example', () => {
-  for (const [name, output] of Object.entries(exampleOutput())) {
+  const { outputs, demo } = exampleOutput();
+  for (const [name, output] of Object.entries(outputs)) {
     assert.equal(readFileSync(`src/data/verify-${name}.txt`, 'utf8'), output, `${name}: run node scripts/example-output.mjs --write`);
   }
+  assert.deepEqual(JSON.parse(readFileSync('src/data/demo.json', 'utf8')), demo, 'demo data: run node scripts/example-output.mjs --write');
+});
+
+test('the demonstration is labelled, and its statements about the example hold', () => {
+  for (const statement of ['Demonstration', 'Not an app or an agent runtime', 'It is not acceptance', 'the two existing tests do not try a missing name']) {
+    assert.ok(text.includes(statement), `missing: ${statement}`);
+  }
+  assert.doesNotMatch(readFileSync(join(repo, 'examples/first-five-minutes/tests/test_greeter.py'), 'utf8'), /None|greet\(\)/);
+});
+
+test('third-party logos are the recorded official files, used locally, with their terms', () => {
+  const assets = JSON.parse(readFileSync('src/data/assets.json', 'utf8'));
+  assert.deepEqual(readdirSync('public/ecosystem').sort(), assets.used.map((a) => a.file.split('/').pop()).sort());
+  for (const asset of assets.used) {
+    assert.equal(createHash('sha256').update(readFileSync(asset.file)).digest('hex'), asset.sha256, asset.file);
+    for (const key of ['owner', 'source', 'terms', 'permission', 'use', 'retrieved']) assert.ok(asset[key], `${asset.file}: ${key}`);
+    assert.doesNotMatch(readFileSync(asset.file, 'utf8'), /<script|\son\w+=|<foreignObject|href="(?!#)/, asset.file);
+  }
+  // The GitHub mark only appears inside links to this repository.
+  const links = [...home.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(?:(?!<\/a>)[\s\S])*?<\/a>/g)].filter((m) => m[0].includes('/ecosystem/github-'));
+  assert.ok(links.length >= 2);
+  for (const [, href] of links) assert.equal(href, repoUrl);
+  assert.equal((home.match(/\/ecosystem\/github-/g) ?? []).length, links.length * 2);
 });
 
 test('every documentation page is built, linked from the homepage and searchable', () => {

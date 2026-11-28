@@ -7,6 +7,12 @@ const repoRoot = resolve(process.cwd(), '..');
 const fail = (what) => { throw new Error(`canonical content not found: ${what}`); };
 export const read = (path) => readFileSync(resolve(repoRoot, path), 'utf8');
 
+/** The README's one-sentence statement of the problem. */
+export const problem = () => {
+  const line = read('README.md').split('\n').find((l) => l.startsWith('AI coding agents can ')) ?? fail('README problem');
+  return `${plain(line.split('. ')[0])}.`;
+};
+
 export const version = () => read('pyproject.toml').match(/^version = "([^"]+)"/m)?.[1] ?? fail('pyproject version');
 
 /** Inline Markdown to plain text. */

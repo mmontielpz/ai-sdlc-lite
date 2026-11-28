@@ -27,6 +27,7 @@ export default defineConfig({
         '@fontsource-variable/inter', '@fontsource-variable/jetbrains-mono', './src/styles/theme.css', './src/styles/motion.css',
       ],
       components: {
+        Head: './src/components/Head.astro',
         Header: './src/components/Header.astro',
         Footer: './src/components/Footer.astro',
         PageTitle: './src/components/PageTitle.astro',

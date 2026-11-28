@@ -17,6 +17,9 @@ npx playwright install chromium    # once, before the browser checks
 
 ## Content rules
 
+- The homepage demonstration replays `examples/first-five-minutes`, and the bug-fix use case shows `examples/small-fix`. Their contract, diff, test and verification data in `src/data/` are regenerated and compared by the static check. It must stay labelled a demonstration: nothing runs in the browser.
+- Third-party logos are added only when the owner's published terms allow the use; record source, terms, quoted permission and digest in `src/data/assets.json`, keep the file unmodified, and otherwise show the name as text. Imply no partnership or support.
+- Semantic accents (`--tone-plan`, `-build`, `-verify`, `-human`, `-stop`) mean planning, agent work, verification, human decisions and exceptions; they are interface colors, not brand colors.
 - The homepage stays short. Documentation pages under `src/content/docs/docs/` summarise and link to canonical documents; do not copy those in full.
 - Read at build time (`src/lib/canonical.mjs`): the version, install and verification commands from `docs/QUICKSTART.md`, example source and commands, autonomy levels, research track titles and the public roadmap. If their structure changes, the build fails.
 - Other wording, including agent evidence on the installation selector and the use-case labels, is written by hand. Review it when the qualification matrix or project status changes.
@@ -31,7 +34,7 @@ npx playwright install chromium    # once, before the browser checks
 
 ## Motion
 
-Motion is defined in `src/styles/motion.css` and started by `src/components/Motion.astro`: the mark's entrance, section reveals and one lifecycle sequence. Each runs once; nothing loops. With reduced motion, or without JavaScript, content shows in its final state.
+Motion is defined in `src/styles/motion.css`, started by `src/components/Motion.astro` (logo entrance, section reveals, one lifecycle sequence) and, for tab changes, scoped to the demonstration and use cases. Each runs once; nothing loops. The walkthrough advances only after the reader presses Play, can be paused, stops at the last stage and is not offered with reduced motion. With reduced motion, or without JavaScript, content shows in its final state.
 
 ## Checks and their limits
 

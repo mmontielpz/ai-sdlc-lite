@@ -1,0 +1,38 @@
+---
+// Behaviour for [data-tabs]: arrow keys, Home and End. Place it directly after the element: the script is
+// inline so the tabbed layout applies before first paint. Without JavaScript the tab list stays hidden
+// and every panel shows in order.
+---
+<script is:inline>
+  for (const root of document.querySelectorAll('[data-tabs]:not([data-ready])')) {
+    const tabs = [...root.querySelectorAll('[role="tab"]')];
+    const panels = tabs.map((tab) => root.querySelector('#' + tab.getAttribute('aria-controls')));
+    const select = (index, focus) => {
+      tabs.forEach((tab, i) => {
+        tab.setAttribute('aria-selected', String(i === index));
+        tab.tabIndex = i === index ? 0 : -1;
+        panels[i].dataset.active = String(i === index);
+      });
+      root.style.setProperty('--progress', String(index / Math.max(1, tabs.length - 1)));
+      root.dataset.index = String(index);
+      if (focus) tabs[index].focus();
+    };
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => select(i));
+      tab.addEventListener('keydown', (event) => {
+        const next = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        select((next + tabs.length) % tabs.length, true);
+      });
+    });
+    panels.forEach((panel, i) => {
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', tabs[i].id);
+      panel.tabIndex = 0;
+    });
+    root.addEventListener('tabs:select', (event) => select(event.detail));
+    root.dataset.ready = '';
+    select(0);
+  }
+</script>

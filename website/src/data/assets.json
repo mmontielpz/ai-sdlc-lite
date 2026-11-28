@@ -1,0 +1,44 @@
+{
+  "note": "Third-party logos shown on the homepage. Files are byte-identical to the official downloads. Names and logos belong to their owners; no partnership, sponsorship or endorsement is implied. Terms were read on the retrieval date and can change.",
+  "used": [
+    {
+      "file": "public/ecosystem/python.svg",
+      "sha256": "baec8662a1461c2cacc326b54d2727cb2f1ce07ba02d00f5b826d035104f649f",
+      "owner": "Python Software Foundation",
+      "source": "https://s3.dualstack.us-east-2.amazonaws.com/pythondotorg-assets/media/files/python-logo-only.svg",
+      "listedOn": "https://www.python.org/community/logos/",
+      "terms": "https://www.python.org/psf/trademarks/",
+      "permission": "Projects and companies that use Python are encouraged to incorporate the Python logo on their websites.",
+      "use": "Names the language the tool is written in.",
+      "retrieved": "2026-11-28"
+    },
+    {
+      "file": "public/ecosystem/github-black.svg",
+      "sha256": "693d7abe6f899646cc2e96856723b45e95f71885a54910b2749f6decdf7e1ee1",
+      "owner": "GitHub, Inc.",
+      "source": "https://brand.github.com/GitHub_Logos.zip",
+      "terms": "https://brand.github.com/foundations/logo",
+      "permission": "Use the Invertocat logo as a social button to link to your GitHub profile or project.",
+      "use": "Only inside links to this project's repository.",
+      "retrieved": "2026-11-28"
+    },
+    {
+      "file": "public/ecosystem/github-white.svg",
+      "sha256": "ccd84c89b1056345608fc3489357f8acc7397e49a3cdc2d418b6c8016911d47b",
+      "owner": "GitHub, Inc.",
+      "source": "https://brand.github.com/GitHub_Logos.zip",
+      "terms": "https://brand.github.com/foundations/logo",
+      "permission": "Use the Invertocat logo as a social button to link to your GitHub profile or project.",
+      "use": "Only inside links to this project's repository.",
+      "retrieved": "2026-11-28"
+    }
+  ],
+  "shownAsText": [
+    { "name": "Claude Code", "reason": "Anthropic's trademark guidelines require approval in advance.", "terms": "https://www.anthropic.com/legal/trademark-guidelines" },
+    { "name": "Codex", "reason": "Permission for naming a third-party tool with the OpenAI logo is unclear.", "terms": "https://openai.com/brand/" },
+    { "name": "GitHub Copilot", "reason": "No permission found for showing the Copilot logo to name a tool.", "terms": "https://brand.github.com/foundations/logo" },
+    { "name": "Google Antigravity", "reason": "Google's brand resources require an application; permission is unclear.", "terms": "https://about.google/brand-resource-center/" },
+    { "name": "Git", "reason": "The logo is CC BY 3.0, but the trademark permission is worded for \"[Product Name] for Git\"; its application here is uncertain.", "terms": "https://git-scm.com/about/trademark" },
+    { "name": "Linux", "reason": "Logo use needs written permission or is not addressed.", "terms": "https://www.linuxfoundation.org/legal/trademark-usage" }
+  ]
+}

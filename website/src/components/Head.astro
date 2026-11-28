@@ -1,0 +1,7 @@
+---
+// Preloads the text face, so headings do not re-wrap when it arrives.
+import Default from '@astrojs/starlight/components/Head.astro';
+import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
+---
+<Default />
+<link rel="preload" href={inter} as="font" type="font/woff2" crossorigin="anonymous" />

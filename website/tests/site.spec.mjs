@@ -80,21 +80,94 @@ test('keyboard: skip link, installation tabs and verification outcome', async ({
   await first.focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Codex' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel')).toContainText('Not verified.');
+  await expect(page.getByRole('tabpanel', { name: 'Codex' })).toContainText('Not verified.');
 
   const blocked = page.getByRole('radio', { name: 'Blocked' });
   await expect(blocked).toBeChecked();
   await blocked.focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('radio', { name: 'Pass' })).toBeChecked();
-  await expect(page.getByText('Status: PASS (computed: PASS, claimed: PASS)')).toBeVisible();
-  await expect(page.getByText('Status: BLOCKED', { exact: false })).toBeHidden();
+  const outcome = page.getByRole('group', { name: 'Verification outcome' });
+  await expect(outcome.getByText('Status: PASS (computed: PASS, claimed: PASS)')).toBeVisible();
+  await expect(outcome.getByText('Status: BLOCKED', { exact: false })).toBeHidden();
+});
+
+test('keyboard: the demonstration and the use cases', async ({ page }) => {
+  await page.goto('./');
+  const intent = page.getByRole('tab', { name: 'Intent' });
+  await expect(intent).toHaveAttribute('aria-selected', 'true');
+  await intent.focus();
+  for (const name of ['Bound', 'Build', 'Evidence', 'Decide']) {
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel', { name })).toBeVisible();
+  }
+  await expect(page.getByRole('tabpanel', { name: 'Intent' })).toBeHidden();
+  const accept = page.getByRole('button', { name: 'Accept' });
+  await accept.focus();
+  await page.keyboard.press('Enter');
+  await expect(accept).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Accepted in this demonstration.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Next stage' }).click();
+  await expect(intent).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Tab');
+
+  const bug = page.getByRole('tab', { name: 'Bug fixing' });
+  await bug.focus();
+  await expect(page.getByRole('tabpanel', { name: 'Bug fixing' })).toContainText('3 of 5 pass');
+  await page.keyboard.press('End');
+  await expect(page.getByRole('tabpanel', { name: 'Brownfield engineering' })).toContainText('not qualified');
+});
+
+test('demonstration stages keep the page still and fit', async ({ page }) => {
+  await page.goto('./', { waitUntil: 'networkidle' });
+  const below = page.locator('#lifecycle');
+  const position = () => below.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+  const start = await position();
+  for (const name of ['Bound', 'Build', 'Evidence', 'Decide']) {
+    await page.getByRole('tab', { name }).click();
+    expect(await position()).toBe(start);
+    expect(await overflow(page)).toBe(0);
+  }
+});
+
+for (const scheme of ['dark', 'light']) {
+  test.describe(`${scheme} stages`, () => {
+    test.use({ colorScheme: scheme, reducedMotion: 'reduce' });
+    test('every demonstration stage and use case is accessible', async ({ page }) => {
+      await page.goto('./', { waitUntil: 'networkidle' });
+      for (const name of ['Bound', 'Build', 'Evidence', 'Decide', 'Feature implementation', 'Brownfield engineering']) {
+        await page.getByRole('tab', { name }).click();
+        const result = await new AxeBuilder({ page }).withTags(tags).analyze();
+        expect(result.violations.map((v) => `${name} ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+      }
+    });
+  });
+}
+
+test('the walkthrough plays only when asked, pauses and ends', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('./');
+  const selected = page.locator('[data-demo] [role="tab"][aria-selected="true"]');
+  await page.clock.runFor(10000);
+  await expect(selected).toHaveText(/Intent/);
+  const play = page.getByRole('button', { name: 'Play walkthrough' });
+  await play.click();
+  await page.clock.runFor(2300);
+  await expect(selected).toHaveText(/Bound/);
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.clock.runFor(10000);
+  await expect(selected).toHaveText(/Bound/);
+  await play.click();
+  await page.clock.runFor(20000);
+  await expect(selected).toHaveText(/Decide/);
+  await expect(play).toBeVisible();
 });
 
 test('copy buttons put the shown command on the clipboard', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('./docs/installation/');
-  const claude = page.getByRole('tabpanel').getByRole('button', { name: 'Copy commands' });
+  const claude = page.getByRole('tabpanel', { name: 'Claude Code' }).getByRole('button', { name: 'Copy commands' });
   await claude.focus();
   await page.keyboard.press('Enter');
   await expect(claude).toHaveText('Copied');
@@ -143,6 +216,7 @@ test.describe('reduced motion', () => {
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
     expect(await page.locator('[data-motion]').count()).toBe(0);
     await expect(page.getByRole('button', { name: 'Replay' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Play walkthrough' })).toBeHidden();
     expect(await hiddenParts(page)).toBe(0);
   });
 });
@@ -153,6 +227,12 @@ test.describe('without JavaScript', () => {
     await page.goto('./', { waitUntil: 'networkidle' });
     await page.waitForTimeout(1500); // the CSS-only logo entrance
     expect(await hiddenParts(page)).toBe(0);
+    // Every demonstration stage and use case shows, one after another; no dead controls appear.
+    for (const heading of ['Agree the bounds', 'You decide', 'One useful slice at a time', 'Keep work in progress safe to see']) {
+      await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    }
+    await expect(page.getByRole('tablist', { name: 'Use cases' })).toBeHidden();
+    await expect(page.getByRole('button', { name: /Play|Next stage|Accept/ })).toHaveCount(0);
   });
 });
 
@@ -205,6 +285,18 @@ test('brand page: every download is served and colours copy', async ({ page, con
   await copy.focus();
   await page.keyboard.press('Enter');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('#14B8A6');
+});
+
+test('the homepage holds still while it loads on a slow processor', async ({ page }) => {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.addInitScript(() => {
+    window.shift = 0;
+    new PerformanceObserver((list) => list.getEntries().forEach((e) => { if (!e.hadRecentInput) window.shift += e.value; })).observe({ type: 'layout-shift', buffered: true });
+  });
+  await page.goto('./', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1000);
+  expect(await page.evaluate(() => window.shift)).toBeLessThan(0.1);
 });
 
 test('unknown addresses show the 404 page', async ({ page }) => {
