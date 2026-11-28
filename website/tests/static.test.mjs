@@ -14,11 +14,18 @@ const walk = (dir) => readdirSync(dir, { withFileTypes: true })
 const files = walk(dist);
 const pages = files.filter((f) => f.endsWith('.html')).map((f) => ({ file: f, html: readFileSync(f, 'utf8') }));
 const home = pages.find((p) => p.file === join(dist, 'index.html')).html;
-const decode = (s) => s.replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16))).replaceAll('&amp;', '&').replaceAll('&#38;', '&').replaceAll('&#39;', "'").replaceAll('&quot;', '"');
+// One pass: replacing entity by entity would decode text such as `&#x26;amp;` twice.
+const entities = { amp: '&', '#38': '&', '#39': "'", quot: '"' };
+const decode = (s) => s.replace(/&(#x[0-9a-fA-F]+|#38|#39|amp|quot);/g,
+  (_, name) => (name.startsWith('#x') ? String.fromCodePoint(parseInt(name.slice(2), 16)) : entities[name]));
 const textOf = (html) => decode(html.replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ');
 const text = textOf(home);
 const attrs = (html) => [...html.matchAll(/<(\w+)[^>]*?\s(href|src)="([^"]*)"/g)].map((m) => ({ tag: m[1], attr: m[2], value: decode(m[3]) }));
 const slug = (heading) => heading.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s/g, '-');
+
+test('entities are decoded exactly once', () => {
+  assert.equal(decode('&#x26;amp; &amp;#39; &#x3C;a&#38;b&#39; &quot;'), '&amp; &#39; <a&b\' "');
+});
 
 test('local links and assets carry the base path and exist', () => {
   let checked = 0;
