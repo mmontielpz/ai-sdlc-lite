@@ -39,9 +39,25 @@ def at(minute, second=0):
     return '2026-01-01T00:%02d:%02dZ' % (minute, second)
 
 
+def outside_repository_directory(case):
+    """A temporary directory with no repository above it, even when TMPDIR points inside a checkout."""
+    for parent in (None, '/tmp', '/dev/shm'):
+        if parent is not None and not os.path.isdir(parent):
+            continue
+        temp = tempfile.TemporaryDirectory(prefix='ai-sdlc-measure-', dir=parent)
+        base = Path(temp.name).resolve()
+        if not any((p / '.git').exists() for p in (base, *base.parents)):
+            case.addCleanup(temp.cleanup)
+            return base
+        temp.cleanup()
+    case.fail('no temporary directory outside a repository; set TMPDIR outside any checkout')
+
+
 def record(attempt_id='a1', task_id='task-1', disposition='accepted', **attempt):
     """A complete, valid synthetic record with declared conditions."""
     data = m.new_record(task_id, attempt_id, 'synthetic', T3)
+    data['provenance']['capture'] = 'concurrent'
+    data['attempt']['unit_id'] = 'unit-' + attempt_id
     data['attempt'].update(
         {'start_revision': SHA, 'baseline_state': 'clean', 'framework_revision': SHA, 'provider': 'example-provider',
          'agent': 'example-agent', 'agent_version': '1.0', 'models': ['example-model'], 'platform': 'linux',
@@ -50,7 +66,7 @@ def record(attempt_id='a1', task_id='task-1', disposition='accepted', **attempt)
     data['attempt'].update(attempt)
     data['conditions'] = {'study_id': 'study-1', 'study_kind': 'exploratory', 'framework': 'ai-sdlc-lite',
                           'governance': 'current', 'topology': 'single-agent', 'experience': 'disabled'}
-    data['evidence'] = [{'id': 'e1', 'kind': 'synthetic-log', 'sha256': DIGEST, 'classification': 'INTERNAL',
+    data['evidence'] = [{'id': 'e1', 'kind': 'synthetic-log', 'sha256': DIGEST, 'classification': 'PUBLIC',
                          'index_ref': 'none'}]
     data['sources'] = [{'id': 's1', 'kind': 'provider-report', 'convention': 'example.v1', 'collected_by': 'tool',
                         'evidence': ['e1']}]
@@ -218,6 +234,7 @@ class Provenance(Case):
     def test_confidentiality_boundary(self):
         data = record(execution_mode='live')
         data['classification'] = 'public-oss'
+        data['evidence'][0]['classification'] = 'INTERNAL'
         self.invalid('classification_conflict', data)
         data['evidence'][0]['classification'] = 'PUBLIC'
         m.validate_record(data)
@@ -263,7 +280,7 @@ class Cost(Case):
         cost = group['cost_micro_usd']
         self.assertEqual((cost['billed']['status'], cost['billed']['known_sum']), ('lower_bound', 2500000))
         self.assertEqual(cost['list_price_estimate']['known_sum'], 9)
-        self.assertEqual(group['per_accepted_task']['billed_micro_usd'], {'status': 'unknown'})
+        self.assertEqual(group['per_accepted_unit']['billed_micro_usd'], {'status': 'unknown'})
 
     def test_unavailable_cost_stays_unavailable(self):
         group = self.only_group([record()])
@@ -285,30 +302,32 @@ class ModesAndOutcomes(Case):
         self.assertEqual(sorted((g['key']['execution_mode'], g['key']['synthetic']) for g in groups),
                          [('live', False), ('simulated', True)])
         simulated = next(g for g in groups if g['key']['synthetic'])
-        self.assertFalse(simulated['benchmark_eligible'])
-        self.assertEqual(simulated['ineligible_reasons'], ['synthetic', 'not_live'])
+        self.assertFalse(simulated['structurally_eligible'])
+        self.assertEqual(simulated['ineligible_reasons'], ['synthetic', 'not_live', 'unknown_specification'])
 
     def test_eligibility_needs_declared_live_concurrent_study_records(self):
         live = record(execution_mode='live')
         live['classification'] = 'internal'
-        self.assertTrue(self.only_group([live])['benchmark_eligible'])
+        live['task']['spec_sha256'] = DIGEST
+        self.assertTrue(self.only_group([live])['structurally_eligible'])
         for change, reason in ((('conditions', 'study_kind', 'observational'), 'observational'),
                                (('provenance', 'capture', 'retrospective'), 'retrospective'),
                                (('attempt', 'session', 'unknown'), 'unverified_conditions')):
             data = copy.deepcopy(live)
             data[change[0]][change[1]] = change[2]
             group = self.only_group([data])
-            self.assertFalse(group['benchmark_eligible'])
+            self.assertFalse(group['structurally_eligible'])
             self.assertIn(reason, group['ineligible_reasons'])
         live['conditions']['study_id'] = 'none'
         self.invalid('schema_invalid', live)
 
     def test_delegated_provenance_and_failed_integrity_remove_eligibility(self):
         parent = record(execution_mode='live', session_ref='shared')
-        child = record('a2', disposition='pending', execution_mode='live', session_ref='shared',
+        child = record('a2', disposition='pending', execution_mode='live', session_ref='shared', unit_id='unknown',
                        parent_attempt_id='a1', included_in_parent_usage=True)
-        parent['classification'] = child['classification'] = 'internal'
-        self.assertTrue(self.only_group([parent, child])['benchmark_eligible'])
+        for item in (parent, child):
+            item['classification'], item['task']['spec_sha256'] = 'internal', DIGEST
+        self.assertTrue(self.only_group([parent, child])['structurally_eligible'])
         child['provenance']['capture'] = 'retrospective'
         child['outcome']['evidence_integrity'] = 'failed'
         group = self.only_group([parent, child])
@@ -335,16 +354,17 @@ class ModesAndOutcomes(Case):
         self.assertEqual(group['dispositions'], {'accepted': 1, 'rejected': 1, 'failed': 1, 'interrupted': 1,
                                                  'abandoned': 1, 'pending': 0})
         self.assertEqual(group['metrics']['output_tokens']['total'], 1000)
-        self.assertEqual(group['per_accepted_task']['output_tokens'],
-                         {'status': 'complete', 'numerator': 1000, 'denominator': 1})
+        for name in ('per_accepted_unit', 'per_accepted_distinct_task'):
+            self.assertEqual(group[name]['output_tokens'],
+                             {'status': 'complete', 'numerator': 1000, 'denominator': 1})
         self.assertEqual(group['elapsed_ms']['total'], 5 * 600000)
 
     def test_zero_accepted_tasks_and_unknown_totals(self):
         group = self.only_group([record(disposition='failed')])
-        self.assertEqual(group['per_accepted_task']['output_tokens'], {'status': 'no_task_accepted'})
+        self.assertEqual(group['per_accepted_distinct_task']['output_tokens'], {'status': 'no_task_accepted'})
         unfinished = record('a2', disposition='interrupted', termination='interrupted', ended_at='unknown')
         group = self.only_group([record('a1'), unfinished])
-        self.assertEqual(group['per_accepted_task']['elapsed_ms'], {'status': 'unknown'})
+        self.assertEqual(group['per_accepted_unit']['elapsed_ms'], {'status': 'unknown'})
 
     def test_disposition_must_agree_with_termination_and_decision(self):
         for disposition, termination in (('accepted', 'interrupted'), ('interrupted', 'completed'),
@@ -405,15 +425,17 @@ class Time(Case):
         data['timeline'] = [self.interval('implementation', 0, 6), self.interval('external_wait', 4, 8),
                             self.interval('implementation', 5, 7)]
         timeline = self.only_group([data])['timeline']
-        self.assertEqual(timeline['phase_ms']['implementation'], 7 * 60000)
-        self.assertEqual(timeline['phase_ms']['external_wait'], 4 * 60000)
-        self.assertEqual(timeline['covered_ms'], 8 * 60000)  # not 11: phases are not additive
-        self.assertEqual(timeline['phase_ms']['planning'], 0)
+        closed = timeline['closed_attempts']
+        self.assertEqual(closed['phase_ms']['implementation'], 7 * 60000)
+        self.assertEqual(closed['phase_ms']['external_wait'], 4 * 60000)
+        self.assertEqual(closed['covered_ms'], 8 * 60000)  # not 11: phases are not additive
+        self.assertEqual(closed['phase_ms']['planning'], 0)
         self.assertFalse(timeline['phases_additive'])
 
     def test_no_intervals_is_not_a_measured_zero(self):
         timeline = self.only_group([record()])['timeline']
-        self.assertEqual(timeline['attempts_with_intervals'], 0)
+        self.assertEqual([timeline[k]['attempts_with_intervals'] for k in ('closed_attempts', 'open_attempts')],
+                         [0, 0])
 
 
 class Sets(Case):
@@ -444,7 +466,10 @@ class Sets(Case):
     def family(self, included):
         parent = record('a1', session_ref='shared')
         child = record('a2', disposition='pending', session_ref='shared', parent_attempt_id='a1',
-                       included_in_parent_usage=included, started_at=at(2), ended_at=at(4))
+                       unit_id='unknown', included_in_parent_usage=included, started_at=at(2), ended_at=at(4))
+        if not included:  # separate accounting needs the responses each record counts
+            parent['response_refs'] = ['p1', 'p2', 'p3', 'p4']
+            child['response_refs'] = ['c1', 'c2', 'c3', 'c4']
         return parent, child
 
     def test_delegated_usage_is_counted_exactly_once(self):
@@ -479,7 +504,7 @@ class Sets(Case):
         self.assertEqual(summary['status'], 'incompatible_sources')
         self.assertNotIn('total', summary)
         self.assertNotIn('known_sum', summary)
-        self.assertEqual(group['per_accepted_task']['output_tokens'], {'status': 'unknown'})
+        self.assertEqual(group['per_accepted_unit']['output_tokens'], {'status': 'unknown'})
 
     def test_aggregate_is_deterministic_and_float_free(self):
         records = [record('a1'), record('a2')]
@@ -502,10 +527,10 @@ class ExportAndImport(Case):
 
     def fragment(self):
         return {'schema': m.FRAGMENT_SCHEMA, 'recorded_at': T3, 'attempt': {'agent_version': '2.0'},
-                'usage': {'tool_calls': value(3, source='s2')}, 'limitations': ['snapshot'],
+                'usage': {'tool_calls': value(3, source='s2')}, 'limitations': ['snapshot'], 'response_refs': [],
                 'sources': [{'id': 's2', 'kind': 'tool-observed', 'convention': 'x.v1', 'collected_by': 'tool',
                              'evidence': ['e2']}],
-                'evidence': [{'id': 'e2', 'kind': 'log', 'sha256': DIGEST, 'classification': 'INTERNAL',
+                'evidence': [{'id': 'e2', 'kind': 'log', 'sha256': DIGEST, 'classification': 'PUBLIC',
                               'index_ref': 'none'}]}
 
     def test_import_fills_unknowns_only(self):
@@ -525,14 +550,13 @@ class ExportAndImport(Case):
         clash = self.fragment()
         clash['attempt'] = {}
         clash['evidence'][0]['id'] = 'e1'
+        clash['sources'][0]['evidence'] = ['e1']
         self.refused('duplicate_id', m.import_fragment, record(), clash)
 
 
 class CommandLine(Case):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(prefix='ai-sdlc-measure-')
-        self.addCleanup(temp.cleanup)
-        self.base = Path(temp.name).resolve()
+        self.base = outside_repository_directory(self)
 
     def run_main(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -560,8 +584,10 @@ class CommandLine(Case):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('records=1', done.stdout)
         self.assertIn('authenticity: not verified', done.stdout)
-        done = run('aggregate', path)
-        self.assertEqual(json.loads(done.stdout)['groups'][0]['metrics']['output_tokens']['status'], 'unknown')
+        done = run('aggregate', '--out', self.base / 'a.json', path)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        summary = json.loads((self.base / 'a.json').read_text())
+        self.assertEqual(summary['groups'][0]['metrics']['output_tokens']['status'], 'unknown')
         done = run('export', '--out', self.base / 't.csv', path)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('UNKNOWN', (self.base / 't.csv').read_text())
@@ -660,6 +686,7 @@ class ClaudeCodeExtraction(Case):
                                'output_tokens': 25, 'model_responses': 2, 'tool_calls': 1, 'subagents': 0})
         self.assertEqual({item['coverage'] for item in fragment['usage'].values()}, {'partial'})
         self.assertEqual(fragment['attempt']['ended_at'], 'unknown')
+        self.assertEqual(len(fragment['response_refs']), 2)
         text = json.dumps(fragment)
         for secret in ('CANARY', 'private-project', 'secret-branch', 'synthetic-session', '@'):
             self.assertNotIn(secret, text)
@@ -668,7 +695,8 @@ class ClaudeCodeExtraction(Case):
         base = m.new_record('t', 'a', 'internal', T0)
         merged = m.import_fragment(base, extractor.extract(self.sample(), final=True, recorded_at=T3))
         self.assertEqual(merged['attempt']['ended_at'], at(3))
-        self.assertEqual(merged['usage']['output_tokens']['coverage'], 'complete')
+        self.assertEqual(merged['usage']['output_tokens']['coverage'], 'partial')
+        self.assertEqual(len(merged['response_refs']), 2)
         self.assertEqual(merged['usage']['permission_prompts'], {'unknown': 'not_collected'})
         self.assertEqual(merged['cost'], {'unknown': 'not_collected'})
 
@@ -697,14 +725,13 @@ class ClaudeCodeExtraction(Case):
             self.assertEqual(str(caught.exception), reason)
 
     def test_command_writes_a_new_file_outside_repositories_only(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp).resolve()
-            (tmp / 'in.jsonl').write_bytes(self.sample())
-            (tmp / 'repo' / '.git').mkdir(parents=True)
-            args = ['--transcript', str(tmp / 'in.jsonl'), '--out']
-            for out, code in ((tmp / 'f.json', 0), (tmp / 'f.json', 2), (tmp / 'repo' / 'f.json', 2)):
-                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                    self.assertEqual(extractor.main(args + [str(out)]), code, out)
+        tmp = outside_repository_directory(self)
+        (tmp / 'in.jsonl').write_bytes(self.sample())
+        (tmp / 'repo' / '.git').mkdir(parents=True)
+        args = ['--transcript', str(tmp / 'in.jsonl'), '--out']
+        for out, code in ((tmp / 'f.json', 0), (tmp / 'f.json', 2), (tmp / 'repo' / 'f.json', 2)):
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(extractor.main(args + [str(out)]), code, out)
 
 
 if __name__ == '__main__':
