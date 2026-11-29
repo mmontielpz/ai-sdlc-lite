@@ -21,6 +21,14 @@ git diff --check
 
 If a `copilot` executable is on your `PATH`, two native tests run it; remove it from `PATH` to match CI. CI additionally fixes the set of test modules and allowed skips, requires that the Copilot CLI is absent, runs the declaration validators and builds the wheel twice to compare it; see [`.github/workflows/ci.yml`](.github/workflows/ci.yml). If you change the website, or a file it reads, follow [website/README.md](website/README.md) or rely on the hosted `website` job.
 
+If you installed the project Skill in this checkout, Git ignores `.claude/skills/ai-sdlc-lite/` and `verify` does not inspect changes inside it. Check its integrity explicitly before you rely on it and before handoff, with the CLI from an installed wheel:
+
+```bash
+ai-sdlc init --repo . --target claude-code --check
+```
+
+It must report `CHECK_OK`; it compares the installed files with the bundle of that wheel. It does not show that an agent loads or follows them.
+
 ## AI-assisted and agent-authored contributions
 
 AI assistance is welcome. A person must stand behind every issue and pull request: they have read it, can explain it, have the right to submit it and answer review. Say how AI was materially used and which checks you ran yourself; an agent's report is not evidence that a check passed. Unattended automated submissions without a responsible person may be closed. Dependency update pull requests from the configured Dependabot are the exception and are reviewed like any change.

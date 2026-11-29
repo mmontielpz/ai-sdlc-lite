@@ -1,7 +1,7 @@
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/public/brand/wordmark-on-dark.svg">
-    <img src="website/public/brand/wordmark-on-light.svg" alt="" height="48">
+    <source media="(prefers-color-scheme: dark)" srcset="website/public/brand/symbol-on-dark.svg">
+    <img src="website/public/brand/symbol-on-light.svg" alt="" width="56" height="56">
   </picture>
 </p>
 
@@ -25,11 +25,11 @@ AI coding agents can drift out of scope, edit tests or governance files silently
 ## How it works: Bound, Observe, Verify
 
 ```mermaid
-flowchart LR
-  B["Bound<br/>task, scope, checks"] --> G1{"Gate 1<br/>human approves plan"}
-  G1 --> O["Observe<br/>agent works in scope"]
-  O --> V["Verify<br/>Git state and evidence"]
-  V --> G2{"Gate 2<br/>human accepts revision"}
+flowchart TD
+  B["Bound: task, scope, checks"] --> G1(["Gate 1: you approve the plan"])
+  G1 --> O["Observe: agent works in scope"]
+  O --> V["Verify: Git state and evidence"]
+  V --> G2(["Gate 2: you accept the revision"])
 ```
 
 The design principle is **Minimum Sufficient Intelligence**: use the least complex and least resource-intensive combination of deterministic computation, language models, specialized agents and human judgment that is sufficient for the required outcome. Verification is deterministic and uses no model. Whether the approach saves time, tokens or cost has not been measured.
@@ -79,12 +79,14 @@ Without `--target claude-code`, the same files go to `.agents/skills/ai-sdlc-lit
 Records live outside the repository, so they do not appear in the change.
 
 ```bash
-# Before the work: you record the starting state.
+# Before the work: record the start.
 ai-sdlc baseline --repo /path/to/repo --out /safe/place/baseline.json
 
-# Gate 1: you approve the plan. The agent edits within scope and saves check output to /safe/place/out.txt.
+# Gate 1: approve the plan. The agent works
+# and saves check output in /safe/place/out.txt.
 
-# After the work: create the result file, then fill in task, scope, checks and status.
+# After the work: create the result file,
+# then fill in task, scope, checks and status.
 ai-sdlc result-template --repo /path/to/repo --out /safe/place/result.json --baseline-record /safe/place/baseline.json
 
 ai-sdlc verify --repo /path/to/repo --result /safe/place/result.json \
@@ -111,11 +113,11 @@ Details are in [SECURITY.md](SECURITY.md) and [RESULT_CONTRACT.md](RESULT_CONTRA
 
 ## Compatibility and qualification
 
-**No agent is qualified.** The authority is [QUALIFICATION_MATRIX.md](QUALIFICATION_MATRIX.md); the history is in [QUALIFICATION.md](QUALIFICATION.md).
+**No agent is qualified.** The only recorded agent smoke run is from 2026-11-21 and used an earlier, larger Skill bundle; the current four-file bundle has none. The authority is [QUALIFICATION_MATRIX.md](QUALIFICATION_MATRIX.md); the history is in [QUALIFICATION.md](QUALIFICATION.md).
 
 | Target | Status | Evidence and limits |
 |---|---|---|
-| **Claude Code (`2.1.329`, Linux)** | **Experimental Smoke PASS** (operator-orchestrated) | Dated 2026-11-21, with an earlier, larger Skill bundle; the current four-file bundle has no recorded smoke run. Independent human clean-room (`G3`/`G10`) **PENDING**; deep **NOT RUN**. |
+| **Claude Code (`2.1.329`, Linux)** | **Experimental Smoke PASS** (operator-orchestrated) | Earlier bundle. Independent human clean-room (`G3`/`G10`) **PENDING**; deep **NOT RUN**. |
 | **Linux (`ubuntu-24.04`, Python 3.9 and 3.14)** | **Automated Suite PASS** | Deterministic tests in [CI](https://github.com/mmontielpz/ai-sdlc-lite/actions/workflows/ci.yml). These test the tool, not any agent. |
 | **macOS and Windows** | **Deferred / NOT TESTED** | Linux only in the current experimental phase. |
 | **Codex, Copilot CLI, Antigravity** | **Not in V1–V3 scope** | Historical observations and declarations are preserved in [adapters](adapters/README.md). Not verified. |
@@ -124,15 +126,13 @@ No production readiness, benchmark result, token or time saving, or adoption is 
 
 ## Documentation
 
-| Topic | Read |
-|---|---|
-| Install, verify, upgrade, uninstall | [Quickstart](docs/QUICKSTART.md) |
-| Daily workflow and agent contract | [WORKFLOW.md](WORKFLOW.md), [AGENTS.md](AGENTS.md), [TASK.md](TASK.md), [CHECKLIST.md](CHECKLIST.md), [result template](templates/RESULT.md) |
-| Verification and delivery contracts | [RESULT_CONTRACT.md](RESULT_CONTRACT.md), [delivery](docs/DELIVERY_CONTRACT.md), [executor](docs/DELIVERY_EXECUTOR.md), [native Git](docs/NATIVE_GIT.md) |
-| Experimental experience journal | [EXPERIENCE_CONTRACT.md](docs/EXPERIENCE_CONTRACT.md) |
-| Architecture and vision | [ARCHITECTURE.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/ARCHITECTURE.md), [VISION.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/VISION.md) |
-| Research | [agenda](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/RESEARCH_AGENDA.md), [benchmark protocol](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/BENCHMARK_PROTOCOL.md) (no runs), [verification study](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/VERIFICATION_STUDY.md) (synthetic fixtures), [comparison](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/COMPARISON.md) (preliminary) |
-| Direction and history | [ROADMAP.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/ROADMAP.md), [CHANGELOG.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/CHANGELOG.md), [planning documents](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/product/README.md) |
+- **Install, verify, upgrade, uninstall:** [Quickstart](docs/QUICKSTART.md)
+- **Daily workflow and agent contract:** [WORKFLOW.md](WORKFLOW.md), [AGENTS.md](AGENTS.md), [TASK.md](TASK.md), [CHECKLIST.md](CHECKLIST.md), [result template](templates/RESULT.md)
+- **Verification and delivery contracts:** [RESULT_CONTRACT.md](RESULT_CONTRACT.md), [delivery](docs/DELIVERY_CONTRACT.md), [executor](docs/DELIVERY_EXECUTOR.md), [native Git](docs/NATIVE_GIT.md)
+- **Experimental experience journal:** [EXPERIENCE_CONTRACT.md](docs/EXPERIENCE_CONTRACT.md)
+- **Architecture and vision:** [ARCHITECTURE.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/ARCHITECTURE.md), [VISION.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/VISION.md)
+- **Research:** [agenda](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/RESEARCH_AGENDA.md), [benchmark protocol](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/BENCHMARK_PROTOCOL.md) (no runs), [verification study](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/VERIFICATION_STUDY.md) (synthetic fixtures), [comparison](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/COMPARISON.md) (preliminary)
+- **Direction and history:** [ROADMAP.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/ROADMAP.md), [CHANGELOG.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/CHANGELOG.md), [planning documents](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/product/README.md)
 
 ## Contributing, security and citation
 
