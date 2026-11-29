@@ -33,17 +33,13 @@ class MicroCycleGuidanceTests(unittest.TestCase):
         self.assertIn('Timing is **advisory**', section)
         self.assertIn('Final human delivery acceptance remains separate', section)
 
-    def test_installed_workflow_is_current_and_reachable_from_skill(self):
-        bundle = installer.payload()
-        self.assertEqual(bundle['framework/WORKFLOW.md'], (ROOT / 'WORKFLOW.md').read_bytes())
-        links = installer.LINK.findall(bundle['SKILL.md'].decode())
-        self.assertIn('framework/WORKFLOW.md', links)
-        self.assertIn(b'### Timeboxed BOV micro-cycles', bundle['framework/WORKFLOW.md'])
-        # The existing native entry delegates to WORKFLOW without changing permissions.
-        source = ROOT / '.agents/skills/ai-sdlc-lite/SKILL.md'
-        self.assertIn('../../../WORKFLOW.md', installer.LINK.findall(source.read_text()))
-        self.assertEqual((source.parent / '../../../WORKFLOW.md').resolve(), ROOT / 'WORKFLOW.md')
-
+    def test_workflow_is_reachable_through_the_offline_cli(self):
+        skill = installer.payload()['SKILL.md']
+        self.assertIn(b'ai-sdlc doctor', skill)
+        self.assertIn(b'WORKFLOW.md', skill)
+        workflow = installer.reference_bytes('WORKFLOW.md')
+        self.assertEqual(workflow, (ROOT / 'WORKFLOW.md').read_bytes())
+        self.assertIn(b'### Timeboxed BOV micro-cycles', workflow)
 
 if __name__ == '__main__':
     unittest.main()

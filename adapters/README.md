@@ -5,7 +5,7 @@ coding-agent provider. **A declaration is data. It never runs a provider, probes
 provider configuration, or authorizes anything.** It is not a qualification.
 
 Provider-specific files stay authoritative for their own fields: the [Codex declaration](agents/codex/README.md)
-and the [Godot adapter](godot/README.md) are unchanged. The BOV workflow, the
+and the [Godot adapter](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/adapters/godot/README.md) are unchanged. The BOV workflow, the
 [result contract](../RESULT_CONTRACT.md) and the verifier are reused as they are.
 
 ## Files

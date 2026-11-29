@@ -8,7 +8,7 @@ AI-SDLC Lite governs and verifies. Experience records *observable outcomes* as i
 1. No Lite command reads a journal. 2. Offline: no network, subprocess, model call, daemon or hook; stdlib only. 3. Capture is opt-in and explicit: there is no default journal location and nothing is captured implicitly. 4. Existing commands are unchanged. 5. Trust levels T0/T1/T2/H as Lite defines them; **T3 is not representable**; **`H` (human) events are disabled in V1** and rejected with `h_not_enabled`. 6. No content capture: no source, diffs, prompts, transcripts, environment values, configuration, paths, path digests or free text. 7. Integrity only: every report states `authenticity: not verified`.
 
 ## Event `ai-sdlc-experience-event/1`
-Closed schema (see [experience-event.schema.json](experience-event.schema.json), documentation only; the code is the validator). Any added or changed field or enum value requires a new schema id (`/2`); readers accept only the ids they implement.
+Closed schema (see [experience-event.schema.json](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/docs/experience-event.schema.json), documentation only; the code is the validator). Any added or changed field or enum value requires a new schema id (`/2`); readers accept only the ids they implement.
 Seven types: `install.completed`, `install.failed`, `task.initialized`, `task.approval_changed`, `verify.completed`, `check.operator_run`, `human.feedback`.
 
 | Type | method | trust | notes |

@@ -94,7 +94,7 @@ _As of `329c4a0` (2026-11-21). Authority for qualification status: `QUALIFICATIO
 | **Claude Code (`2.1.329`, Linux)** | **Experimental Smoke PASS** (operator-orchestrated) | Native Skill discovery under `.claude/skills/ai-sdlc-lite/`, BOV, Experience capture, negative control (`BLOCKED`), `--uninstall`. Independent human clean-room (`G3`/`G10`) **PENDING**; deep **NOT RUN**. |
 | **Linux (`ubuntu-24.04`, Python 3.14 / 3.9+)** | **Automated Suite PASS** (`Q1`) | Deterministic suite run by [CI](https://github.com/mmontielpz/ai-sdlc-lite/actions/workflows/ci.yml) on pull requests and `main` (`BuiltWheelTests` included). |
 | **macOS & Windows** | **Deferred / NOT TESTED** | Unqualified; Linux-only for current experimental phase. |
-| **Codex, Copilot CLI, Antigravity** | **Not in V1–V3 scope** | Historical adapters/examples preserved ([codex-live](examples/codex-live/format_elapsed.py), [codex test](examples/codex-live/test_format_elapsed.py), [copilot-live](examples/copilot-live/clamp_int.py), [copilot test](examples/copilot-live/test_clamp_int.py)); "not verified". |
+| **Codex, Copilot CLI, Antigravity** | **Not in V1–V3 scope** | Historical adapters/examples preserved ([codex-live](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/examples/codex-live/format_elapsed.py), [codex test](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/examples/codex-live/test_format_elapsed.py), [copilot-live](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/examples/copilot-live/clamp_int.py), [copilot test](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/examples/copilot-live/test_clamp_int.py)); "not verified". |
 
 Full matrix and release gates: [QUALIFICATION_MATRIX.md](QUALIFICATION_MATRIX.md) and [QUALIFICATION.md](QUALIFICATION.md).
 
@@ -106,12 +106,12 @@ Full matrix and release gates: [QUALIFICATION_MATRIX.md](QUALIFICATION_MATRIX.md
 |---|---|
 | 5-minute install & verification guide | `docs/QUICKSTART.md` |
 | Daily BOV workflow & micro-cycles | [WORKFLOW.md](WORKFLOW.md) |
-| System architecture & trust boundaries | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| System architecture & trust boundaries | [ARCHITECTURE.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/ARCHITECTURE.md) |
 | Result contract (`ai-sdlc-lite-result/1`) | [RESULT_CONTRACT.md](RESULT_CONTRACT.md) |
 | Delivery contract & executor | [docs/DELIVERY_CONTRACT.md](docs/DELIVERY_CONTRACT.md) |
 | Experimental Experience journal | `docs/EXPERIENCE_CONTRACT.md` |
 | Agent contracts & templates | [AGENTS.md](AGENTS.md), [TASK.md](TASK.md), [CHECKLIST.md](CHECKLIST.md), [templates/RESULT.md](templates/RESULT.md) |
-| Roadmap, vision & research | [ROADMAP.md](ROADMAP.md), [VISION.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/VISION.md), [RESEARCH_AGENDA.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/RESEARCH_AGENDA.md), [CHANGELOG.md](CHANGELOG.md), [docs/product/README.md](docs/product/README.md) |
+| Roadmap, vision & research | [ROADMAP.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/ROADMAP.md), [VISION.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/VISION.md), [RESEARCH_AGENDA.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/RESEARCH_AGENDA.md), [CHANGELOG.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/CHANGELOG.md), [docs/product/README.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/docs/product/README.md) |
 | Research closeout, comparison & protocol | [RESEARCH_TODO.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/RESEARCH_TODO.md) (`PARTIAL`), [COMPARISON.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/COMPARISON.md) (preliminary), [BENCHMARK_PROTOCOL.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/BENCHMARK_PROTOCOL.md) (`0` runs) |
 
 ---
@@ -122,11 +122,11 @@ Full matrix and release gates: [QUALIFICATION_MATRIX.md](QUALIFICATION_MATRIX.md
 - **No automatic check execution (`T3` absent):** `verify` never executes commands named in `result.json`; humans must re-run required checks before accepting at Gate 2.
 - **Human approvals required:** Gate 1 (plan) and Gate 2 (acceptance) remain explicit human decisions.
 - **Platform & Experience limits:** Linux-only (`macOS`/`Windows` deferred); `ai-sdlc-experience-event/1` refuses dotted/leading-symbol `task_id`s and `record-verify` on `BLOCKED`/`PARTIAL` reports with empty `failure_reasons`.
-- **Repository state:** `main` is the default branch and canonical trunk, protected by a ruleset that requires a pull request and the `ci-gate` check; merge commits only (see [CONTRIBUTING.md](CONTRIBUTING.md#branch--release-governance-d04)). The legacy branches `master` and `develop` remain pending an approved retirement plan. Accepted work counts as closed only once it is synchronized with the canonical remote.
+- **Repository state:** `main` is the default branch and canonical trunk, protected by a ruleset that requires a pull request and the `ci-gate` check; merge commits only (see [CONTRIBUTING.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/CONTRIBUTING.md#branch--release-governance-d04)). The legacy branches `master` and `develop` remain pending an approved retirement plan. Accepted work counts as closed only once it is synchronized with the canonical remote.
 - **No unverified claims:** No production-readiness, token-saving, or acceleration claims are established.
 
 ---
 
 ## Contributing & License
 
-Contributions and bug reports are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md) for our minimal branch policy and review expectations, and [SECURITY.md](SECURITY.md) for private vulnerability reporting. Licensed under the [MIT License](LICENSE).
+Contributions and bug reports are welcome—see [CONTRIBUTING.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/CONTRIBUTING.md) for our minimal branch policy and review expectations, and [SECURITY.md](SECURITY.md) for private vulnerability reporting. Licensed under the [MIT License](LICENSE).

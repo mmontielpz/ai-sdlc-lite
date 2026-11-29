@@ -1,0 +1,33 @@
+"""Build the wheel from reviewed resources, including when an older build directory exists."""
+import json
+from pathlib import Path
+
+from setuptools import setup
+from setuptools.command.install_lib import install_lib
+
+ROOT = Path(__file__).resolve().parent
+RESOURCES = json.loads((ROOT / 'distribution-manifest.json').read_text(encoding='utf-8'))['wheel_framework']
+
+CLI_MODULES = (
+    '__init__', '__main__', '_root', 'adapters', 'cli', 'delivery', 'delivery_executor',
+    'experience', 'experience_events', 'experience_journal', 'initializer', 'native_git', 'result_template',
+)
+
+
+class InstallWheelFiles(install_lib):
+    def install(self):
+        # setuptools normally copies the entire build/lib tree, including stale resources.
+        files = {Path('ai_sdlc/_framework') / name: ROOT / name for name in RESOURCES}
+        for module in CLI_MODULES:
+            relative = Path('ai_sdlc') / (module + '.py')
+            files[relative] = ROOT / relative
+        outputs = []
+        for relative, source in sorted(files.items()):
+            destination = Path(self.install_dir) / relative
+            self.mkpath(str(destination.parent))
+            self.copy_file(str(source), str(destination))
+            outputs.append(str(destination))
+        return outputs
+
+
+setup(package_data={'ai_sdlc._framework': RESOURCES}, cmdclass={'install_lib': InstallWheelFiles})

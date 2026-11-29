@@ -118,12 +118,11 @@ class FirstFiveMinutesTests(unittest.TestCase):
             site_pkg = tmp_path / 'site-packages'
             shutil.copytree(ROOT / 'ai_sdlc', site_pkg / 'ai_sdlc')
             framework_dst = site_pkg / 'ai_sdlc' / '_framework'
-            # Mirror the runtime directories/files declared for packaging in pyproject.toml.
-            for folder in ('scripts', 'templates', '.agents', 'adapters', 'docs', 'examples', 'tasks'):
-                shutil.copytree(ROOT / folder, framework_dst / folder)
-            for item in ROOT.iterdir():
-                if item.is_file() and (item.suffix == '.md' or item.name == 'LICENSE'):
-                    shutil.copy2(item, framework_dst / item.name)
+            manifest = json.loads((ROOT / 'distribution-manifest.json').read_text())
+            for name in manifest['wheel_framework']:
+                target = framework_dst / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / name, target)
 
             repo = tmp_path / 'ext_repo'
             repo.mkdir()

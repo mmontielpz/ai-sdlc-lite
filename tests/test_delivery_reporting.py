@@ -38,12 +38,10 @@ class DeliveryReportingTests(unittest.TestCase):
             self.assertIn('complete operator-maintained count or CLI trace', text)
             self.assertIn('UNKNOWN', text)
 
-    def test_bundle_carries_updated_handoff_without_changing_pending_templates(self):
-        bundle = installer.payload()
-        for name in ('WORKFLOW.md', 'RESULT.md'):
-            self.assertEqual(bundle['framework/' + name], installer.reference_bytes(name))
-        self.assertIn(b'without an interactive acceptance prompt', bundle['framework/WORKFLOW.md'])
-        self.assertIn(b'**Decision:** PENDING', bundle['framework/RESULT.md'])
+    def test_offline_handoff_and_pending_templates(self):
+        self.assertIn(b'WORKFLOW.md', installer.payload()['SKILL.md'])
+        self.assertIn(b'without an interactive acceptance prompt', installer.reference_bytes('WORKFLOW.md'))
+        self.assertIn(b'**Decision:** PENDING', installer.reference_bytes('RESULT.md'))
 
     def test_mutable_report_is_never_read_or_packaged(self):
         original = Path.read_bytes
@@ -55,12 +53,13 @@ class DeliveryReportingTests(unittest.TestCase):
             first = installer.payload()
             self.assertEqual(first, installer.payload())
         expected = (ROOT / installer.RESULT_TEMPLATE).read_bytes().replace(b'](../README.md', b'](README.md')
-        self.assertEqual(first['framework/RESULT.md'], expected)
+        self.assertNotIn('framework/RESULT.md', first)
+        self.assertEqual(installer.reference_bytes('RESULT.md'), expected)
 
     def test_missing_template_fails_without_report_fallback(self):
         with mock.patch.object(installer, 'RESULT_TEMPLATE', Path('templates/missing-result.md')):
             with self.assertRaises(installer.Blocked):
-                installer.payload()
+                installer.reference_bytes('RESULT.md')
 
     def test_root_report_can_be_absent_without_affecting_bundle(self):
         original = Path.is_file

@@ -13,7 +13,6 @@ import shutil
 import subprocess
 import sys
 import shlex
-from urllib.parse import unquote, urlsplit
 
 
 SOURCE = Path(__file__).resolve().parents[1]
@@ -24,10 +23,9 @@ MANIFEST = '.install-manifest.json'
 CONTEXT = Path('.ai-sdlc-lite/task-context.json')
 CONFIG_BACKUP = '.ai-sdlc-lite-settings-backup.json'
 PERMISSION_BACKUP = '.ai-sdlc-lite-permission-backup.json'
-DOCUMENTS = ('WORKFLOW.md', 'README.md', 'AGENTS.md', 'TASK.md',
+V1_DOCUMENTS = ('WORKFLOW.md', 'README.md', 'AGENTS.md', 'TASK.md',
              'CHECKLIST.md', 'RESULT.md')
 RESULT_TEMPLATE = Path('templates/RESULT.md')
-LINK = re.compile(r'\[[^\]\n]*\]\(([^)\s]+)\)')
 
 
 class Blocked(Exception):
@@ -334,6 +332,14 @@ def reference_bytes(name):
     return content
 
 
+UPGRADE_DIRECTORY = '.ai-sdlc-lite-upgrade'
+
+
+def ensure_no_upgrade(destination):
+    if os.path.lexists(destination.with_name(UPGRADE_DIRECTORY)):
+        raise Blocked('Upgrade recovery pending. See docs/QUICKSTART.md before modifying the installation.')
+
+
 def installed_skill(root):
     """Return the relative destination of the verified installed Skill bundle, or fail closed.
 
@@ -346,6 +352,7 @@ def installed_skill(root):
     for relative in SKILL_TARGETS.values():
         destination = root / relative
         no_symlinks(root, destination)
+        ensure_no_upgrade(destination)
         if not os.path.lexists(destination):
             continue
         if not destination.is_dir():
@@ -390,7 +397,7 @@ def initialize_task(root, task_id, contract, dry_run):
         path = directory / name
         if path.exists():
             raise Blocked(f'Existing task record refused: {path}')
-        text = reference_bytes(name).decode('utf-8')
+        text = reference_bytes(name).decode('utf-8').replace('](templates/RESULT.md)', '](RESULT.md)')
         # Rebase only the shared README link; task records link to each other locally.
         readme = os.path.relpath(root / skill / 'framework/README.md', directory).replace(os.sep, '/')
         text = text.replace('](README.md)', f']({readme})').replace('<unique ID>', task_id)
@@ -494,47 +501,18 @@ def configure_copilot(root, home_value, files, dry_run, rollback=False):
 
 
 def payload():
-    """Bundle reference link closure; map root RESULT.md to its reusable template."""
-    pending = [SOURCE / name for name in (*DOCUMENTS, 'LICENSE')]
-    bundled = {}
-    while pending:
-        path = pending.pop()
-        if not path.is_relative_to(SOURCE):
-            raise Blocked(f'Framework link escapes source: {path}')
-        relative = path.relative_to(SOURCE).as_posix()
-        if relative in bundled:
-            continue
-        content = reference_bytes(relative)
-        bundled[relative] = content
-        if path.suffix == '.md':
-            for link in LINK.findall(content.decode('utf-8')):
-                url = urlsplit(link)
-                if url.scheme or url.netloc or not url.path:
-                    continue
-                linked = Path(unquote(url.path))
-                if linked.is_absolute():
-                    raise Blocked(f'Absolute framework link refused: {link}')
-                # Resolve dot segments without following symlinks.
-                pending.append(Path(os.path.abspath(path.parent / linked)))
-    entry = reference_bytes((SKILL / 'SKILL.md').as_posix()).decode('utf-8')
-    for name in DOCUMENTS:
-        source_name = RESULT_TEMPLATE.as_posix() if name == 'RESULT.md' else name
-        old = f'](../../../{source_name})'
-        if entry.count(old) != 1:
-            raise Blocked(f'Unexpected Skill reference: {name}')
-        entry = entry.replace(old, f'](framework/{name})')
-    entry += ('\nThe framework/ files are bundled reference material, not target-root '
-              'instructions or active task records. Work in the target Git root, '
-              'read its own instructions first, and agree on active task/result '
-              'paths outside this installed bundle. Do not edit bundled references.\n')
-    entry += ('\nBefore asking for earlier task context, check for '
-              '`.ai-sdlc-lite/task-context.json` in the target Git root. If present, '
-              'read its named contract, checklist and result. Otherwise follow the '
-              'Zero-friction defaults and use the request as the task; never '
-              'reconstruct a missing approval from conversation assumptions or '
-              'bundled templates.\n')
-    return {'SKILL.md': entry.encode('utf-8'),
-            **{f'framework/{name}': data for name, data in sorted(bundled.items())}}
+    """Read only the project resources selected by the reviewed distribution manifest."""
+    manifest = json.loads(reference_bytes('distribution-manifest.json'))
+    mapping = manifest['project']
+    if set(mapping) != {'SKILL.md', 'framework/README.md', 'framework/LICENSE'}:
+        raise Blocked('Invalid distribution inventory.')
+    content = {}
+    for target, source in mapping.items():
+        if (source not in manifest['wheel_framework'] or Path(source).is_absolute()
+                or '..' in Path(source).parts or source == 'RESULT.md'):
+            raise Blocked('Invalid distribution source.')
+        content[target] = reference_bytes(source)
+    return content
 
 
 def inventory(destination):
@@ -550,11 +528,16 @@ def inventory(destination):
 
 def manifest_files(record):
     """Validate the shared ownership format without accessing destination paths."""
-    if not isinstance(record, dict):
+    if (not isinstance(record, dict) or set(record) != {'format', 'files'}
+            or type(record['format']) is not int or not isinstance(record['files'], dict)):
         raise Blocked('Invalid installer manifest.')
     files = record.get('files')
-    required = {'SKILL.md', 'framework/LICENSE', *(f'framework/{name}' for name in DOCUMENTS)}
-    if record.get('format') != 1 or not isinstance(files, dict) or not required <= files.keys():
+    core = {'SKILL.md', 'framework/LICENSE', 'framework/README.md'}
+    if record['format'] == 1:
+        valid = core.union(f'framework/{name}' for name in V1_DOCUMENTS) <= files.keys()
+    else:
+        valid = record['format'] == 2 and core == files.keys()
+    if not valid:
         raise Blocked('Invalid installer manifest.')
     for name, sha in files.items():
         relative = PurePosixPath(name)
@@ -584,7 +567,7 @@ def bundle_content():
     """One canonical payload and byte-compatible ownership manifest for both CLIs."""
     content = payload()
     hashes = {name: digest(data) for name, data in sorted(content.items())}
-    content[MANIFEST] = (json.dumps({'format': 1, 'files': hashes}, indent=2,
+    content[MANIFEST] = (json.dumps({'format': 2, 'files': hashes}, indent=2,
                                     sort_keys=True) + '\n').encode()
     return content, hashes
 
@@ -651,7 +634,7 @@ def uninstall(destination, dry_run):
 
 def readiness(root, destination):
     print(f'Installed Skill: {destination}')
-    print('References: all six entry links and bundled local dependencies resolve.')
+    print('Use ai-sdlc doctor to locate offline contracts, templates and verifier.')
     copilot = shutil.which('copilot')
     if not copilot:
         raise Blocked('Installation complete; Copilot CLI is unavailable on PATH.')
@@ -706,6 +689,7 @@ def main(argv=None):
         if args.uninstall:
             destination = root / SKILL_TARGETS[args.skill_target]
             no_symlinks(root, destination)
+            ensure_no_upgrade(destination)
             return uninstall(destination, args.dry_run)
         if args.rollback_config:
             if args.copilot_home and (Path(args.copilot_home).expanduser() / PERMISSION_BACKUP).exists():
@@ -726,6 +710,7 @@ def main(argv=None):
             return initialize_task(root, args.init_task, args.task_contract, args.dry_run)
         destination = root / SKILL
         no_symlinks(root, destination)
+        ensure_no_upgrade(destination)
         if args.check:
             if not (destination / 'SKILL.md').is_file():
                 raise Blocked('Project Skill not installed.')
