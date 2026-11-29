@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -569,7 +570,7 @@ class CommandLine(Case):
         good = self.save('good.json', record())
         cases = (
             ('{"schema": 1, "schema": 2}', 'unreadable_file'), ('{', 'unreadable_file'), ('[]', 'unreadable_file'),
-            ('[' * 100000, 'validation_or_io_failure'), (json.dumps({'schema': 'other'}), 'schema_invalid'),
+            ('[' * 100000, 'unreadable_file'), (json.dumps({'schema': 'other'}), 'schema_invalid'),
         )
         for text, code in cases:
             code_, out, err = self.run_main('validate', self.save('bad.json', text))
@@ -577,6 +578,14 @@ class CommandLine(Case):
             self.assertTrue(err.startswith('MEASUREMENT-INVALID: '), err)
             if code != 'schema_invalid':
                 self.assertIn(code, err)
+        # both ways an interpreter can reject deep nesting give one code; anything unexpected stays closed and silent
+        for failure, code in ((RecursionError(), 'unreadable_file'),
+                              (RuntimeError('CANARY'), 'validation_or_io_failure')):
+            with mock.patch.object(m._vs, 'load_json', side_effect=failure):
+                code_, out, err = self.run_main('validate', good)
+            self.assertEqual((code_, out), (2, ''))
+            self.assertIn(code, err)
+            self.assertNotIn('CANARY', err)
         (self.base / 'link.json').symlink_to(good)
         self.assertEqual(self.run_main('validate', self.base / 'link.json')[0], 2)
         before = good.read_bytes()

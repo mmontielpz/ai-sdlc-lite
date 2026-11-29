@@ -757,7 +757,7 @@ def _parser():
 def load(path):
     try:
         return _vs.load_json(path, 'measurement file')
-    except _vs.Blocked:
+    except (_vs.Blocked, RecursionError):  # whether deep nesting recurses or fails to parse depends on the host
         _fail('unreadable_file', Path(path).name)
 
 
