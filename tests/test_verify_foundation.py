@@ -13,8 +13,8 @@ from unittest import mock
 import test_verify_scope as base
 
 vs, run = base.vs, base.run
-SECRET = 'untracked secret content\n'
-SECRET_SHA = hashlib.sha256(SECRET.encode()).hexdigest()
+UNTRACKED_TEXT = 'untracked secret content\n'
+UNTRACKED_TEXT_SHA = hashlib.sha256(UNTRACKED_TEXT.encode()).hexdigest()
 
 
 def cli_out(*args):
@@ -59,7 +59,7 @@ class Helpers(base.Fixture):
 
 class UntrackedContentTests(Helpers):
     def test_default_baseline_and_verify_never_open_untracked_files(self):
-        self.write('notes.txt', SECRET)
+        self.write('notes.txt', UNTRACKED_TEXT)
         self.write('src/app.py', 'x = 2\n')
         with recorded_reads() as reads:
             record = self.record()
@@ -70,20 +70,20 @@ class UntrackedContentTests(Helpers):
         self.assertIn(self.repo / 'src/app.py', reads)   # tracked dirty files are still compared
         data = json.loads(record.read_text())
         self.assertEqual(set(data['baseline_dirty_sha256']), {'src/app.py'})
-        self.assertNotIn(SECRET_SHA, record.read_text())
+        self.assertNotIn(UNTRACKED_TEXT_SHA, record.read_text())
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertEqual(report['untracked_content_not_inspected'], ['notes.txt'])
         details = [r['detail'] for r in report['failure_reasons'] if r['code'] == 'out_of_scope_modification']
         self.assertEqual(details, ['notes.txt (untracked content not inspected, so it cannot be shown unchanged)'])
 
     def test_uninspected_path_inside_scope_is_partial_never_pass(self):
-        self.write('src/new.py', SECRET)
+        self.write('src/new.py', UNTRACKED_TEXT)
         record = self.record()
         report = self.run_with(self.dirty(['src/new.py']), baseline_record=record)
         self.assertEqual((report['status'], report['untracked_content_not_inspected']), ('PARTIAL', ['src/new.py']))
 
     def test_authorization_is_needed_again_at_verify(self):
-        self.write('notes.txt', SECRET)
+        self.write('notes.txt', UNTRACKED_TEXT)
         record = self.record('--hash-untracked')
         data = self.dirty(['notes.txt'])
         with recorded_reads() as reads:
@@ -94,13 +94,13 @@ class UntrackedContentTests(Helpers):
         self.assertNotIn('untracked_content_not_inspected', allowed)
 
     def test_authorized_verify_cannot_preserve_a_path_the_record_never_hashed(self):
-        self.write('notes.txt', SECRET)
+        self.write('notes.txt', UNTRACKED_TEXT)
         record = self.record()
         report = self.run_with(self.dirty(['notes.txt']), baseline_record=record, hash_untracked=True)
         self.assertEqual(report['status'], 'BLOCKED')
 
     def test_file_that_becomes_ignored_after_the_baseline_is_not_opened(self):
-        self.write('notes.txt', SECRET)
+        self.write('notes.txt', UNTRACKED_TEXT)
         record = self.record('--hash-untracked')
         self.ignore('notes.txt')
         with recorded_reads() as reads:
@@ -122,7 +122,7 @@ class UntrackedContentTests(Helpers):
 
     def test_untracked_evidence_inside_the_repository_needs_authorization(self):
         self.write('src/app.py', 'x = 2\n')
-        self.write('src/log.txt', SECRET)
+        self.write('src/log.txt', UNTRACKED_TEXT)
         data = self.contract(modified_paths=['src/app.py', 'src/log.txt'],
                              verification=[{'command': 'c', 'exit_code': 0, 'evidence': 'src/log.txt'}])
         with recorded_reads() as reads:
@@ -198,7 +198,7 @@ class BaselineLimitTests(Helpers):
 
 class BaselineSummaryTests(Helpers):
     def test_out_prints_a_short_summary_and_keeps_the_record_in_the_file(self):
-        self.write('notes.txt', SECRET)
+        self.write('notes.txt', UNTRACKED_TEXT)
         out = self.meta / 'baseline.json'
         code, text = cli_out('baseline', '--repo', str(self.repo), '--out', str(out))
         self.assertEqual(code, 0)
