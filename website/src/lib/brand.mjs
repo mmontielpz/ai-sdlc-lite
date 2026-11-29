@@ -6,7 +6,6 @@ const inline = (name) => read(`website/public/brand/${name}-on-dark.svg`)
   .replace(/(fill|stroke)="(#[0-9A-F]{6})"/g, (_, attribute, hex) => `style="${attribute}:var(${themed[hex]})"`);
 
 export const lockup = inline('wordmark');
-export const symbol = inline('symbol');
 
 export const colors = [
   { name: 'Canvas', hex: '#0B1017', use: 'Dark background' },

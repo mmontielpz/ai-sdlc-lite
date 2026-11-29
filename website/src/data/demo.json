@@ -1,0 +1,72 @@
+{
+  "contract": {
+    "task_id": "FIRST-FIVE-MIN-001",
+    "allowed_paths": [
+      "src/greeter.py"
+    ],
+    "required_verification": [
+      "python3 -B -m unittest discover -s tests"
+    ]
+  },
+  "diff": [
+    "@@ -4,4 +4,4 @@",
+    " def greet(name):",
+    "     \"\"\"Return a greeting for name.\"\"\"",
+    "-    cleaned = name.strip()",
+    "+    cleaned = (name or \"\").strip()",
+    "     return f\"Hello, {cleaned}!\" if cleaned else \"Hello!\""
+  ],
+  "tests": [
+    "..",
+    "Ran 2 tests",
+    "OK"
+  ],
+  "smallFix": {
+    "before": [
+      {
+        "name": "test_empty_input",
+        "passed": true
+      },
+      {
+        "name": "test_mixed_case",
+        "passed": true
+      },
+      {
+        "name": "test_preserved_internal_whitespace",
+        "passed": true
+      },
+      {
+        "name": "test_surrounding_spaces",
+        "passed": false
+      },
+      {
+        "name": "test_tabs_and_newlines",
+        "passed": false
+      }
+    ],
+    "after": [
+      {
+        "name": "test_empty_input",
+        "passed": true
+      },
+      {
+        "name": "test_mixed_case",
+        "passed": true
+      },
+      {
+        "name": "test_preserved_internal_whitespace",
+        "passed": true
+      },
+      {
+        "name": "test_surrounding_spaces",
+        "passed": true
+      },
+      {
+        "name": "test_tabs_and_newlines",
+        "passed": true
+      }
+    ],
+    "beforeLine": "return text.lower()",
+    "afterLine": "return text.strip().lower()"
+  }
+}

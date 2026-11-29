@@ -1,0 +1,13 @@
+---
+// Preloads the text face, so headings do not re-wrap when it arrives. Marks that scripts run, so tabbed layouts
+// have their final shape at first paint, and marks engines without cascade layers, which drop most framework
+// styles, so that theme.css can give them a plain readable layout.
+import Default from '@astrojs/starlight/components/Head.astro';
+import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
+---
+<Default />
+<script is:inline>
+  document.documentElement.classList.add('js');
+  if (!window.CSSLayerBlockRule) document.documentElement.classList.add('no-layers');
+</script>
+<link rel="preload" href={inter} as="font" type="font/woff2" crossorigin="anonymous" />

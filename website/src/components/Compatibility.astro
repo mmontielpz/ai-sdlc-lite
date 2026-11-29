@@ -1,0 +1,79 @@
+---
+import { agents, anchor, ciPython, claudeSmoke, distribution, revision, version, websiteVersion } from '../lib/compat.mjs';
+import assets from '../data/assets.json';
+import { basePath, repoUrl } from '../lib/links.mjs';
+
+const sha = revision();
+const python = ciPython();
+const fields = ['documented', 'observed', 'tested', 'qualified'];
+const part = Astro.props.part;
+---
+{part === 'agents' && (
+  <ul class="compat not-content">
+    {agents().map((agent) => (
+      <li class={agent.tone} id={anchor(agent.name)}>
+        <p class="name"><strong>{agent.name}</strong> <span>{agent.level}{agent.version ? ` · ${agent.version}` : ''}</span></p>
+        <dl>{fields.map((field) => <div><dt>{field}</dt><dd>{agent[field]}</dd></div>)}</dl>
+      </li>
+    ))}
+  </ul>
+)}
+{part === 'platforms' && (
+  <dl class="facts not-content">
+    <div><dt>Linux</dt><dd>Tested: the automated suite runs on Ubuntu 24.04 with Python {python.join(' and ')}.</dd></div>
+    <div><dt>Git</dt><dd>Required. The verifier compares a report with what the repository records.</dd></div>
+    <div><dt>macOS</dt><dd>Not tested.</dd></div>
+    <div><dt>Windows</dt><dd>Not tested. A run under WSL counts as Linux only.</dd></div>
+  </dl>
+)}
+{part === 'providers' && (
+  <dl class="facts not-content">
+    <div><dt>Anthropic</dt><dd>Its model {claudeSmoke().model} is named in the one recorded Claude Code smoke run.</dd></div>
+    <div><dt>Google</dt><dd>Maker of Antigravity and Gemini CLI. Neither is tested.</dd></div>
+    <div><dt>NVIDIA</dt><dd>No record.</dd></div>
+    <div><dt>OpenAI</dt><dd>Maker of Codex, observed once. No model is qualified.</dd></div>
+  </dl>
+)}
+{part === 'credits' && (
+  <ul class="credits not-content">
+    <li><img src={`${basePath}/ecosystem/git-icon.svg`} alt="" width="24" height="24" loading="lazy" /><span><a href="https://git-scm.com/community/logos">Git Logo by Jason Long</a> is licensed under the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons Attribution 3.0 Unported License</a>. Git and the Git logo are trademarks of Software Freedom Conservancy.</span></li>
+    <li><img src={`${basePath}/ecosystem/tux.svg`} alt="" width="24" height="24" loading="lazy" /><span>Tux by Larry Ewing (lewing@isc.tamu.edu) and The GIMP; <a href="https://commons.wikimedia.org/wiki/File:Tux.svg">vector version</a> by Larry Ewing, Simon Budig and Garrett LeSage. Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.</span></li>
+    <li><img src={`${basePath}/ecosystem/python.svg`} alt="" width="24" height="24" loading="lazy" /><span>Python and the Python logo are trademarks of the <a href="https://www.python.org/psf/trademarks/">Python Software Foundation</a>.</span></li>
+    <li><span>GitHub and its marks are trademarks of GitHub, Inc.; the mark appears only in links to this project's repository.</span></li>
+  </ul>
+)}
+{part === 'withheld' && (
+  <p>Shown as names, because their terms require permission or are unclear for this use: {assets.shownAsText.map((a) => a.name).join(', ')}; and the providers {assets.providers.shownAsText.map((p) => p.name).join(', ')}.</p>
+)}
+{part === 'versions' && (
+  <dl class="facts not-content">
+    <div><dt>Framework</dt><dd><code>{version()}</code>, an experimental development version, from <code>pyproject.toml</code>.</dd></div>
+    <div><dt>Releases</dt><dd><a href={`${repoUrl}/releases`}>GitHub Releases</a>: {distribution.githubReleases} published, {distribution.gitTags} tags.</dd></div>
+    <div><dt>Packages</dt><dd>{distribution.registries.map((r) => `${r.name}: “${r.package}” is ${r.published ? 'published' : 'not published'}`).join('. ')}.</dd></div>
+    <div><dt>Website</dt><dd><code>{websiteVersion()}</code>. The website version is not a framework release.</dd></div>
+    <div><dt>This build</dt><dd>{sha === 'unrecorded' ? 'Revision not recorded.' : <a href={`${repoUrl}/commit/${sha}`}><code data-revision>{sha.slice(0, 12)}</code></a>}</dd></div>
+  </dl>
+)}
+
+<style>
+  .compat, dl { margin: 1rem 0 0; padding: 0; list-style: none; }
+  .verify { --tone: var(--tone-verify); }
+  .plan { --tone: var(--tone-plan); }
+  .none { --tone: var(--site-line); }
+  .compat > li { margin-bottom: 1.25rem; padding: 1rem 1.25rem; border: 1px solid var(--sl-color-hairline); border-left: 3px solid var(--tone); border-radius: 0 10px 10px 0; background: var(--site-raised); }
+  .name { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; margin: 0; }
+  .name strong { color: var(--sl-color-white); font-size: 1.0625rem; }
+  .name span { color: var(--sl-color-gray-2); font-family: var(--sl-font-mono); font-size: 0.8125rem; }
+  dl div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 1.25rem; padding-block: 0.5rem; border-top: 1px solid var(--sl-color-hairline); }
+  .compat dl { margin-top: 0.75rem; }
+  dt { color: var(--sl-color-gray-3); font-family: var(--sl-font-mono); font-size: 0.8125rem; font-weight: 600; }
+  .compat dt { text-transform: capitalize; } /* field keys only: "macOS" stays as written */
+  dd { margin: 0; padding: 0; color: var(--sl-color-gray-2); font-size: var(--sl-text-sm); overflow-wrap: anywhere; }
+  a { color: var(--sl-color-text-accent); }
+  .compat > li { scroll-margin-top: calc(var(--sl-nav-height) + 1rem); }
+  .credits { margin: 1rem 0 0; padding: 0; list-style: none; }
+  .credits li { display: flex; gap: 0.75rem; margin: 0; padding-block: 0.75rem; border-top: 1px solid var(--sl-color-hairline); color: var(--sl-color-gray-2); font-size: var(--sl-text-sm); overflow-wrap: anywhere; }
+  .credits img { flex: none; width: 1.5rem; height: 1.5rem; margin: 0; object-fit: contain; }
+  .credits span:only-child { padding-left: 2.25rem; }
+  @media (min-width: 34rem) { dl div { grid-template-columns: 7rem minmax(0, 1fr); } }
+</style>

@@ -80,22 +80,23 @@ const layouts = [
   .bounds { margin: 0; }
   svg { display: block; width: 100%; height: auto; overflow: visible; }
   .wide { display: none; }
-  .tall { max-width: 26rem; margin-inline: auto; }
+  .tall { max-width: 19rem; margin-inline: auto; }
   path { fill: none; }
   .dot { fill: var(--site-dot); }
   .frame { stroke: var(--site-line); stroke-width: 1.5; }
-  .corner { stroke: var(--sl-color-white); stroke-width: 2.5; }
-  .gate { stroke: var(--sl-color-white); stroke-width: 2.5; }
-  .path { stroke: var(--site-accent); stroke-width: 2.5; stroke-dasharray: 1; }
-  .stray { stroke: var(--sl-color-gray-3); stroke-width: 1.5; stroke-dasharray: 5 6; }
-  .cross { stroke: var(--sl-color-white); stroke-width: 2.5; }
-  .start { fill: var(--sl-color-bg); stroke: var(--site-accent); stroke-width: 2.5; }
-  .node { fill: var(--sl-color-bg); stroke: var(--site-accent); stroke-width: 2; }
-  .end { fill: var(--site-accent); }
+  .corner { stroke: var(--tone-plan); stroke-width: 2.5; }
+  .gate { stroke: var(--tone-human); stroke-width: 3; }
+  .path { stroke: var(--tone-build); stroke-width: 2.5; stroke-dasharray: 1; }
+  .stray { stroke: var(--tone-stop); stroke-width: 1.5; stroke-dasharray: 5 6; }
+  .cross { stroke: var(--tone-stop); stroke-width: 2.5; }
+  .start { fill: var(--sl-color-bg); stroke: var(--tone-plan); stroke-width: 2.5; }
+  .node { fill: var(--sl-color-bg); stroke: var(--tone-build); stroke-width: 2; }
+  .step-3 .node { stroke: var(--tone-verify); }
+  .end { fill: var(--tone-verify); }
   text { font-family: var(--sl-font-mono); font-size: 15px; }
   .muted { fill: var(--sl-color-gray-3); }
   .strong { fill: var(--sl-color-white); font-weight: 600; }
-  figcaption { margin-top: 2rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
+  figcaption { margin-top: 1.25rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
   @media (min-width: 48rem) {
     .wide { display: block; }
     .tall { display: none; }

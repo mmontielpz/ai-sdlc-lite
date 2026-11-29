@@ -9,6 +9,10 @@ export default defineConfig({
   site: siteOrigin,
   base: basePath,
   trailingSlash: 'always',
+  // Styles travel inside each page: a stylesheet request that fails or is stale cannot leave it unstyled.
+  build: { inlineStylesheets: 'always' },
+  // Write media queries in the long form that browsers before 2022-2023 also read.
+  vite: { build: { cssTarget: ['chrome90', 'safari14', 'firefox90'] } },
   integrations: [
     starlight({
       title: 'AI-SDLC Lite',
@@ -27,6 +31,7 @@ export default defineConfig({
         '@fontsource-variable/inter', '@fontsource-variable/jetbrains-mono', './src/styles/theme.css', './src/styles/motion.css',
       ],
       components: {
+        Head: './src/components/Head.astro',
         Header: './src/components/Header.astro',
         Footer: './src/components/Footer.astro',
         PageTitle: './src/components/PageTitle.astro',
@@ -34,7 +39,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Start', items: ['docs/getting-started', 'docs/installation'] },
         { label: 'Concepts', items: ['docs/methodology', 'docs/framework', 'docs/examples'] },
-        { label: 'Project', items: ['docs/research', 'docs/roadmap', 'docs/contributing'] },
+        { label: 'Project', items: ['docs/compatibility', 'docs/research', 'docs/roadmap', 'docs/contributing'] },
       ],
       // Code blocks use src/components/CodeBlock.astro: conforming markup and no extra renderer.
       expressiveCode: false,

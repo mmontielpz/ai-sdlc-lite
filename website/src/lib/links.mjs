@@ -12,6 +12,7 @@ export const docsPages = [
   { slug: 'methodology', label: 'Methodology', summary: 'Bound, Observe, Verify' },
   { slug: 'framework', label: 'Framework', summary: 'CLI, Skill, contracts' },
   { slug: 'examples', label: 'Examples', summary: 'Evidence you can rerun' },
+  { slug: 'compatibility', label: 'Compatibility', summary: 'Versions, agents, releases' },
   { slug: 'research', label: 'Research', summary: 'Open questions' },
   { slug: 'roadmap', label: 'Roadmap', summary: 'Today and next' },
   { slug: 'contributing', label: 'Contributing', summary: 'Propose a change' },

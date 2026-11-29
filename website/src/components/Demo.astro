@@ -1,0 +1,179 @@
+---
+// A replay of examples/first-five-minutes. Contract, diff, test and verification output come from
+// src/data/, which the static check regenerates. It is a demonstration: nothing runs in the browser.
+import demo from '../data/demo.json';
+import passed from '../data/verify-pass.txt?raw';
+import { doc } from '../lib/links.mjs';
+
+const stages = [
+  { id: 'intent', label: 'Intent', tone: 'plan' },
+  { id: 'bound', label: 'Bound', tone: 'plan' },
+  { id: 'build', label: 'Build', tone: 'build' },
+  { id: 'evidence', label: 'Evidence', tone: 'verify' },
+  { id: 'decide', label: 'Decide', tone: 'human' },
+];
+const line = (prefix) => passed.split('\n').find((l) => l.startsWith(prefix)) ?? '';
+const { task_id: task, allowed_paths: allowed, required_verification: checks } = demo.contract;
+const sign = (l) => (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.startsWith('@') ? 'hunk' : 'same');
+---
+<figure class="demo" aria-labelledby="demo-title">
+  <div class="window" data-tabs data-demo>
+    <div class="top">
+      <p id="demo-title"><strong>Demonstration</strong> Replay of a repository example. Not an app or an agent runtime.</p>
+      <button type="button" class="play" data-play>Play walkthrough</button>
+    </div>
+    <div class="rail">
+      <div role="tablist" aria-label="Walkthrough stages">
+        {stages.map((s, i) => (
+          <button type="button" role="tab" id={`tab-${s.id}`} aria-controls={`stage-${s.id}`} class={s.tone}><span class="n" aria-hidden="true">{i + 1}</span>{s.label}</button>
+        ))}
+      </div>
+      <span class="track" aria-hidden="true"><span></span></span>
+    </div>
+    <div class="stages">
+      <div id="stage-intent" class="stage plan">
+        <h2>Let <code>greet()</code> accept a missing name</h2>
+        <p>One small task, stated before the agent starts.</p>
+        <pre><code><span class="row same">{demo.diff.find((l) => l.startsWith('-'))!.slice(1).trim()}</span></code></pre>
+        <dl>
+          <div><dt>Task</dt><dd><code>{task}</code></dd></div>
+          <div><dt>Done when</dt><dd>the change is in scope and the existing tests still run clean</dd></div>
+        </dl>
+      </div>
+      <div id="stage-bound" class="stage plan">
+        <h2>Agree the bounds</h2>
+        <dl>
+          <div><dt>May change</dt><dd>{allowed.map((p) => <code class="chip">{p}</code>)}</dd></div>
+          <div><dt>Must run</dt><dd>{checks.map((c) => <code class="chip">{c}</code>)}</dd></div>
+        </dl>
+        <p class="gate"><strong>Gate 1</strong> A person approves this plan before any edit.</p>
+      </div>
+      <div id="stage-build" class="stage build">
+        <h2>The agent edits one file</h2>
+        <p><code>src/greeter.py</code></p>
+        <pre><code>{demo.diff.map((l) => <span class={`row ${sign(l)}`}>{l}</span>)}</code></pre>
+      </div>
+      <div id="stage-evidence" class="stage verify">
+        <h2>Evidence, not just a message</h2>
+        <p class="small">Test output saved outside the repository</p>
+        <pre><code>{demo.tests.map((l) => <span class="row same">{l}</span>)}</code></pre>
+        <p class="small"><code>ai-sdlc verify</code> compares the change with the contract</p>
+        <pre><code><span class="row pass">{line('Status:')}</span><span class="row same">{line('Independently executed checks:')}</span></code></pre>
+      </div>
+      <div id="stage-decide" class="stage human">
+        <h2>You decide</h2>
+        <p><code>PASS</code> means no violation was detected. It is not acceptance: re-run the checks and read the diff.</p>
+        <p class="small">Worth noticing as the reviewer: the two existing tests do not try a missing name.</p>
+        <p class="gate"><strong>Gate 2</strong> A person accepts or sends back the result.</p>
+        <div class="decision" data-decision>
+          <button type="button" data-answer="Accepted in this demonstration. In a real task, acceptance covers the revision you reviewed, and releases nothing.">Accept</button>
+          <button type="button" data-answer="Sent back in this demonstration. The work stays yours to keep, change or discard.">Send back</button>
+          <p role="status"></p>
+        </div>
+        <p class="small"><a href={doc('examples/first-five-minutes/README.md')}>Run this example yourself</a></p>
+      </div>
+    </div>
+    <div class="bottom">
+      <button type="button" data-next>Next stage</button>
+    </div>
+  </div>
+</figure>
+
+{/* Inline, so the controls answer as soon as they show. Their place is set by CSS, before this runs. */}
+<script is:inline>
+  {
+    const demo = document.querySelector('[data-demo]');
+    const play = demo.querySelector('[data-play]');
+    const next = demo.querySelector('[data-next]');
+    const count = demo.querySelectorAll('[role="tab"]').length;
+    const show = (index) => demo.dispatchEvent(new CustomEvent('tabs:select', { detail: index }));
+    const current = () => Number(demo.dataset.index ?? 0);
+    let timer = 0;
+    const stop = () => { window.clearInterval(timer); timer = 0; play.textContent = 'Play walkthrough'; };
+    next.addEventListener('click', () => { stop(); show((current() + 1) % count); });
+    demo.querySelector('[role="tablist"]').addEventListener('pointerdown', stop);
+    demo.querySelector('[role="tablist"]').addEventListener('keydown', stop);
+    // Automatic advance is opt-in, ends at the last stage, and is not offered with reduced motion.
+    window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', stop);
+    play.addEventListener('click', () => {
+      if (timer) return stop();
+      show(0);
+      play.textContent = 'Pause';
+      timer = window.setInterval(() => { show(current() + 1); if (current() === count - 1) stop(); }, 2200);
+    });
+    const decision = demo.querySelector('[data-decision]');
+    for (const button of decision.querySelectorAll('button')) {
+      button.addEventListener('click', () => {
+        decision.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+        decision.querySelector('[role="status"]').textContent = button.dataset.answer;
+      });
+    }
+  }
+</script>
+
+<style>
+  .demo { margin: 0; }
+  .window { overflow: hidden; border: 1px solid var(--site-line); border-radius: 14px; background: var(--site-raised); box-shadow: var(--site-shadow); }
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--sl-color-hairline); }
+  .top p { margin: 0; color: var(--sl-color-gray-3); font-size: 0.8125rem; }
+  .top strong { margin-right: 0.5rem; color: var(--sl-color-white); font-family: var(--sl-font-mono); font-weight: 600; }
+  button { padding: 0.4rem 0.9rem; border: 1px solid var(--site-line); border-radius: 6px; background: transparent; color: var(--sl-color-white); font: inherit; font-size: var(--sl-text-sm); font-weight: 600; cursor: pointer; }
+  button:hover { border-color: var(--sl-color-white); }
+  /* Controls need scripts, and automatic advance is not offered with reduced motion. */
+  .play, .decision, .bottom { display: none; }
+  :global(html.js) .decision, :global(html.js) .bottom { display: flex; }
+  @media (prefers-reduced-motion: no-preference) { :global(html.js) .play { display: block; } }
+
+  .plan { --tone: var(--tone-plan); }
+  .build { --tone: var(--tone-build); }
+  .verify { --tone: var(--tone-verify); }
+  .human { --tone: var(--tone-human); }
+
+  .rail { display: none; border-bottom: 1px solid var(--sl-color-hairline); }
+  :global(html.js) .rail { display: block; }
+  [role='tablist'] { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  [role='tab'] { display: flex; align-items: center; justify-content: center; gap: 0.5rem; margin: 0; padding: 0.85rem 0.15rem; border: 0; border-radius: 0; color: var(--sl-color-gray-3); font-size: 0.8125rem; }
+  [role='tab'][aria-selected='true'] { color: var(--sl-color-white); background: color-mix(in srgb, var(--tone) 12%, transparent); }
+  .n { display: none; width: 1.35rem; height: 1.35rem; place-items: center; border: 1.5px solid var(--tone); border-radius: 4px; color: var(--tone); font-family: var(--sl-font-mono); font-size: 0.75rem; }
+  [aria-selected='true'] .n { background: var(--tone); color: var(--site-raised); }
+  .track { display: block; height: 2px; background: var(--sl-color-hairline); }
+  .track span { display: block; height: 100%; width: calc(20% + var(--progress, 0) * 80%); background: var(--site-accent); }
+
+  .stage { min-width: 0; margin: 0; padding: clamp(1rem, 3.5vw, 2.25rem); border-top: 3px solid var(--tone); }
+  :global(html.js) .stages { display: grid; }
+  /* All stages share one cell, so the window keeps the height of the tallest and nothing jumps. This applies from
+     the first paint, which can come before the script that selects a stage. */
+  :global(html.js) .stage { grid-area: 1 / 1; visibility: hidden; border-top: 0; }
+  :global(html.js) .window:not([data-ready]) .stage:first-child, .window[data-ready] .stage[data-active='true'] { visibility: visible; }
+  h2 { margin: 0 0 0.75rem; color: var(--sl-color-white); font-size: clamp(1.25rem, 2.6vw, 1.75rem); letter-spacing: -0.025em; line-height: 1.25; }
+  .stage p { margin: 0.5rem 0; color: var(--sl-color-gray-2); }
+  .small { color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
+  dl { display: grid; gap: 0.625rem; margin: 1rem 0 0; }
+  dl div { display: grid; gap: 0.15rem 1.5rem; margin: 0; padding-top: 0.625rem; border-top: 1px solid var(--sl-color-hairline); }
+  dt { color: var(--tone); font-family: var(--sl-font-mono); font-size: 0.8125rem; }
+  dd { margin: 0; padding: 0; color: var(--sl-color-gray-1); }
+  code { font-family: var(--sl-font-mono); font-size: 0.875em; overflow-wrap: anywhere; }
+  .chip { display: inline-block; margin: 0 0.5rem 0.25rem 0; padding: 0.15rem 0.6rem; border-radius: 4px; background: var(--site-surface); }
+  pre { margin: 0.5rem 0 1rem; padding: 0.75rem 0; border-radius: 8px; background: var(--sl-color-bg); font-size: clamp(0.75rem, 1.5vw, 0.875rem); line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .row { display: block; padding-inline: 1rem; color: var(--sl-color-gray-2); }
+  .row.add { background: color-mix(in srgb, var(--tone-verify) 16%, transparent); color: var(--sl-color-white); }
+  .row.del { background: color-mix(in srgb, var(--tone-stop) 16%, transparent); color: var(--sl-color-white); }
+  .row.hunk { color: var(--sl-color-gray-3); }
+  .row.pass { color: var(--tone-verify); font-weight: 700; }
+  .gate { display: inline-block; padding: 0.6rem 1rem; border-left: 3px solid var(--tone-human); background: color-mix(in srgb, var(--tone-human) 10%, transparent); }
+  .gate strong { margin-right: 0.5rem; color: var(--tone-human); font-family: var(--sl-font-mono); }
+  .decision { flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
+  .decision button[aria-pressed='true'] { border-color: var(--tone-human); background: color-mix(in srgb, var(--tone-human) 18%, transparent); }
+  .decision p { flex-basis: 100%; min-height: 1.5em; margin: 0; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
+  .bottom { justify-content: flex-end; padding: 0.625rem 1rem; border-top: 1px solid var(--sl-color-hairline); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .track span { transition: width 400ms ease; }
+    .window[data-ready] .stage[data-active='true'] > * { animation: step-in 360ms ease-out both; }
+    .window[data-ready] .stage[data-active='true'] > :nth-child(3) { animation-delay: 70ms; }
+    .window[data-ready] .stage[data-active='true'] > :nth-child(n + 4) { animation-delay: 140ms; }
+  }
+  @keyframes step-in { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
+  @media (min-width: 30rem) { .n { display: grid; } [role='tab'] { font-size: var(--sl-text-sm); } }
+  @media (min-width: 44rem) { dl div { grid-template-columns: 8rem minmax(0, 1fr); } }
+</style>
