@@ -7,9 +7,9 @@
   "skill": {"source_path": ".agents/skills/ai-sdlc-lite/SKILL.md"},
   "capabilities": {
     "version_detect": {"status": "SUPPORTED", "basis": "observed", "evidence": ["docs/qualification/CLAUDE-C1B-runtime-discovery.md"], "note": "claude --version reported 2.1.327 on Linux; this records an observed string only."},
-    "skill_install": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "No evidence file is cited. The matrix 2026-11-21 smoke used an earlier installed bundle; this status is unchanged."},
-    "skill_discovery": {"status": "SUPPORTED", "basis": "observed", "evidence": ["docs/qualification/CLAUDE-C1B-runtime-discovery.md"], "note": "2.1.327 (Linux, -p): a synthetic Skill in .claude/skills/ resolved, one in .agents/skills/ did not. The matrix 2026-11-21 smoke saw an earlier bundle. The four-file bundle has no recorded discovery."},
-    "skill_invocation": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded as a tested target."},
+    "skill_install": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "No evidence file is cited. QUALIFICATION_MATRIX.md records installs in the 2026-11-21 smoke and a 2026-11-29 observation; this status is unchanged."},
+    "skill_discovery": {"status": "SUPPORTED", "basis": "observed", "evidence": ["docs/qualification/CLAUDE-C1B-runtime-discovery.md"], "note": "2.1.327 (-p): a synthetic Skill in .claude/skills/ resolved, one in .agents/skills/ did not. Matrix notes add a smoke on 2.1.329 (earlier bundle) and one later-turn listing on 2.1.332 (four-file bundle)."},
+    "skill_invocation": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Status unchanged. The matrix 2026-11-29 note records one agent invocation on 2.1.332 that loaded the four-file Skill; behaviour was not validated."},
     "instruction_file": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "The verifier protects CLAUDE.md as a governance path; that is scope protection, not evidence about this provider."},
     "noninteractive_run": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
     "structured_output": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
@@ -25,6 +25,7 @@
     "Long-term target: no qualification is recorded.",
     "qualification.smoke is always NOT_RUN in a declaration: it cannot record or grant qualification. It does not say that nothing ran.",
     "QUALIFICATION_MATRIX.md (2026-11-21) records an operator-orchestrated experimental smoke on 2.1.329 (Linux) with a bundle that predates the four-file distribution. It is not a qualification.",
+    "A 2026-11-29 load observation of the four-file bundle on 2.1.332 is recorded there. It is not a smoke run, behaviour validation or qualification.",
     "No compatibility with any version is claimed; 2.1.327 is only the version the recorded discovery experiment ran on."
   ],
   "execution_authorized": false

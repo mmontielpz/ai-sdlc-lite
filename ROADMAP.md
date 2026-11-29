@@ -6,7 +6,7 @@
 
 This is the single active strategic roadmap. Horizons `H1`–`H6` (OD-15) give direction; they are **not** executable missions, carry **no dates**, and are advanced by exit evidence, not by time. Identifiers are preserved: horizons H1–H6, finding priorities P0–P3, gates `G1`–`G10`, tracks `R01`–`R08`, metrics `M1`–`M5`, missions `M-01`–`M-14` (accepted Deep Audit, finding IDs `DA-*`), decisions `OD-*`/`D*`/`RG-*`. The strategic identity (North Star, pillars SP-01–SP-06) is in `VISION.md`. Historical stages, Part A/B and decisions D1–D14 below are unchanged; "P0–P6" in Part B means phases, not finding priorities.
 
-**Current position:** `2.0.0.dev1` is an `EXPERIMENTAL` baseline. H1 is in progress: the framework and open-source readiness are implemented, and release engineering, hosted settings, platform and agent qualification are unobserved or open. **No implementation mission is authorized by this roadmap, and public distribution is not currently authorized** (OD-10). Both human gates and `G1`–`G10` stay in force; no qualification exception is approved.
+**Current position (updated 2026-11-29):** `2.0.0.dev1` is an `EXPERIMENTAL` baseline. H1 is in progress: the framework, the verifier correctness changes (PR #50), the four-file distribution (PR #51) and the project website are integrated; open-source presentation is in review; release engineering, platform and agent qualification, and independent-person evidence are open. **No implementation mission is authorized by this roadmap, and public distribution is not currently authorized** (OD-10). Both human gates and `G1`–`G10` stay in force; no qualification exception is approved.
 
 ### Sequence through W01 (OD-28, recorded 2026-11-27)
 
@@ -52,6 +52,28 @@ The final change gets Gate 2 before integration. Remote synchronization is then 
 
 H2 research is **not** blocked on completing H1: early measurement and pilot design may proceed before any public release (framework overhead, `M1`–`M5`, efficiency observations as early as practical), each needing its own execution authorization. W01 was selected as the first real-world pilot; it is on hold without acceptance, and W02 is prioritized (OD-38). A single pilot supports no causal claim.
 
+### Priority consolidation (OD-45, 2026-11-29)
+
+This table places the current priorities on the existing horizons, tracks, hypotheses and missions. It adds no mission, gate or authorization, sets no order, and replaces no hypothesis, protocol or release criterion. Nothing in the "state" column is a qualification claim.
+
+| Priority | H | Existing anchors | State today |
+|---|---|---|---|
+| Measurement and observability | H2 | `M1`–`M5`, `METRICS_CATALOG.csv`, `R01`, `GF-09`–`GF-11` | defined; not captured consistently |
+| Deterministic verification benchmarking | H2 | `R07`, `docs/research/VERIFICATION_STUDY.md` | synthetic regression study exists; not a research result |
+| Native-versus-framework controlled experiments | H2 | `HY-01`–`HY-05`, `BENCHMARK_PROTOCOL.md`, M-13 | no runs; needs pre-registration and authorization (RG-6) |
+| Comparative methodology benchmarking | H2 | `COMPARISON.md`, M-13 | preliminary qualitative comparison; no runs |
+| Minimum sufficient governance and a Fast Path | H2 | MSI, SP-01, `R01`, `HY-04` | Fast Path is an undesigned candidate; no gate may be weakened without an owner decision |
+| Provider-neutral delivery continuity | H3 | SP-02, `adapters/`, delivery and result contracts | declarations and contracts only; no provider qualified |
+| Multi-agent delegation, coordination and independent verification | H3 | `A3`, SP-03, `R07` | research candidate; no orchestration is implemented |
+| Multi-agent benchmarking | H3 | `HY-06` | not started; a single agent remains the comparison |
+| Experience-driven engineering | H4 | `R06`, `HY-07`, `GF-04` | local journal is experimental; no analysis or adaptation |
+| Adaptive strategy selection | H4 | `R03`, `R04`, `L0`–`L4`, `GF-18` | conceptual |
+| Progressive bounded autonomy | H5 | `A3`–`A5`, `HY-08` (OD-16) | `A1` and `A2` only; both human gates retained |
+| Independent qualification | H1, repeated for each later claim | `G3`, `G10`, M-07, M-11, `GF-06` | not met |
+| Scientific reproducibility and publication | H2 to H6 | `R08`, `HY-10`, stage 11 | no publication; no scientific contribution claimed |
+
+Publication follows evidence, not a date. An individual contribution may be published on its own once its protocol, data, limitations and reproduction route are mature and the owner authorizes it; stage 11 below remains the consolidated benchmark publication. `G1`–`G10` and release decisions are unaffected.
+
 ### Existing stage sequence (accepted 2026-11-21; unchanged) with horizon mapping
 
 1. **Framework Foundation** *(Implemented on `develop`)* — Deterministic `ai-sdlc` CLI, BOV contracts, wheel distribution, worktree `init` & Skill lifecycle.
@@ -84,10 +106,10 @@ Classes: **Committed** (owner-accepted sequence), **Proposed** (near-term, needs
 | M-02 SEC-DOC-001: Security, Privacy and Information Governance | H1 | Minimum slice (classification, pilot data handling, verifier disclosure) integrated; remaining scope open, including a follow-up content review that needs its own Gate 1 | P1 · DA-D08-01(R1), -04, -05, -06 | documentation only; discloses current untracked-content behaviour; adds information classification, evidence privacy, commit identity and retention |
 | M-03 VERIFIER-UNTRACKED-001: verifier confidentiality and scope integrity | H1 | Correction integrated 2026-11-28 (OD-40, PR #44); not independently reviewed; release-blocker status not yet declared closed | P1 · DA-D08-01 | untracked contents are read only with authorization; ignored contents are not compared and file names are recorded; deterministic scope verification must not be weakened |
 | M-04 RELEASE-ENG-001 | H1 | Proposed | P1 · DA-D10-01..03, DA-D09-05/06 | needs RG-1, RG-2, RG-3 and the release-policy decision |
-| M-05 OSS-HYGIENE-001 | H1 | Proposed | P2 · DA-D11-01/02 | owner contacts and files |
+| M-05 OSS-HYGIENE-001 | H1 | Partly addressed by PROFESSIONAL-OSS-READINESS-001 (2026-11-29, Gate 2 pending) | P2 · DA-D11-01/02 | community files; a private conduct contact and hosted settings still need the owner |
 | M-06 PLATFORM-PREFLIGHT-001 (resumes WSL2-001, suspended) | H1 | Deferred (OD-31); suspended work and evidence preserved | P1 · DA-D06-01 | WSL2 claim only if observed; needs the hygiene decision first |
 | M-07 AGENT-QUAL-001 | H1 | Proposed | P1 · DA-D04-01/02, DA-D07-03 | live budget and authorization pending (RG-6); one exact Claude Code version |
-| M-08 DOCS-IA-001 | H1 | Proposed | P1 · DA-D01-01/02, DA-D12-01..03 | owns the single `README.md` rewrite (README is not changed by the alignment mission) |
+| M-08 DOCS-IA-001 | H1 | Partly addressed by PROFESSIONAL-OSS-READINESS-001 (2026-11-29, Gate 2 pending) | P1 · DA-D01-01/02, DA-D12-01..03 | `README.md` rewritten; root files not relocated; remaining findings not re-assessed |
 | M-09 W01 | H2 | **On hold** (OD-38); first slice PARTIAL, not accepted | P1 · DA-D03-03, DA-D13-02 | static personal website; resumption needs separate authorizations |
 | M-10 SITE-W02 | H2 | **Published** 2026-11-28 (OD-42, PR #45); Website 1.1.0 published (OD-43, PR #47); closed | P2 · DA-D12, DA-D14-01 | no longer waits for W01 (OD-38); `website/`, Astro and Starlight (OD-41); no release or qualification claim |
 | M-11 INDEP-QUAL-001 | H1 | Proposed | P1 · DA-D13-02, DA-D05-01 | independent person (RG-8) for `G3`/`G10` |

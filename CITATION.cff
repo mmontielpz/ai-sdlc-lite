@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you refer to this software, cite it with this record and name the commit you used. There is no release, DOI or publication yet."
+title: "AI-SDLC Lite"
+abstract: "Experimental open-source workflow, agent Skill and offline command-line tool for bounded software changes made with AI coding agents. Verification detects scope violations after execution; it does not confine an agent."
+type: software
+authors:
+  - name: "AI-SDLC Lite contributors"
+repository-code: "https://github.com/mmontielpz/ai-sdlc-lite"
+url: "https://mmontielpz.github.io/ai-sdlc-lite/"
+license: MIT
+keywords:
+  - "AI coding agents"
+  - "software engineering"
+  - "verification"
+  - "human oversight"
+  - "reproducibility"

@@ -13,6 +13,9 @@ Revision checked, commands, results (write NOT RUN where applicable):
 
 ## Known limitations
 
+## AI assistance and responsible person
+Material AI use (or none), and which checks a person ran:
+
 ## Review status
 Independent review (agent or human) and its findings:
 
