@@ -34,9 +34,11 @@ BASELINE_USAGE = (
 # these files must update the constant in the same reviewed change.
 UNTOUCHED = {
     # Updated by ENGINEERING-FOUNDATION-002 (owner-authorized): M-03, baseline limits and summary; was 6562aad7ec6e.
-    'scripts/verify_scope.py': '7a5845d030c8700135f75583c9bbb513e03d374a26460e266e81cd6d6762daf1',
+    # Updated by CORRECTNESS-FOUNDATION-001 (owner-authorized); was 7a5845d030c8.
+    'scripts/verify_scope.py': 'cfe8090eff699ff592f10d1a1fe20068b163c2aaf71e16abf1765b6c136568c0',
     # Updated by DISTRIBUTION-058 (owner-authorized): the "Command-line tool" section; was 0d88536d85d8….
-    '.agents/skills/ai-sdlc-lite/SKILL.md': '2d7c56ad6c4410db875e68f5de6e5f558e31c117692a3882cec7e15e77de99ba',
+    # Updated by CORRECTNESS-FOUNDATION-001 (owner-authorized): baseline and evidence guidance; was 2d7c56ad6c44.
+    '.agents/skills/ai-sdlc-lite/SKILL.md': '5bcde846581254bf5413b0a34ae7a942fa90296081384f29b6fa0e39f0447824',
     # Added by EXP-01B (develop @ 12164a8): `init --journal` must not need an installer change.
     'scripts/install_skill.py': '99077c2dda336d865d949632025ab7253bc445acb15f2a270bdf7531f95caa30',
 }

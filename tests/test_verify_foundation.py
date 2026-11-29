@@ -130,11 +130,13 @@ class UntrackedContentTests(Helpers):
         self.assertNotIn(self.repo / 'src/log.txt', reads)
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertIn('missing_evidence', self.codes(report))
-        self.assertEqual(self.run_with(data, hash_untracked=True)['status'], 'PASS')
+        allowed = self.run_with(data, hash_untracked=True, baseline_record=self.operator_record(data))
+        self.assertEqual(allowed['status'], 'PASS')
 
     def test_tracked_evidence_inside_the_repository_is_still_hashed(self):
-        report = self.run_with(self.contract(modified_paths=[],
-                                             verification=[{'command': 'c', 'exit_code': 0, 'evidence': 'docs/a.md'}]))
+        data = self.contract(modified_paths=[],
+                                             verification=[{'command': 'c', 'exit_code': 0, 'evidence': 'docs/a.md'}])
+        report = self.run_with(data, baseline_record=self.operator_record(data))
         self.assertEqual(report['status'], 'PASS')
 
 

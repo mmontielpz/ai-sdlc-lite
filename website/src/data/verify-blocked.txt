@@ -2,6 +2,7 @@ Status: BLOCKED (computed: BLOCKED, claimed: PASS)
 Scope verification: BLOCKED - violation or missing/ambiguous evidence; see failure reasons
 Agent-reported checks: 1 evidence file(s) supplied by the agent; exit codes and outputs are unverified claims, not re-run or observed by the verifier
 Independently executed checks: none - the verifier never runs or observes commands
+Declared execution modes (not authenticated): unknown 1
 Task: FIRST-FIVE-MIN-002
 Modified paths (1):
   - src/greeter.py

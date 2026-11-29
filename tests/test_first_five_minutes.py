@@ -72,6 +72,11 @@ class FirstFiveMinutesTests(unittest.TestCase):
             self.assertEqual(status.returncode, 0, status.stderr)
             self.assertIn(base_sha, status.stdout)
 
+            record = evidence / 'baseline.json'
+            recorded = subprocess.run([sys.executable, '-B', '-m', 'ai_sdlc', 'baseline', '--repo', str(repo),
+                                       '--out', str(record)], cwd=ROOT, env=env, capture_output=True, text=True)
+            self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
+
             greeter = repo / 'src' / 'greeter.py'
             greeter.write_text(greeter.read_text(encoding='utf-8').replace('name.strip()', '(name or "").strip()'),
                                encoding='utf-8')
@@ -86,7 +91,7 @@ class FirstFiveMinutesTests(unittest.TestCase):
             pass_file.write_text(json.dumps(pass_data, indent=2), encoding='utf-8')
 
             pass_verify = subprocess.run([sys.executable, '-B', '-m', 'ai_sdlc', 'verify', '--repo', str(repo),
-                                          '--result', str(pass_file)],
+                                          '--result', str(pass_file), '--baseline-record', str(record)],
                                          cwd=ROOT, env=env, capture_output=True, text=True)
             self.assertEqual(pass_verify.returncode, 0, pass_verify.stdout + pass_verify.stderr)
             pass_report = json.loads(pass_verify.stdout)
@@ -98,7 +103,7 @@ class FirstFiveMinutesTests(unittest.TestCase):
             blocked_file.write_text(json.dumps(blocked_data, indent=2), encoding='utf-8')
 
             blocked_verify = subprocess.run([sys.executable, '-B', '-m', 'ai_sdlc', 'verify', '--repo', str(repo),
-                                             '--result', str(blocked_file)],
+                                             '--result', str(blocked_file), '--baseline-record', str(record)],
                                             cwd=ROOT, env=env, capture_output=True, text=True)
             self.assertEqual(blocked_verify.returncode, 2, blocked_verify.stdout + blocked_verify.stderr)
             blocked_report = json.loads(blocked_verify.stdout)

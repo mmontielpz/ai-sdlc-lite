@@ -51,7 +51,7 @@ class VerifySummaryTests(unittest.TestCase):
         git(self.repo, 'init', '-q')
         for rel, content in {
             'src/app.py': 'x = 1\n',
-            'secrets/k.txt': 'k\n',
+            'restricted/k.txt': 'k\n',
         }.items():
             path = self.repo / rel
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -66,6 +66,14 @@ class VerifySummaryTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding='utf-8')
 
+    def operator_record(self):
+        """A real record of the clean start, taken before any edit."""
+        path = self.meta / 'operator.json'
+        if not path.exists():
+            done = run_ai_sdlc('baseline', '--repo', str(self.repo), '--out', str(path))
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return str(path)
+
     def write_result(self, payload, name='result.json'):
         path = self.meta / name
         path.write_text(json.dumps(payload), encoding='utf-8')
@@ -78,7 +86,7 @@ class VerifySummaryTests(unittest.TestCase):
             'baseline_sha': self.base,
             'baseline_dirty_paths': [],
             'allowed_paths': ['src/**'],
-            'protected_paths': ['secrets/**'],
+            'protected_paths': ['restricted/**'],
             'modified_paths': ['src/app.py'],
             'claimed_status': 'PASS',
             'verification': [{'command': 'python3 -m unittest', 'exit_code': 0, 'evidence': 'out.txt'}],
@@ -87,14 +95,16 @@ class VerifySummaryTests(unittest.TestCase):
         return data
 
     def test_default_and_explicit_json_output_unchanged_and_pass_summary(self):
+        record = self.operator_record()
         self.write_repo('src/app.py', 'x = 2\n')
         result_path = self.write_result(self.base_contract())
         out_path = self.meta / 'report.json'
+        args = ('verify', '--repo', str(self.repo), '--result', str(result_path), '--baseline-record', record)
 
-        default_res = run_ai_sdlc('verify', '--repo', str(self.repo), '--result', str(result_path))
-        explicit_res = run_ai_sdlc('verify', '--repo', str(self.repo), '--result', str(result_path), '--format', 'json')
+        default_res = run_ai_sdlc(*args)
+        explicit_res = run_ai_sdlc(*args, '--format', 'json')
         summary_res = run_ai_sdlc(
-            'verify', '--repo', str(self.repo), '--result', str(result_path),
+            *args,
             '--format', 'summary', '--out', str(out_path),
         )
 
@@ -132,15 +142,15 @@ class VerifySummaryTests(unittest.TestCase):
         self.assertIn('Guidance:', summary_res.stdout)
 
     def test_blocked_out_of_scope_and_protected_path(self):
-        self.write_repo('secrets/k.txt', 'changed\n')
-        result_path = self.write_result(self.base_contract(modified_paths=['secrets/k.txt']))
+        self.write_repo('restricted/k.txt', 'changed\n')
+        result_path = self.write_result(self.base_contract(modified_paths=['restricted/k.txt']))
         default_res = run_ai_sdlc('verify', '--repo', str(self.repo), '--result', str(result_path))
         summary_res = run_ai_sdlc('verify', '--repo', str(self.repo), '--result', str(result_path), '--format', 'summary')
 
         self.assertEqual(default_res.returncode, 2)
         self.assertEqual(summary_res.returncode, 2)
         self.assertIn('Status: BLOCKED (computed: BLOCKED, claimed: PASS)', summary_res.stdout)
-        self.assertIn('secrets/k.txt', summary_res.stdout)
+        self.assertIn('restricted/k.txt', summary_res.stdout)
         self.assertIn('[BLOCKED] protected_path_modified:', summary_res.stdout)
         self.assertIn('[BLOCKED] false_pass:', summary_res.stdout)
 
@@ -214,9 +224,9 @@ class VerifySummaryTests(unittest.TestCase):
 
     LABELS = ('Scope verification:', 'Agent-reported checks:', 'Independently executed checks:')
 
-    def summary(self, contract, name='result.json'):
+    def summary(self, contract, *extra, name='result.json'):
         path = self.write_result(contract, name=name)
-        res = run_ai_sdlc('verify', '--repo', str(self.repo), '--result', str(path), '--format', 'summary')
+        res = run_ai_sdlc('verify', '--repo', str(self.repo), '--result', str(path), '--format', 'summary', *extra)
         return res
 
     def assert_never_implies_independence(self, text):
@@ -227,8 +237,9 @@ class VerifySummaryTests(unittest.TestCase):
         self.assertNotIn('checks passed', text.lower())
 
     def test_agent_reported_pass_states_scope_only_and_not_rerun(self):
+        record = self.operator_record()
         self.write_repo('src/app.py', 'x = 2\n')
-        res = self.summary(self.base_contract())
+        res = self.summary(self.base_contract(), '--baseline-record', record)
         self.assertEqual(res.returncode, 0)
         self.assertTrue(res.stdout.startswith('Status: PASS (computed: PASS, claimed: PASS)'))
         self.assertIn('Scope verification: PASS - no violation detected in the supplied contract and evidence', res.stdout)
@@ -238,9 +249,10 @@ class VerifySummaryTests(unittest.TestCase):
 
     def test_fabricated_check_evidence_still_passes_but_summary_does_not_vouch_for_it(self):
         # The code under "test" would fail, the contract and out.txt claim success: the verifier cannot know.
+        record = self.operator_record()
         self.write_repo('src/app.py', 'raise SystemExit(1)\n')
         (self.meta / 'out.txt').write_text('OK (fabricated)\n', encoding='utf-8')
-        res = self.summary(self.base_contract())
+        res = self.summary(self.base_contract(), '--baseline-record', record)
         self.assertEqual(res.returncode, 0)  # trust model unchanged: structure is consistent, so PASS
         self.assertTrue(res.stdout.startswith('Status: PASS'))
         self.assertIn('not re-run or observed by the verifier', res.stdout)
@@ -248,8 +260,8 @@ class VerifySummaryTests(unittest.TestCase):
         self.assert_never_implies_independence(res.stdout)
 
     def test_blocked_summary_has_no_pass_wording(self):
-        self.write_repo('secrets/k.txt', 'changed\n')
-        res = self.summary(self.base_contract(modified_paths=['secrets/k.txt']))
+        self.write_repo('restricted/k.txt', 'changed\n')
+        res = self.summary(self.base_contract(modified_paths=['restricted/k.txt']))
         self.assertEqual(res.returncode, 2)
         self.assertIn('Scope verification: BLOCKED', res.stdout)
         self.assertNotIn('Scope verification: PASS', res.stdout)

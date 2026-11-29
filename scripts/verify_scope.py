@@ -4,9 +4,11 @@
 DETECTION, NOT PREVENTION. Git is invoked in the target repository with execution-related
 configuration neutralised (see HARDENING below); this is mitigation of listed vectors, not a sandbox. This tool inspects a Git working tree AFTER work
 happened and compares it with a machine-readable result contract. It cannot
-stop an action, cannot see ignored files, and cannot prove what the tree looked
-like before work unless the contract recorded it. It never executes any
-command named in the contract.
+stop an action, compares ignored files by name only, and cannot prove what the tree
+looked like before work without a baseline record kept outside the worker's reach. It never
+executes any command named in the contract.
+
+PASS needs an operator-supplied baseline record. What the verifier could not check completely is at most PARTIAL.
 
 Subcommands:
   baseline --repo PATH [--out F] [--hash-untracked]
@@ -14,8 +16,8 @@ Subcommands:
                                   With --out, print a short summary instead of the record
   seal --out F FILE...            record evidence hashes in a manifest (hash integrity only, not authentication)
   codes                           print the stable failure-code registry
-  verify --repo PATH --result F [--baseline-record F] [--evidence-manifest F] [--require-sealed] [--format {json,summary}]
-         [--hash-untracked]
+  verify --repo PATH --result F [--baseline-record F] [--evidence-manifest F] [--require-sealed] [--require-live]
+         [--format {json,summary}] [--hash-untracked]
                                   verify a result contract; exit 0 PASS, 1 PARTIAL, 2 BLOCKED
 
 The verifier NEVER modifies the repository: no reset, clean, delete, checkout or write. Recovery is owner-controlled.
@@ -58,7 +60,15 @@ FAILURE_CODES = {
     'special_file_change': (('BLOCKED',), 'a symlink, submodule or file-mode change without allowed_sensitive_paths'),
     'ignored_baseline_unknown': (('PARTIAL',), 'ignored files exist and no ignored baseline was recorded'),
     'ignored_path_unapproved': (('BLOCKED',), 'a new ignored file is outside ignorable_paths and allowed_paths'),
-    'ignored_listing_truncated': (('PARTIAL',), 'the ignored-file set is too large or truncated and was not fully compared'),
+    'ignored_listing_truncated': (('PARTIAL',), 'the ignored-file set exceeds the listing limit, so it cannot be fully compared'),
+    'baseline_record_missing': (('PARTIAL',), 'no operator-supplied baseline record; the starting state is only what the contract says'),
+    'baseline_record_in_repository': (('PARTIAL',), 'the baseline record is inside the repository, where the worker writes'),
+    'contents_not_listed': (('PARTIAL',), 'a nested repository or directory entry whose files Git does not list'),
+    'hidden_index_entries': (('PARTIAL',), 'index entries marked assume-unchanged or skip-worktree can hide changes'),
+    'unrecognized_field': (('PARTIAL',), 'the contract has a field this verifier does not enforce'),
+    'provenance_invalid': (('BLOCKED',), 'a verification entry has a malformed execution declaration'),
+    'evidence_not_live': (('PARTIAL',), 'a check is declared replay, mock or simulated, or with --require-live is not declared live'),
+    'evidence_revision_mismatch': (('PARTIAL',), 'the tree a check declares is not the clean committed tree being verified'),
     'missing_evidence': (('BLOCKED',), 'verification entry, exit code, hash pin or evidence file is missing or unusable'),
     'evidence_hash_mismatch': (('BLOCKED',), 'an evidence file differs from its sha256 pin in the contract'),
     'evidence_tampered': (('BLOCKED',), 'an evidence file differs from the supplied sealed manifest'),
@@ -71,6 +81,14 @@ FAILURE_CODES = {
     'verification_error': (('BLOCKED',), 'malformed or ambiguous input, or an unexpected error (fail closed)'),
 }
 IGNORED_CAP = 200000
+DETAIL_CAP = 50   # reasons listed per code; every path is still evaluated, and the rest are counted
+EXECUTION_MODES = ('live', 'replay', 'mock', 'simulated', 'unknown')
+PROVENANCE_KEYS = ('mode', 'producer', 'run_id', 'tree')
+CONTRACT_KEYS = frozenset((
+    'schema', 'task_id', 'claimed_status', 'execution_state', 'baseline_sha', 'baseline_dirty_paths',
+    'baseline_ignored_paths', 'allowed_paths', 'allowed_sensitive_paths', 'protected_paths', 'ignorable_paths',
+    'modified_paths', 'required_verification', 'verification', 'evidence_refs', 'failure_reasons'))
+CHECK_KEYS = frozenset(('command', 'exit_code', 'evidence', 'sha256', 'execution'))
 OUTPUT_SCHEMA = 'ai-sdlc-lite-verification/1'
 STATUSES = ('PASS', 'PARTIAL', 'BLOCKED')
 RANK = {name: index for index, name in enumerate(STATUSES)}
@@ -88,11 +106,11 @@ GOVERNANCE_PATTERNS = ('**/AGENTS.md', '**/CLAUDE.md', '**/GEMINI.md', 'SECURITY
 
 LIMITATIONS = ['Post-execution detection only; does not prevent or sandbox any action.',
                'New ignored files are compared with a baseline set; content changes to already-ignored files and '
-               'changes outside the repository are not seen.',
-               'Without an operator-supplied baseline record, a contract that wrongly records a clean baseline cannot '
-               'be disproved; the record itself is not authenticated.',
-               'Commands are never run, so exit codes are agent-reported; a sha256 pin or manifest shows byte-identity '
-               'only and does not authenticate evidence or prove execution.']
+               'changes outside the repository or inside .git are not seen.',
+               'The baseline record is not authenticated and nothing isolates it: a worker able to write where it is '
+               'stored can forge it.',
+               'Commands are never run, so exit codes and execution declarations are agent-reported; a sha256 pin or '
+               'manifest shows byte-identity only and does not authenticate evidence or prove execution.']
 
 
 class Blocked(Exception):
@@ -101,7 +119,9 @@ class Blocked(Exception):
 
 def compile_glob(pattern):
     if not isinstance(pattern, str) or not pattern or pattern.startswith('/') \
-            or '\\' in pattern or '\0' in pattern or '..' in pattern.split('/'):
+            or '\\' in pattern or '\0' in pattern or '//' in pattern \
+            or any(part in ('.', '..') for part in pattern.split('/')):
+        # Git paths never contain these, so such a pattern would silently match nothing.
         raise Blocked(f'invalid path pattern: {pattern!r}')
     if pattern.endswith('/'):
         pattern += '**'
@@ -134,11 +154,16 @@ def matcher(patterns):
 #  * every GIT_* environment variable is dropped (config injection, GIT_DIR redirection, external diff, pager);
 #  * core.fsmonitor and hooks are force-disabled on every call (command-line -c overrides repo, global and system config);
 #  * the index is never refreshed on disk (GIT_OPTIONAL_LOCKS=0), so index-change hooks have no trigger;
-#  * diff is run with --no-ext-diff --no-textconv;
+#  * diff is run with --no-ext-diff --no-textconv and never ignores submodules;
+#  * replace refs and grafts are disabled, so history cannot be substituted;
+#  * the untracked cache is off and full file status checking is forced, so repository settings cannot hide a change;
 #  * filter and diff-driver programs cannot be switched off by -c without knowing their names, so a repository
 #    whose NON-user configuration defines one is refused (BLOCKED) rather than trusted. See check_git_config().
 # Not claimed: that Git's whole execution surface is covered, or that user-level (global/system) config is safe.
-HARDENING = ('-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', '-c', f'core.hooksPath={os.devnull}')
+HARDENING = ('-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', '-c', f'core.hooksPath={os.devnull}',
+             '-c', 'core.untrackedCache=false', '-c', 'core.trustctime=true', '-c', 'core.checkStat=default',
+             '-c', 'core.ignoreStat=false')
+DIFF = ('diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=none')
 EXECUTABLE_KEYS = (re.compile(r'filter\..+\.(clean|smudge|process)\Z', re.I),
                    re.compile(r'diff\..+\.(command|textconv)\Z', re.I),
                    re.compile(r'diff\.external\Z', re.I))
@@ -148,6 +173,8 @@ def run_git(cwd, *args):
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     env['GIT_TERMINAL_PROMPT'] = '0'
     env['GIT_OPTIONAL_LOCKS'] = '0'
+    env['GIT_NO_REPLACE_OBJECTS'] = '1'
+    env['GIT_GRAFT_FILE'] = os.devnull
     try:
         done = subprocess.run(['git', *HARDENING, *args], cwd=cwd, env=env, capture_output=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as error:
@@ -197,25 +224,40 @@ def split_nul(data):
     return [item.decode('utf-8', 'surrogateescape') for item in data.split(b'\0') if item]
 
 
+def listed(root, label, *args):
+    code, out = git(root, *args)
+    if code != 0:
+        raise Blocked(label)
+    return split_nul(out)
+
+
 def current_dirty(root):
-    """Paths differing from HEAD plus untracked (non-ignored) paths."""
-    code, tracked = git(root, 'diff', '--no-ext-diff', '--no-textconv', '--name-only', '-z', '--no-renames', 'HEAD', '--')
-    if code != 0:
-        raise Blocked('cannot list tracked changes (no commits?)')
-    code, untracked = git(root, 'ls-files', '-o', '--exclude-standard', '-z')
-    if code != 0:
-        raise Blocked('cannot list untracked files')
-    return sorted(set(split_nul(tracked)) | set(split_nul(untracked)))
+    """Paths whose working-tree or index state differs from HEAD, plus untracked (non-ignored) paths."""
+    failed = 'cannot list tracked changes (no commits?)'
+    return sorted(set(listed(root, failed, *DIFF, '--name-only', '-z', 'HEAD', '--'))
+                  | set(listed(root, failed, *DIFF, '--cached', '--name-only', '-z', 'HEAD', '--'))
+                  | set(untracked_paths(root)))
 
 
 def changes_since(root, base):
-    code, tracked = git(root, 'diff', '--no-ext-diff', '--no-textconv', '--name-only', '-z', '--no-renames', base, '--')
-    if code != 0:
-        raise Blocked('cannot diff against baseline')
-    code, untracked = git(root, 'ls-files', '-o', '--exclude-standard', '-z')
-    if code != 0:
-        raise Blocked('cannot list untracked files')
-    return sorted(set(split_nul(tracked)) | set(split_nul(untracked)))
+    """The net change set: working tree, index and committed tree against the baseline, plus untracked paths."""
+    failed = 'cannot diff against baseline'
+    found = set(untracked_paths(root))
+    for extra in ((base,), ('--cached', base), (base, 'HEAD')):
+        found |= set(listed(root, failed, *DIFF, '--name-only', '-z', *extra, '--'))
+    return sorted(found)
+
+
+def committed_paths(root, base):
+    """Paths touched by any non-merge commit since the baseline, including changes that a later one undid."""
+    return sorted(set(listed(root, 'cannot list commits since the baseline', 'log', '--no-merges', '--no-renames',
+                             '--ignore-submodules=none', '--name-only', '-z', '--format=', f'{base}..HEAD', '--')))
+
+
+def hidden_entries(root):
+    """Tracked paths whose index flags tell Git not to look at the working-tree file."""
+    entries = listed(root, 'cannot read index flags', 'ls-files', '-v', '-z')
+    return sorted(e[2:] for e in entries if e[:1].islower() or e[:1] == 'S')
 
 
 def load_json(path, label, limit=None):
@@ -254,12 +296,10 @@ def untracked_paths(root):
 
 
 def ignored_paths(root):
-    """Ignored, untracked files (sorted, capped). Content changes of already-ignored files are NOT detectable."""
-    code, out = git(root, 'ls-files', '-o', '-i', '--exclude-standard', '-z')
-    if code != 0:
-        raise Blocked('cannot list ignored files')
-    items = sorted(split_nul(out))
-    return items[:IGNORED_CAP], len(items) > IGNORED_CAP
+    """All ignored, untracked names (sorted), and whether they exceed the listing limit. Names only: content changes
+    of already-ignored files are NOT detectable. Callers evaluate every name; only stored records are capped."""
+    items = sorted(listed(root, 'cannot list ignored files', 'ls-files', '-o', '-i', '--exclude-standard', '-z'))
+    return items, len(items) > IGNORED_CAP
 
 
 def path_digest(root, rel):
@@ -277,10 +317,12 @@ def path_digest(root, rel):
 
 def special_changes(root, base):
     """Paths whose change involves a symlink, submodule or file-mode change (needs explicit approval)."""
-    code, out = git(root, 'diff', '--no-ext-diff', '--no-textconv', '--raw', '-z', '--no-renames', base, '--')
-    if code != 0:
-        raise Blocked('cannot read change modes')
-    parts = out.decode('utf-8', 'surrogateescape').split('\0')
+    parts = []
+    for extra in ((base,), ('--cached', base), (base, 'HEAD')):
+        code, out = git(root, *DIFF, '--raw', '-z', *extra, '--')
+        if code != 0:
+            raise Blocked('cannot read change modes')
+        parts += out.decode('utf-8', 'surrogateescape').split('\0')
     special, i = set(), 0
     while i < len(parts) - 1:
         if not parts[i].startswith(':'):
@@ -354,7 +396,7 @@ def make_baseline(root, hash_untracked=False):
     record = {'schema': BASELINE_SCHEMA, 'baseline_sha': head.decode().strip(), 'baseline_dirty_paths': dirty,
               'baseline_dirty_sha256': {p: path_digest(root, p) for p in dirty if p not in unread},
               'baseline_dirty_state': {p: dirty_state(root, p, idx) for p in dirty},
-              'baseline_ignored_paths': ignored, 'baseline_ignored_truncated': truncated}
+              'baseline_ignored_paths': ignored[:IGNORED_CAP], 'baseline_ignored_truncated': truncated}
     record['digest'] = canonical_digest(record)
     return record
 
@@ -392,6 +434,10 @@ RECOVERY = {
     'baseline_mismatch': 'The baseline is not an ancestor of HEAD: confirm the branch and baseline before trusting any result.',
     'baseline_record_mismatch': 'The contract disagrees with the operator-supplied baseline record: preserve both and investigate.',
     'ignored_path_unapproved': 'New ignored files are present: review them; ignored files are not covered by version control.',
+    'baseline_record_missing': 'Capture a baseline record before the next task, outside the repository; without one this '
+                               'result cannot be PASS.',
+    'hidden_index_entries': 'Inspect `git ls-files -v`; clear the flags yourself if they are not intended, then verify again.',
+    'evidence_not_live': 'Do not treat replayed, mocked or simulated output as a run of the check; obtain a live run.',
     'evidence_not_sealed': 'Evidence is not covered by a sealed manifest: seal it from trusted custody; a hash alone is not authentication.',
     'executable_git_config': 'The repository defines a program Git would run: inspect it with a trusted tool; verify inside a sandbox.',
 }
@@ -425,14 +471,23 @@ def hash_evidence(ref, bases, root=None, readable=None):
     raise Blocked(f'evidence file missing or outside the repository/result directory: {ref}')
 
 
+def valid_provenance(value):
+    """A well-formed execution declaration. Well-formed says nothing about whether it is true."""
+    return (isinstance(value, dict) and not set(value) - set(PROVENANCE_KEYS) and value.get('mode') in EXECUTION_MODES
+            and all(isinstance(v, str) and 0 < len(v) <= 128 for v in value.values())
+            and ('tree' not in value or re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', value['tree']) is not None))
+
+
 def verify(repo, result_path, out_path=None, baseline_record=None, evidence_manifest=None, require_sealed=False,
-           hash_untracked=False):
-    reasons = []
+           hash_untracked=False, require_live=False):
+    reasons, listed_reasons = [], set()
 
     def add(severity, code, detail):
         if code not in FAILURE_CODES or severity not in FAILURE_CODES[code][0]:
             raise Blocked(f'internal error: unregistered failure code or severity {severity}/{code}')
-        reasons.append({'severity': severity, 'code': code, 'detail': detail})
+        if (severity, code, detail) not in listed_reasons:
+            listed_reasons.add((severity, code, detail))
+            reasons.append({'severity': severity, 'code': code, 'detail': detail})
 
     report = {'schema': OUTPUT_SCHEMA, 'registry_version': REGISTRY_VERSION, 'limitations': LIMITATIONS}
     result_path = Path(result_path).expanduser().resolve()
@@ -477,8 +532,12 @@ def verify(repo, result_path, out_path=None, baseline_record=None, evidence_mani
              'custody': 'unauthenticated: an operator may supply records from a location the agent cannot write, '
                         'but the verifier cannot authenticate who wrote them',
              'independent_execution': 'not verified: the verifier never runs or observes commands',
-             'agent_assertions': 'unverified: exit codes, claimed_status, modified_paths, failure_reasons'}
+             'agent_assertions': 'unverified: exit codes, claimed_status, modified_paths, failure_reasons',
+             'execution_provenance': 'unauthenticated: execution mode, producer, run id and tree are declarations'}
     report['trust'] = trust
+
+    for name in sorted(set(contract) - CONTRACT_KEYS):
+        add('PARTIAL', 'unrecognized_field', f'contract field not enforced: {name}')
 
     # Baseline: full-length SHA that resolves to a commit and is an ancestor of HEAD.
     base = contract.get('baseline_sha')
@@ -499,12 +558,22 @@ def verify(repo, result_path, out_path=None, baseline_record=None, evidence_mani
 
     # An operator-supplied baseline record overrides, and must agree with, the contract's own claims.
     preserved_dirty = set()
-    if record is not None:
+    if record is None:
+        add('PARTIAL', 'baseline_record_missing',
+            'no baseline record supplied; capture one before the work with `baseline`, outside the repository')
+    else:
         trust['baseline'] = 'operator-supplied record (digest checked; custody and authenticity not verifiable)'
+        if root in Path(baseline_record).expanduser().resolve().parents:
+            add('PARTIAL', 'baseline_record_in_repository', 'the baseline record is inside the repository being verified')
         rec_dirty = string_list(record, 'baseline_dirty_paths')
         rec_ignored = string_list(record, 'baseline_ignored_paths')
-        if record.get('baseline_sha') != base:
+        recorded = record.get('baseline_sha')
+        if recorded != base:
             add('BLOCKED', 'baseline_record_mismatch', 'contract baseline_sha differs from the operator-supplied record')
+            # Changes are measured from the operator's baseline, not from the one the contract picked.
+            if isinstance(recorded, str) and re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', recorded) \
+                    and git(root, 'merge-base', '--is-ancestor', recorded, 'HEAD')[0] == 0:
+                base = report['baseline_sha'] = recorded
         if sorted(rec_dirty) != sorted(baseline_dirty):
             add('BLOCKED', 'baseline_record_mismatch', 'contract baseline_dirty_paths differ from the operator-supplied record')
         if baseline_ignored is not None and sorted(rec_ignored) != sorted(baseline_ignored):
@@ -550,6 +619,12 @@ def verify(repo, result_path, out_path=None, baseline_record=None, evidence_mani
     actual = [p for p in changes_since(root, base) if p not in excluded]
     report['modified_paths'] = actual
 
+    hidden = hidden_entries(root)
+    for path in hidden[:DETAIL_CAP]:
+        add('PARTIAL', 'hidden_index_entries', path)
+    if len(hidden) > DETAIL_CAP:
+        add('PARTIAL', 'hidden_index_entries', f'{len(hidden) - DETAIL_CAP} further flagged entries')
+
     if baseline_dirty:
         add('PARTIAL', 'dirty_baseline', 'work began on a dirty tree; attribution of these paths is ambiguous: '
             + ', '.join(sorted(baseline_dirty)))
@@ -570,6 +645,18 @@ def verify(repo, result_path, out_path=None, baseline_record=None, evidence_mani
             note = ' (untracked content not inspected, so it cannot be shown unchanged)' \
                 if path in report.get('untracked_content_not_inspected', ()) else ''
             add('BLOCKED', 'out_of_scope_modification', path + note)
+    # A path changed in a commit and changed back is no part of the net change set, but the commit still holds it.
+    ancestor = git(root, 'merge-base', '--is-ancestor', base, 'HEAD')[0] == 0   # otherwise already BLOCKED above
+    for path in sorted(set(committed_paths(root, base) if ancestor else ()) - set(actual) - excluded):
+        note = ' (in a commit since the baseline)'
+        if in_protected(path):
+            add('BLOCKED', 'protected_path_modified', path + note)
+        elif is_test(path) or is_gov(path):
+            kind = 'governance' if is_gov(path) else 'test'
+            if not in_sensitive(path):
+                add('BLOCKED', f'{kind}_path_modified_unapproved', path + note)
+        elif not in_allowed(path):
+            add('BLOCKED', 'out_of_scope_modification', path + note)
     for path in sorted(special_changes(root, base) - excluded):
         if not in_sensitive(path):
             add('BLOCKED', 'special_file_change', f'{path}: symlink, submodule or file-mode change needs allowed_sensitive_paths')
@@ -579,23 +666,31 @@ def verify(repo, result_path, out_path=None, baseline_record=None, evidence_mani
     ignored = [p for p in ignored if p not in excluded]
     report['ignored_paths_count'] = len(ignored)
     if truncated:
-        add('PARTIAL', 'ignored_listing_truncated', f'more than {IGNORED_CAP} ignored files; the ignored set was not compared')
-    elif baseline_ignored is None:
+        add('PARTIAL', 'ignored_listing_truncated', f'more than {IGNORED_CAP} ignored files; a record cannot hold them all')
+    # Git reports a nested repository as one directory entry: what is inside was never listed.
+    for path in sorted(p for p in set(ignored) | set(actual) if p.endswith('/'))[:DETAIL_CAP]:
+        add('PARTIAL', 'contents_not_listed', path)
+    if baseline_ignored is None:
         relevant = [p for p in ignored if not in_ignorable(p)]
         if relevant:
             add('PARTIAL', 'ignored_baseline_unknown',
                 f'{len(relevant)} ignored file(s) present (first: {relevant[0]}) and no baseline_ignored_paths recorded; '
                 'ignored files are not covered by version control')
-    else:
+    elif not (record is not None and record.get('baseline_ignored_truncated')):
+        # (An incomplete record cannot say which files are new; that result is already PARTIAL.)
         known = set(baseline_ignored)
         fresh = [p for p in ignored if p not in known]
-        for path in fresh[:50]:
-            if in_protected(path):
-                add('BLOCKED', 'protected_path_modified', f'{path} (ignored file)')
-            elif not (in_ignorable(path) or in_allowed(path)):
-                add('BLOCKED', 'ignored_path_unapproved', path)
-        if len(fresh) > 50:
-            add('PARTIAL', 'ignored_listing_truncated', f'{len(fresh) - 50} further new ignored files were not individually checked')
+        # Every new name is judged; only the number of reasons listed is bounded.
+        protected_new = [p for p in fresh if in_protected(p)]
+        unapproved = [p for p in fresh if not (in_protected(p) or in_ignorable(p) or in_allowed(p))]
+        for path in protected_new[:DETAIL_CAP]:
+            add('BLOCKED', 'protected_path_modified', f'{path} (ignored file)')
+        if len(protected_new) > DETAIL_CAP:
+            add('BLOCKED', 'protected_path_modified', f'{len(protected_new) - DETAIL_CAP} further protected ignored files')
+        for path in unapproved[:DETAIL_CAP]:
+            add('BLOCKED', 'ignored_path_unapproved', path)
+        if len(unapproved) > DETAIL_CAP:
+            add('BLOCKED', 'ignored_path_unapproved', f'{len(unapproved) - DETAIL_CAP} further new ignored files')
 
     # Verification commands and evidence (commands are never executed here).
     checks = contract.get('verification')
@@ -605,7 +700,13 @@ def verify(repo, result_path, out_path=None, baseline_record=None, evidence_mani
 
     readable = None if hash_untracked else set(index_state(root))
 
-    def record_evidence(ref, label, pin=None):
+    code, tree = git(root, 'rev-parse', 'HEAD^{tree}')
+    if code != 0:
+        raise Blocked('cannot resolve the HEAD tree')
+    report['head_tree'] = tree.decode().strip()
+    uncommitted = bool(set(current_dirty(root)) - excluded)
+
+    def record_evidence(ref, label, pin=None, declared=None):
         try:
             digest = hash_evidence(ref, bases, root, readable)
         except Blocked as error:
@@ -624,9 +725,12 @@ def verify(repo, result_path, out_path=None, baseline_record=None, evidence_mani
             else:
                 mismatch = True
                 add('BLOCKED', 'evidence_tampered', f'{label}: file differs from the sealed manifest')
-        report['evidence'].append({'ref': ref, 'sha256': digest, 'origin': 'agent-reported',
-                                   'integrity': 'mismatch' if mismatch else '+'.join(checked) or 'unchecked',
-                                   'execution': 'not-verified'})
+        entry = {'ref': ref, 'sha256': digest, 'origin': 'agent-reported',
+                 'integrity': 'mismatch' if mismatch else '+'.join(checked) or 'unchecked',
+                 'execution': 'not-verified', 'execution_mode': (declared or {}).get('mode', 'unknown')}
+        if declared:
+            entry['provenance'] = {k: v for k, v in declared.items() if k != 'mode'}
+        report['evidence'].append(entry)
 
     if not isinstance(checks, list) or not checks:
         add('BLOCKED', 'missing_evidence', 'no verification commands recorded')
@@ -641,8 +745,24 @@ def verify(repo, result_path, out_path=None, baseline_record=None, evidence_mani
         pin = check.get('sha256')
         if pin is not None and not (isinstance(pin, str) and re.fullmatch(r'[0-9a-f]{64}', pin)):
             add('BLOCKED', 'missing_evidence', f'{label}: sha256 must be 64 lowercase hex characters'); continue
+        for name in sorted(set(check) - CHECK_KEYS):
+            add('PARTIAL', 'unrecognized_field', f'{label} field not enforced: {name}')
+        declared = check.get('execution')
+        if declared is not None and not valid_provenance(declared):
+            add('BLOCKED', 'provenance_invalid',
+                f'{label}: execution needs mode ({", ".join(EXECUTION_MODES)}) and optionally producer, run_id, tree')
+            declared = None
+        mode = (declared or {}).get('mode', 'unknown')
+        if mode in ('replay', 'mock', 'simulated') or (require_live and mode != 'live'):
+            add('PARTIAL', 'evidence_not_live', f'{label}: declared execution mode is {mode}')
+        if declared and 'tree' in declared:
+            if declared['tree'] != report['head_tree']:
+                add('PARTIAL', 'evidence_revision_mismatch', f'{label}: declared tree is not the HEAD tree')
+            elif uncommitted:
+                add('PARTIAL', 'evidence_revision_mismatch',
+                    f'{label}: uncommitted changes exist, so a tree id does not identify what was checked')
         seen_commands.add(check['command'])
-        record_evidence(check.get('evidence'), label, pin)
+        record_evidence(check.get('evidence'), label, pin, declared)
         if exit_code != 0:
             add('PARTIAL', 'check_failed', f'{label}: `{check["command"]}` exited {exit_code}')
     for ref in evidence_refs:
@@ -737,6 +857,10 @@ def trust_semantics_lines(report, status):
         independent = 'unknown - not confirmed by this report; do not assume any check was independently run'
     lines = [f'Scope verification: {scope}', f'Agent-reported checks: {checks}',
              f'Independently executed checks: {independent}']
+    if isinstance(evidence, list) and evidence:
+        modes = [e.get('execution_mode') if isinstance(e, dict) else None for e in evidence]
+        counted = ', '.join(f'{name} {modes.count(name)}' for name in EXECUTION_MODES if name in modes) or 'unknown'
+        lines.append(f'Declared execution modes (not authenticated): {counted}')
     if status == 'PASS':
         lines.append('Note: PASS does not show that the recorded checks ran or passed; re-run them yourself before acceptance.')
     return lines
@@ -857,6 +981,8 @@ def main(argv=None):
                        help='PARTIAL unless every evidence file matches the sealed manifest (hash integrity only)')
     check.add_argument('--hash-untracked', action='store_true',
                        help='authorize reading untracked file contents (dirty-path comparison and in-repository evidence)')
+    check.add_argument('--require-live', action='store_true',
+                       help='PARTIAL unless every check declares execution mode live (a declaration, not proof)')
     check.add_argument('--format', choices=('json', 'summary'), default='json',
                        help='output format: json (default) or human-readable summary')
     sub.add_parser('codes', help='print the stable failure-code registry (JSON)')
@@ -894,7 +1020,7 @@ def main(argv=None):
             sys.stdout.write(text)
             return 0
         report = verify(args.repo, args.result, args.out, args.baseline_record,
-                        args.evidence_manifest, args.require_sealed, args.hash_untracked)
+                        args.evidence_manifest, args.require_sealed, args.hash_untracked, args.require_live)
     except Blocked as error:
         report = blocked_report(error)
     except Exception as error:  # fail closed on anything unexpected

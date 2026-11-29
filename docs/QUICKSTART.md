@@ -109,8 +109,8 @@ If the repository is already dirty, capture `ai-sdlc baseline` before the task a
 
 | Status | Exit Code | Meaning |
 | --- | --- | --- |
-| `PASS` | `0` | Clean baseline, all changes within `allowed_paths`, required checks recorded, no violations detected. |
-| `PARTIAL` | `1` | Dirty baseline, unknown ignored baseline, or unsealed evidence when `--require-sealed` is set. |
+| `PASS` | `0` | Operator baseline record supplied, clean baseline, all changes within `allowed_paths`, required checks recorded, no violation detected. It does not show that a check ran. |
+| `PARTIAL` | `1` | Incomplete or unproven: no baseline record, dirty baseline, content Git does not list, a check declared non-live, or unsealed evidence when `--require-sealed` is set. |
 | `BLOCKED` | `2` | Out-of-scope, protected, test, or governance modification, missing evidence, hash mismatch, or invalid contract. |
 | `UNKNOWN` | `3` | Unreadable or invalid input (used by `delivery` preflight; `verify` fails closed as `BLOCKED` exit `2`). |
 

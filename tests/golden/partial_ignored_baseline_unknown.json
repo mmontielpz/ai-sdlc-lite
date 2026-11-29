@@ -6,6 +6,7 @@
   "evidence": [
     {
       "execution": "not-verified",
+      "execution_mode": "unknown",
       "integrity": "unchecked",
       "origin": "agent-reported",
       "ref": "out.txt",
@@ -13,6 +14,11 @@
     }
   ],
   "failure_reasons": [
+    {
+      "code": "baseline_record_missing",
+      "detail": "no baseline record supplied; capture one before the work with `baseline`, outside the repository",
+      "severity": "PARTIAL"
+    },
     {
       "code": "ignored_baseline_unknown",
       "detail": "1 ignored file(s) present (first: hidden.txt) and no baseline_ignored_paths recorded; ignored files are not covered by version control",
@@ -25,18 +31,20 @@
     }
   ],
   "head_sha": "<sha1>",
+  "head_tree": "<sha1>",
   "ignored_paths_count": 1,
   "limitations": [
     "Post-execution detection only; does not prevent or sandbox any action.",
-    "New ignored files are compared with a baseline set; content changes to already-ignored files and changes outside the repository are not seen.",
-    "Without an operator-supplied baseline record, a contract that wrongly records a clean baseline cannot be disproved; the record itself is not authenticated.",
-    "Commands are never run, so exit codes are agent-reported; a sha256 pin or manifest shows byte-identity only and does not authenticate evidence or prove execution."
+    "New ignored files are compared with a baseline set; content changes to already-ignored files and changes outside the repository or inside .git are not seen.",
+    "The baseline record is not authenticated and nothing isolates it: a worker able to write where it is stored can forge it.",
+    "Commands are never run, so exit codes and execution declarations are agent-reported; a sha256 pin or manifest shows byte-identity only and does not authenticate evidence or prove execution."
   ],
   "modified_paths": [],
   "recovery": {
     "automatic_recovery": "none",
     "guidance": [
-      "Owner-controlled recovery: this tool never resets, cleans, deletes, checks out or overwrites anything. Review `git status` and `git diff <baseline_sha>`, then decide to keep, revert or archive the work yourself, preserving any changes you want. Re-verify with a new contract afterwards."
+      "Owner-controlled recovery: this tool never resets, cleans, deletes, checks out or overwrites anything. Review `git status` and `git diff <baseline_sha>`, then decide to keep, revert or archive the work yourself, preserving any changes you want. Re-verify with a new contract afterwards.",
+      "Capture a baseline record before the next task, outside the repository; without one this result cannot be PASS."
     ]
   },
   "registry_version": 1,
@@ -47,6 +55,7 @@
     "agent_assertions": "unverified: exit codes, claimed_status, modified_paths, failure_reasons",
     "baseline": "agent-reported",
     "custody": "unauthenticated: an operator may supply records from a location the agent cannot write, but the verifier cannot authenticate who wrote them",
+    "execution_provenance": "unauthenticated: execution mode, producer, run id and tree are declarations",
     "hash_integrity": "none",
     "independent_execution": "not verified: the verifier never runs or observes commands"
   }

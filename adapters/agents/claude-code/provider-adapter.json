@@ -23,8 +23,9 @@
   "qualification": {"smoke": "NOT_RUN", "deep": "NOT_RUN"},
   "limitations": [
     "Long-term target only: it has acted as an executor of missions, not as a tested target.",
-    "No live qualification has been run; a declaration is not a qualification. Discovery was observed with synthetic Skills only.",
-    "No compatibility with any version is claimed; 2.1.327 is only the version a discovery experiment ran on."
+    "qualification.smoke is always NOT_RUN in a declaration: it cannot record or grant qualification. It does not say that nothing ran.",
+    "QUALIFICATION_MATRIX.md (2026-11-21) records an operator-orchestrated experimental smoke on 2.1.329 (Linux). It is not a qualification.",
+    "No compatibility with any version is claimed; 2.1.327 is only the version the recorded discovery experiment ran on."
   ],
   "execution_authorized": false
 }
