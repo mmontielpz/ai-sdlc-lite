@@ -57,9 +57,20 @@ Apply the Skill bundle (`.agents/skills/ai-sdlc-lite/SKILL.md` and `framework/`,
 ```bash
 ai-sdlc init --repo /path/to/repo --target claude-code --apply
 ai-sdlc init --repo /path/to/repo --target claude-code --check
+ai-sdlc init --repo /path/to/repo --target claude-code --upgrade --dry-run
 ai-sdlc init --repo /path/to/repo --target claude-code --upgrade
 ai-sdlc init --repo /path/to/repo --target claude-code --uninstall
 ```
+
+### Existing installations
+
+A v2 target contains exactly `SKILL.md`, `framework/LICENSE`, `.install-manifest.json` and `framework/README.md`. The last file preserves existing task-record links. For detailed contracts, templates, adapter evidence and the standalone verifier, run `ai-sdlc doctor` and use its offline framework root.
+
+The v1 project-local `framework/scripts/verify_scope.py` path is deprecated. It remains available throughout the migration period while you keep the v1 installation and matching wheel. Ordinary install never converts v1. Update scripts to call `ai-sdlc verify` (or Python on `<framework root>/scripts/verify_scope.py`) before explicitly upgrading each target. Source checkouts and single-file native Skills have no managed receipt. A native provider smoke observation has its recorded platform/version and qualification limits.
+
+Keep the previous offline wheel. The preview lists removed paths. Edited files, extra entries or mismatched hashes stop conversion. On a clean upgrade the new CLI validates both inventories. To roll back, uninstall the intact v2 with its matching CLI and reapply v1 using the previous wheel. Active task records live outside the bundle.
+
+An interrupted upgrade can leave a sibling `.ai-sdlc-lite-upgrade` directory. Further managed operations on that target stop. With other writers stopped, preserve the recovery directory and current target together outside the project. Inspect `previous` (the original bundle), `next` (the staged replacement) and the current target with their matching offline tools. Restore an intact v1 under the original target name or reinstall from your retained wheel into an empty destination, verify with `--check`, then retry. Keep ambiguous files for owner inspection.
 
 > **Runtime boundaries & limitations:** Post-execution verification is not runtime confinement, independent command execution is not automatic (re-run required checks at Gate 2), human approval remains required, macOS and Windows qualification is deferred (Linux only), and Experience schema `/1` refuses dotted/leading-symbol `task_id`s or `BLOCKED`/`PARTIAL` reports with empty `failure_reasons`.
 
@@ -74,7 +85,7 @@ ai-sdlc status --repo /path/to/repo
 
 ## 4. Run the Bounded Example
 
-See [examples/first-five-minutes/README.md](../examples/first-five-minutes/README.md) for a self-contained disposable example that:
+See [examples/first-five-minutes/README.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/examples/first-five-minutes/README.md) for a self-contained disposable example that:
 
 1. Initializes a temporary Git repository.
 2. Makes one permitted change in `src/greeter.py`.

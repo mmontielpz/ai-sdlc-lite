@@ -1,6 +1,6 @@
 # Working with AI-SDLC Lite
 
-Use one bounded task at a time. This guide helps a human and an agent navigate the process; the canonical contracts remain [AGENTS.md](AGENTS.md), [TASK.md](TASK.md), [CHECKLIST.md](CHECKLIST.md), [RESULT.md](RESULT.md), and [RESULT_CONTRACT.md](RESULT_CONTRACT.md). See [README.md](README.md) for BOV, lifecycle concepts, and outcome definitions. Preserve existing project instructions and work when adopting the process.
+Use one bounded task at a time. This guide helps a human and an agent navigate the process; the canonical contracts remain [AGENTS.md](AGENTS.md), [TASK.md](TASK.md), [CHECKLIST.md](CHECKLIST.md), [RESULT.md](templates/RESULT.md), and [RESULT_CONTRACT.md](RESULT_CONTRACT.md). See [README.md](README.md) for BOV, lifecycle concepts, and outcome definitions. Preserve existing project instructions and work when adopting the process.
 
 ## Daily workflow at a glance
 
@@ -53,7 +53,7 @@ Suggested request:
 
 ### Optional project and visual context
 
-Use existing project instructions and the active task for project-specific context; the Skill and bundled framework documents provide process guidance, not product requirements. For UI work, optionally name approved brand guidelines, assets, screenshots or design references in that same task, with observable visual acceptance criteria. No new document or approval gate is required.
+Use existing project instructions and the active task for project-specific context; the Skill and on-demand framework documents provide process guidance, not product requirements. For UI work, optionally name approved brand guidelines, assets, screenshots or design references in that same task, with observable visual acceptance criteria. No new document or approval gate is required.
 
 Inspect only authorized references and cite the source and revision for brand-specific claims. If references are unavailable or conflict, report the gap rather than inventing brand rules. Distinguish source observations and design inferences from runtime or visual verification; report viewport, checked behavior and evidence for visual checks, and leave untested appearance or usability claims unverified. Reuse already retrieved context and preserve project assets unless their modification is explicitly in scope.
 
@@ -67,7 +67,7 @@ Bound the questions, approved sources or paths, and exclusions before retrieving
 - If sensitive material appears, stop affected reading. Do not reopen, quote, or copy its contents into evidence. Report a sanitized incident category and request an owner decision before continuing that affected work.
 - Label findings as source observations, inferences, or untested claims. Code inspection alone does not verify runtime behavior, UI appearance, responsiveness, or usability.
 
-Reuse the existing [RESULT.md evidence fields](RESULT.md#acceptance-evidence--verify) for sanitized source/revision references, commands, retrieval justifications, permission observations, and limitations. State the counting window for prompts or repeated reads; incomplete screenshots are not a complete session count. Keep unavailable timing and usage UNKNOWN using the existing [measurement guidance](#outcome--time--tokens). These practices use the existing approval boundaries and stop conditions.
+Reuse the existing [RESULT.md evidence fields](templates/RESULT.md#acceptance-evidence--verify) for sanitized source/revision references, commands, retrieval justifications, permission observations, and limitations. State the counting window for prompts or repeated reads; incomplete screenshots are not a complete session count. Keep unavailable timing and usage UNKNOWN using the existing [measurement guidance](#outcome--time--tokens). These practices use the existing approval boundaries and stop conditions.
 
 ## 2. Approve the plan
 
@@ -101,7 +101,7 @@ NEXT: next bounded action
 RISKS: new or unchanged
 ```
 
-Measure elapsed wall time from recorded start/end boundaries, including work and waiting within that window; otherwise use UNKNOWN. Identify the measurement window separately from full task time and active agent time. Reuse the existing [RESULT.md evidence and observations fields](RESULT.md) for checkpoints, commands, outcomes, attempts and remaining budget; no new mandatory record is required.
+Measure elapsed wall time from recorded start/end boundaries, including work and waiting within that window; otherwise use UNKNOWN. Identify the measurement window separately from full task time and active agent time. Reuse the existing [RESULT.md evidence and observations fields](templates/RESULT.md) for checkpoints, commands, outcomes, attempts and remaining budget; no new mandatory record is required.
 
 Timing is **advisory**, not an enforced timeout, unless the execution tool provides and verifies that enforcement. State enforcement availability and never imply that a prompt, elapsed-time check or yielded tool call terminates a process. At the cycle or total-budget boundary, report a checkpoint and do not start more work under that expired budget. Keep outstanding work PARTIAL or BLOCKED. For an already running operation, report its state and use only a known safe completion/cancellation procedure; do not kill it in a way that corrupts files or leaves uncontrolled children. If no safe procedure is available, stop issuing work and report the enforcement limitation and pending process.
 
@@ -146,7 +146,7 @@ By default, report the evidence and identified delivery snapshot, leave human ac
 
 ## Outcome / Time / Tokens
 
-Reuse the existing [RESULT.md fields](RESULT.md#observations). Measurement is optional; missing or unreliable attribution is UNKNOWN, never an assumed zero. Do not delay delivery to build collection infrastructure or add an approval gate.
+Reuse the existing [RESULT.md fields](templates/RESULT.md#observations). Measurement is optional; missing or unreliable attribution is UNKNOWN, never an assumed zero. Do not delay delivery to build collection infrastructure or add an approval gate.
 
 - **Outcome first:** record delivered behavior, criterion evidence, technical result, and limitations against the checked snapshot. Reuse evidence that still applies and recheck affected evidence after changes. Human acceptance remains separate.
 - **Time second:** define the window explicitly. Full task elapsed time runs from before the task prompt through completion of the final delivery response, including planning, approval waiting, implementation, checks, and reporting; exclude fixture preparation or label a different window. The operator captures boundaries outside the agent's response. If only part is observed, label that interval; full delivery time remains UNKNOWN. Elapsed time is not active agent time or human effort; report those only when separately measured.
@@ -179,7 +179,7 @@ Use this mapping when the project works through GitHub. Local tasks use the same
 
 Order: authorized task or issue, Gate 1, scoped implementation, verification and review, Gate 2, integration, remote synchronization and closure. Gate 1 authorizes implementation. Gate 2 accepts the verified implementation and authorizes integration; it does not require an already merged pull request. Closure confirms that the integrated revision is synchronized with the canonical remote. A change accepted locally but not synchronized is not remotely closed, and after the repository-first transition it must not stay exclusively local indefinitely. Synchronization and publication still need their own explicit authorization.
 
-A pull-request checklist is advisory and human-reviewed unless a mechanism enforces it. GitHub's approving-review count (zero for the current one-maintainer model) is separate from the human acceptance recorded at Gate 2. This is the AI-SDLC Lite project's own GitHub practice (see [CONTRIBUTING.md](CONTRIBUTING.md)); the framework contracts do not require GitHub, and any Git platform with equivalent mechanisms satisfies them. Before starting work, verify the authorized baseline and recover context from the canonical records, never from earlier conversations.
+A pull-request checklist is advisory and human-reviewed unless a mechanism enforces it. GitHub's approving-review count (zero for the current one-maintainer model) is separate from the human acceptance recorded at Gate 2. This is the AI-SDLC Lite project's own GitHub practice (see [CONTRIBUTING.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/CONTRIBUTING.md)); the framework contracts do not require GitHub, and any Git platform with equivalent mechanisms satisfies them. Before starting work, verify the authorized baseline and recover context from the canonical records, never from earlier conversations.
 
 Permission to implement does not imply permission to commit, push, or create a PR. The approved brief can explicitly authorize those actions together within scope; do not ask again for authority already granted. Human acceptance and merge permission are distinct decisions that may be stated in one owner message. Repository permissions and required reviews/checks still apply; release authority remains separate. No GitHub CLI, CI, templates, or additional tooling is required by this mapping.
 
@@ -187,6 +187,6 @@ Permission to implement does not imply permission to commit, push, or create a P
 
 Preserve completed task/result records and evidence before reusing their paths. For task-specific paths, name them explicitly so the agent does not mistake root templates for the active task.
 
-The reusable result source is [templates/RESULT.md](templates/RESULT.md); root RESULT.md may contain a historical execution report. Preserve its bytes and name a task-specific result path for new work. The installer uses the template for both its backward-compatible `framework/RESULT.md` reference and new task records; it never packages the mutable root report. Existing installed bundles and historical records are not automatically migrated.
+The reusable result source is [templates/RESULT.md](templates/RESULT.md); root RESULT.md may contain a historical execution report. Preserve its bytes and name a task-specific result path for new work. The task initializer uses the template from the offline framework root; existing task records keep their local result paths. Existing installed bundles and historical records are not automatically migrated.
 
 The optional [ai-sdlc-lite Skill](.agents/skills/ai-sdlc-lite/SKILL.md) points agents to these documents. Explicit Codex invocation with `$ai-sdlc-lite` was demonstrated in the inspected session; [QUALIFICATION.md](QUALIFICATION.md) records the historical evidence and recovered scope incident. Use the [README Quickstart](README.md#quickstart) for native invocation or the document-reading fallback and current provider qualification limits. The Skill adds no authority or enforcement. No global configuration is required by this guide. The two human gates above remain unchanged.

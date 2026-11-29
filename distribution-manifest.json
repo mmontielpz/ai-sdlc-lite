@@ -1,0 +1,41 @@
+{
+  "project": {
+    "SKILL.md": ".agents/skills/ai-sdlc-lite/SKILL.md",
+    "framework/LICENSE": "LICENSE",
+    "framework/README.md": "templates/skill-outcomes-link.md"
+  },
+  "wheel_framework": [
+    ".agents/skills/ai-sdlc-lite/SKILL.md",
+    "AGENTS.md",
+    "CHECKLIST.md",
+    "LICENSE",
+    "QUALIFICATION.md",
+    "QUALIFICATION_MATRIX.md",
+    "README.md",
+    "RESULT_CONTRACT.md",
+    "SECURITY.md",
+    "TASK.md",
+    "WORKFLOW.md",
+    "adapters/README.md",
+    "adapters/adapter-contract.schema.json",
+    "adapters/agents/claude-code/provider-adapter.json",
+    "adapters/agents/codex/README.md",
+    "adapters/agents/codex/codex-adapter.schema.json",
+    "adapters/agents/codex/examples/declaration.json",
+    "adapters/agents/codex/provider-adapter.json",
+    "adapters/agents/codex/validate_adapter.py",
+    "adapters/agents/copilot/provider-adapter.json",
+    "docs/DELIVERY_CONTRACT.md",
+    "docs/DELIVERY_EXECUTOR.md",
+    "docs/EXPERIENCE_CONTRACT.md",
+    "docs/NATIVE_GIT.md",
+    "docs/QUICKSTART.md",
+    "docs/qualification/CLAUDE-C1B-runtime-discovery.md",
+    "docs/qualification/CODEX-002-summary.md",
+    "scripts/install_skill.py",
+    "scripts/verify_scope.py",
+    "templates/RESULT.md",
+    "distribution-manifest.json",
+    "templates/skill-outcomes-link.md"
+  ]
+}

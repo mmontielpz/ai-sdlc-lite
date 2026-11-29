@@ -106,7 +106,7 @@ class RecoveryTests(unittest.TestCase):
 
     def test_modified_and_unowned_files_survive_repeated_uninstall(self):
         self.install()
-        edited = self.destination / 'framework/TASK.md'
+        edited = self.destination / 'framework/README.md'
         edited.write_text('User modification\n')
         notes = self.destination / 'notes.txt'
         notes.write_text('User notes\n')

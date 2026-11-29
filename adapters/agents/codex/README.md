@@ -41,8 +41,7 @@ use conservative literal prefixes and may reject otherwise valid scopes.
 ## Skill and delivery integration
 
 Reuse the canonical Skill and [technical delivery reference](../../../docs/qualification/CODEX-002-summary.md).
-The source Skill links [templates/RESULT.md](../../../templates/RESULT.md);
-the installer preserves framework/RESULT.md in installed bundles. Mutable root
+Use the framework root printed by `ai-sdlc doctor` to find [templates/RESULT.md](../../../templates/RESULT.md). Mutable root
 reports are not reusable sources. No private execution report is required.
 
 Installed references, manifest integrity and native agent discovery are separate.

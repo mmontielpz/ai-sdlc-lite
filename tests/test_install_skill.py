@@ -3,6 +3,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -55,20 +56,13 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue(all(name in before or name.startswith(str(installer.SKILL) + '/')
                             for name in after))
 
-    def test_six_references_and_canonical_bytes(self):
+    def test_manifest_sources_and_legacy_outcomes_link(self):
         self.assertEqual(self.invoke()[0], 0)
-        entry = (self.destination / 'SKILL.md').read_text()
-        self.assertEqual(len(installer.LINK.findall(entry)), 6)
-        for link in installer.LINK.findall(entry):
-            self.assertTrue((self.destination / link).is_file())
-        for name in installer.DOCUMENTS:
-            self.assertEqual((self.destination / 'framework' / name).read_bytes(),
-                             installer.reference_bytes(name))
-        for path in (self.destination / 'framework').rglob('*.md'):
-            for link in installer.LINK.findall(path.read_text()):
-                url = installer.urlsplit(link)
-                if not url.scheme and not url.netloc and url.path:
-                    self.assertTrue((path.parent / installer.unquote(url.path)).is_file(), link)
+        mapping = json.loads((SOURCE / 'distribution-manifest.json').read_text())['project']
+        for target, source in mapping.items():
+            self.assertEqual((self.destination / target).read_bytes(), (SOURCE / source).read_bytes())
+        self.assertIn('(../SKILL.md#outcomes)', (self.destination / 'framework/README.md').read_text())
+        self.assertIn('## Outcomes', (self.destination / 'SKILL.md').read_text())
 
     def test_repeat_preserves_contents_and_mtimes(self):
         self.assertEqual(self.invoke()[0], 0)
@@ -92,7 +86,7 @@ class InstallerTests(unittest.TestCase):
 
     def test_edited_installation_refuses_overwrite(self):
         self.assertEqual(self.invoke()[0], 0)
-        (self.destination / 'framework/TASK.md').write_text('User edit\n')
+        (self.destination / 'framework/README.md').write_text('User edit\n')
         before = self.snapshot()
         self.assertEqual(self.invoke()[0], 1)
         self.assertEqual(before, self.snapshot())
@@ -149,7 +143,7 @@ class InstallerTests(unittest.TestCase):
 
     def test_rollback_preserves_edited_and_unowned_files(self):
         self.assertEqual(self.invoke()[0], 0)
-        edited = self.destination / 'framework/TASK.md'
+        edited = self.destination / 'framework/README.md'
         edited.write_text('Keep this edit\n')
         extra = self.destination / 'notes.txt'
         extra.write_text('Keep user notes\n')
@@ -227,17 +221,11 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('WRITE PREFLIGHT: BLOCKED', output)
 
     def test_skill_source_bundle_consistency(self):
-        source = (SOURCE / installer.SKILL / 'SKILL.md').read_text()
-        entry = installer.payload()['SKILL.md'].decode()
-        self.assertIn('](../../../templates/RESULT.md)', source)
-        self.assertNotIn('](../../../RESULT.md)', source)
-        self.assertIn('](framework/RESULT.md)', entry)
-        self.assertEqual(installer.payload()['framework/RESULT.md'],
-                         installer.reference_bytes('RESULT.md'))
-        section = source[source.index('## Zero-friction defaults'):]
-        self.assertEqual(entry.count('## Zero-friction defaults'), 1)
-        self.assertIn(section, entry)  # single authoritative source, no installer copy
-        self.assertNotIn('A plain developer request is enough', Path(installer.__file__).read_text())
+        source = (SOURCE / installer.SKILL / 'SKILL.md').read_bytes()
+        self.assertEqual(installer.payload()['SKILL.md'], source)
+        self.assertIn(b'.ai-sdlc-lite/task-context.json', source)
+        self.assertIn(b'An explicit brief can stand alone', source)
+        self.assertNotIn(b'An explicit brief can stand alone', Path(installer.__file__).read_bytes())
 
     def test_initialize_pending_context_and_preserve_later_edits(self):
         self.assertEqual(self.invoke()[0], 0)

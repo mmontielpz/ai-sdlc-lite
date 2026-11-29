@@ -1,6 +1,6 @@
 # Qualification matrix (V1.0 plan)
 
-**Status: PLAN with current evidence recorded honestly.** A cell is **VERIFIED** only when a dated record cites a command, environment and result. Otherwise it is PARTIAL, NOT RUN or UNKNOWN. An unlisted combination is NOT VERIFIED and must not be advertised as supported. Historical evidence lives in [QUALIFICATION.md](QUALIFICATION.md) (append-only); this file defines what V1.0 must still prove. See [ROADMAP.md](ROADMAP.md).
+**Status: PLAN with current evidence recorded honestly.** A cell is **VERIFIED** only when a dated record cites a command, environment and result. Otherwise it is PARTIAL, NOT RUN or UNKNOWN. An unlisted combination is NOT VERIFIED and must not be advertised as supported. Historical evidence lives in [QUALIFICATION.md](QUALIFICATION.md) (append-only); this file defines what V1.0 must still prove. See [ROADMAP.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/ROADMAP.md).
 
 ## Dated notes (prior rows are never edited)
 
@@ -33,7 +33,7 @@ Evidence required for every run: tool and OS versions, exact commands, exit code
 
 ## Priority order (owner-approved current sequence)
 
-The current [roadmap sequence](ROADMAP.md#current-execution-sequence--owner-approved-priorities), authorized for documentation reconciliation by mission AI-SDLC-LITE-CODEX-001B, targets **Codex × Linux first**: CODEX-002 adapter, CODEX-003 smoke, CODEX-004 deep after N04C consolidation. No paid run is authorized by this priority decision. Then GQ-RUNTIME, GQ-SAFETY, GQ-DEVELOPMENT (CREATE / EVOLVE / RECOVER), DOGFOOD-001, PPA-P0 and PPB-INTEGRATION follow their individual gates. Claude Code remains a long-term target under historical N07 / Part B; the historical Claude-first priority is superseded, not its milestone definition.
+The current [roadmap sequence](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/ROADMAP.md#current-execution-sequence--owner-approved-priorities), authorized for documentation reconciliation by mission AI-SDLC-LITE-CODEX-001B, targets **Codex × Linux first**: CODEX-002 adapter, CODEX-003 smoke, CODEX-004 deep after N04C consolidation. No paid run is authorized by this priority decision. Then GQ-RUNTIME, GQ-SAFETY, GQ-DEVELOPMENT (CREATE / EVOLVE / RECOVER), DOGFOOD-001, PPA-P0 and PPB-INTEGRATION follow their individual gates. Claude Code remains a long-term target under historical N07 / Part B; the historical Claude-first priority is superseded, not its milestone definition.
 
 Each run needs owner approval of the exact version/platform, fixture, commands, permissions, evidence custody and budget. Codex CLI 0.167.2 help was inspected in CODEX-001; capabilities discovered in help are not runtime qualification. Smoke must precede deep; only verified deep evidence qualifies the agent. Godot runtime gates Q3–Q9 and development gate Q10 require actual evidence. No access to either private project is authorized; future work requires owner-selected baselines, disposable workspaces and demonstrated isolation without real user-data access.
 
@@ -61,7 +61,7 @@ CODEX-002 adds deterministic declaration tests for CLI 0.167.2 and DELIVERY-001 
 | GitHub Copilot CLI | PARTIAL: `copilot skill add --project` observed on CLI 1.0.109 (`QUALIFICATION.md`, README) | `AGENTS.md` | native prompts, optional sandbox setting UNVERIFIED | NOT RUN (live trials were stopped or staged) | NOT RUN | `examples/copilot-live`, `QUALIFICATION-003` |
 | OpenAI Codex | PARTIAL: explicit invocation observed once; automatic discovery UNVERIFIED | `AGENTS.md` | CLI 0.167.2 help inspected (CODEX-001); effective approval/sandbox behavior UNVERIFIED | PARTIAL (011A–C slices, historical) | NOT RUN | `examples/codex-live`, `QUALIFICATION.md` |
 | Claude Code | UNKNOWN: no Skill install or discovery evidence (long-term target; historical N07 retained) | UNKNOWN (instruction-file behaviour not recorded here) | UNKNOWN | NOT RUN | NOT RUN | acted as executor of missions only, not a tested target |
-| Agy | **Product identity unverified** (see [ARCHITECTURE.md](ARCHITECTURE.md#agy-identity-local-evidence-only)) | UNKNOWN | UNKNOWN | NOT RUN | NOT RUN | local binaries exist; never executed or documented here |
+| Agy | **Product identity unverified** (see [ARCHITECTURE.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/ARCHITECTURE.md#agy-identity-local-evidence-only)) | UNKNOWN | UNKNOWN | NOT RUN | NOT RUN | local binaries exist; never executed or documented here |
 
 Per-agent checks (same for all): discovery, instruction-file compatibility, tool-permission model, shell boundary, context handling, human-approval support, test execution, evidence reporting, recovery.
 

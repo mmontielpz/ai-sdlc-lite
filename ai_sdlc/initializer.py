@@ -2,7 +2,7 @@
 
 Descriptor-relative traversal refuses symlinks at every component. The destination
 must be quiescent: this is not confinement against privileged processes or hostile
-concurrent directory renames. No repair, removal, overwrite or upgrade is offered.
+concurrent directory renames. Removal and upgrade require explicit selection and validated ownership.
 """
 
 from contextlib import contextmanager
@@ -16,10 +16,10 @@ import sys
 from ._root import framework_root
 
 ROOT = framework_root()
-USAGE = ('usage: python3 -B -m ai_sdlc init --repo PATH [--target agents|claude-code] [--dry-run | --apply | --check | --upgrade | --uninstall]\n'
+USAGE = ('usage: python3 -B -m ai_sdlc init --repo PATH [--target agents|claude-code] [--dry-run | --apply | --check | --upgrade [--dry-run] | --uninstall]\n'
          'Default: read-only preview of the agents target (.agents/skills/ai-sdlc-lite).\n'
          '--target claude-code selects .claude/skills/ai-sdlc-lite; the bundle is identical.\n'
-         '--apply creates only the offline Skill bundle; --upgrade replaces an intact older managed bundle.\n'
+         '--apply creates only the offline Skill bundle; --upgrade replaces an intact older managed bundle; add --dry-run to preview.\n'
          '--uninstall removes only an intact manifest-verified bundle.\n'
          '--check verifies local files only; no provider is probed or authorized.\n'
          'Optional EXPERIMENTAL capture (with --apply or --check only): --journal FILE --repo-classification C\n'
@@ -292,6 +292,23 @@ def _apply(fd, content, installer, skill):
             installer.write_bundle(content, lambda name, data: _write_file(destination, name, data))
 
 
+def _upgrade(fd, skill, installer, content, hashes, owned):
+    """Stage and check the new target before moving the old one into exclusive recovery storage."""
+    recovery = skill.with_name(installer.UPGRADE_DIRECTORY)
+    with _directory(fd, skill.parts[:-1]) as parent:
+        os.mkdir(recovery.name, mode=0o700, dir_fd=parent)
+        with _directory(parent, (recovery.name,)) as staging:
+            _apply(staging, content, installer, Path('next'))
+            if not _existing(staging, content, hashes, installer, Path('next')):
+                raise Refused('installation_missing')
+            os.rename(skill.name, 'previous', src_dir_fd=parent, dst_dir_fd=staging)
+            os.rename('next', skill.name, src_dir_fd=staging, dst_dir_fd=parent)
+            if not _existing(fd, content, hashes, installer, skill):
+                raise Refused('installation_missing')
+            _remove_owned(staging, owned, installer, Path('previous'))
+        os.rmdir(recovery.name, dir_fd=parent)
+
+
 def _journal_code(error):
     code = getattr(error, 'code', None)
     if isinstance(code, str) and code and code.replace('_', '').isalpha() and code == code.lower():
@@ -336,9 +353,13 @@ def _parse(args):
         elif flag == '--allow-in-repo':
             extra[flag] = True
         else:
-            if len(seen & {'--dry-run', '--apply', '--check', '--upgrade', '--uninstall'}) > 1:
+            modes = seen & {'--dry-run', '--apply', '--check', '--upgrade', '--uninstall'}
+            if modes == {'--upgrade', '--dry-run'}:
+                mode = 'upgrade-preview'
+            elif len(modes) > 1:
                 return None
-            mode = flag[2:]
+            else:
+                mode = flag[2:]
     if repo is None:
         return None
     journal = None
@@ -368,6 +389,9 @@ def _execute(repo, mode, target):
         try:
             with _directory(anchor, root.parts[1:]) as fd:
                 _validate_git(anchor, fd, root)
+                if _destination_exists(fd, skill.with_name(installer.UPGRADE_DIRECTORY)):
+                    print('Upgrade recovery directory present; see docs/QUICKSTART.md.', file=sys.stderr)
+                    raise Refused('installation_inventory_conflict')
                 if mode == 'uninstall':
                     print('AI-SDLC INIT 1')
                     print('repository: ' + json.dumps(str(root), ensure_ascii=True))
@@ -380,18 +404,23 @@ def _execute(repo, mode, target):
                     _remove_owned(fd, owned, installer, skill)
                     print('RESULT: UNINSTALLED')
                     return 0, {'ok': True, 'result': 'UNINSTALLED'}
-                if mode == 'upgrade':
+                if mode in ('upgrade', 'upgrade-preview'):
                     if _destination_exists(fd, skill):
                         try:
                             exists = _existing(fd, content, hashes, installer, skill)
                         except Refused:
                             with _directory(fd, skill.parts) as destination:
                                 owned = _validate_owned_manifest(destination, installer)
+                            for name in sorted(set(owned) - hashes.keys()):
+                                print('REMOVE ' + json.dumps((skill / name).as_posix()))
+                            for name in sorted(content):
+                                print('INSTALL ' + json.dumps((skill / name).as_posix()))
+                            if mode == 'upgrade-preview':
+                                print('RESULT: PREVIEW')
+                                return 0, {'ok': True, 'result': 'PREVIEW'}
+                            sys.stdout.flush()
                             started = True
-                            _remove_owned(fd, owned, installer, skill)
-                            _apply(fd, content, installer, skill)
-                            if not _existing(fd, content, hashes, installer, skill):
-                                raise Refused('installation_missing')
+                            _upgrade(fd, skill, installer, content, hashes, owned)
                             print('AI-SDLC INIT 1')
                             print('repository: ' + json.dumps(str(root), ensure_ascii=True))
                             print('working tree state: UNKNOWN (not inspected)')

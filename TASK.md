@@ -45,4 +45,4 @@ Scope expansion or material approach changes require a revised task and renewed 
 - **Release actions authorized:** NONE by default. If applicable, name the action, target, approved revision, human authorization reference, verification, and rollback plan.
 - **Maintenance / follow-up:** <owner and follow-up expectations; or not applicable with reason>
 
-Build and Test evidence, lifecycle status, and the separate human acceptance decision belong in [RESULT.md](RESULT.md). Use [CHECKLIST.md](CHECKLIST.md) at both gates.
+Build and Test evidence, lifecycle status, and the separate human acceptance decision belong in the active [result record](templates/RESULT.md). Use [CHECKLIST.md](CHECKLIST.md) at both gates.

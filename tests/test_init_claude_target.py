@@ -71,12 +71,12 @@ class ClaudeTargetTests(unittest.TestCase):
     def test_apply_installs_identical_nested_bundle_without_claude_md(self):
         self.assertEqual(self.invoke('--target', 'claude-code', '--apply')[0], 0)
         base = self.repo / CLAUDE
-        self.assertEqual(len(self.content), 44)  # 43 payload files + the ownership manifest
+        self.assertEqual(len(self.content), 4)  # 3 payload files + the ownership manifest
         installed = {p.relative_to(base).as_posix() for p in base.rglob('*') if p.is_file()}
         self.assertEqual(installed, set(self.content))
         for name, data in self.content.items():
             self.assertEqual((base / name).read_bytes(), data)
-        self.assertTrue((base / 'framework/AGENTS.md').is_file())
+        self.assertTrue((base / 'framework/LICENSE').is_file())
         self.assertFalse((self.repo / 'CLAUDE.md').exists())
         self.assertFalse((self.repo / '.agents').exists())
         self.assertEqual((self.repo / 'AGENTS.md').read_text(), 'Preserve project rules.\n')

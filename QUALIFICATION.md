@@ -2,7 +2,7 @@
 
 ## Identity and decision
 
-This is the portable evidence and result record for owner mission **AI-SDLC-LITE-008A — RELEASE CANDIDATE PREPARATION**. That mission authorizes the six documentation paths listed below; it does not authorize release. Root [TASK.md](TASK.md) and [RESULT.md](RESULT.md) remain templates. The canonical [AGENTS.md](AGENTS.md), [CHECKLIST.md](CHECKLIST.md), and existing two human gates remain unchanged.
+This is the portable evidence and result record for owner mission **AI-SDLC-LITE-008A — RELEASE CANDIDATE PREPARATION**. That mission authorizes the six documentation paths listed below; it does not authorize release. Root [TASK.md](TASK.md) and [RESULT.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/RESULT.md) remain templates. The canonical [AGENTS.md](AGENTS.md), [CHECKLIST.md](CHECKLIST.md), and existing two human gates remain unchanged.
 
 **Candidate preparation: PARTIAL. Release readiness: BLOCKED. Human release acceptance: PENDING.** A working private reporting route has not been established; the checkout has no configured Git remote and no target repository against which to verify it. No service settings were changed. There is NO COMMIT, no version tag, and no publication. The owner must review the candidate snapshot, resolve the private-route finding, and separately authorize any commit or release action.
 
@@ -14,8 +14,8 @@ This document summarizes verified historical evidence rather than publishing raw
 
 | Evidence | Authority and result |
 | --- | --- |
-| PASS — SMALL-FIX-001 revision 1 | Owner mission “SMALL-FIX-001 — Execute Approved Plan” approved the normalization repair. [Historical result](examples/small-fix/RESULT.md) records PASS and separate AI-SDLC-LITE-005B replay evidence; human acceptance PENDING. |
-| UX-002 staging | Owner mission “AI-SDLC-LITE-UX-002 — Staged Implementation Recovery”, revision 1, authorized four staged paths. [Sanitized historical record](tasks/AI-SDLC-LITE-UX-002/RESULT.md) retains staged-only PASS, original hashes, and unavailable facts. |
+| PASS — SMALL-FIX-001 revision 1 | Owner mission “SMALL-FIX-001 — Execute Approved Plan” approved the normalization repair. [Historical result](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/examples/small-fix/RESULT.md) records PASS and separate AI-SDLC-LITE-005B replay evidence; human acceptance PENDING. |
+| UX-002 staging | Owner mission “AI-SDLC-LITE-UX-002 — Staged Implementation Recovery”, revision 1, authorized four staged paths. [Sanitized historical record](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/tasks/AI-SDLC-LITE-UX-002/RESULT.md) retains staged-only PASS, original hashes, and unavailable facts. |
 | QUALIFY — QUALIFY-FIX-001 revision 1, Plan A | Owner requested read-only qualification and explicitly invoked the repository Skill. Session catalog, supplied instructions, and repository Skill content matched. Four preparation anchors and the original result hash were verified; baseline tests were reused. Repair authority remained pending until the next decision. |
 | HARNESS — QUALIFY-FIX-001 revision 1, Plan A | Owner decision “OWNER APPROVAL — HARNESS EXECUTION” approved the five-hash prepared snapshot. Execution stopped after the auxiliary-file scope incident. Owner mission “QUALIFY-FIX-001 — CONTROLLED RECOVERY” authorized exact recovery and resumption. Recovery and final harness PASS; human acceptance PENDING. |
 | Release audit — AI-SDLC-LITE-007B | Read-only audit recommended NO-GO for the then-current v1.0.0 state. It identified security, portability, acceptance/snapshot, documentation, and identifying-detail findings. This candidate addresses those findings within the owner's six-file scope. |
@@ -33,7 +33,7 @@ No historical tests were rerun for this documentation task. Historical environme
 | Clamp prepared baseline | Disposable harness root, not shipped | `python3 -B -m unittest -v test_clamp.py` | 6 tests; 4 pass, 2 expected upper-bound failures; exit 1. |
 | Clamp recovered repaired state | Same disposable harness root | `python3 -B -m unittest -v test_clamp.py` | 6 tests pass; exit 0. |
 
-Normalization covers mixed case, surrounding spaces, tabs/newlines, empty input, and preserved internal whitespace. Its original return was `text.lower()`; repaired behavior is `text.strip().lower()`. The repository includes the five unchanged tests and a [documented isolated replay](examples/small-fix/README.md).
+Normalization covers mixed case, surrounding spaces, tabs/newlines, empty input, and preserved internal whitespace. Its original return was `text.lower()`; repaired behavior is `text.strip().lower()`. The repository includes the five unchanged tests and a [documented isolated replay](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/examples/small-fix/README.md).
 
 The harness changed only `return max(lower, value)` to `return min(upper, max(lower, value))`. Its six immutable assertions were:
 
@@ -319,7 +319,7 @@ Accepted artifact anchors:
 | 011B WORKFLOW.md | `0f0611cb66fade4a6ad896a190cfa10198d31d2456ffe1debff689cfbdf1899a` | Current file; protected and unchanged. |
 | 011C format_elapsed.py | `dcb126dbdac5cdf796e410e58c3726bcd7c687f8bb8fae3d81c02b9fe7e4fb66` | Current file; protected and unchanged. |
 | 011C test_format_elapsed.py | `0c38c2fdbcd3bcd7b20ffdf3fe8a0e6ba892401e41fc4cff59248940a801ac7a` | Current file; protected and unchanged. |
-| 011C RESULT.md | `0bacca6d62ed8baa9f69c316390dc12ece23c9f0a761844f97216a2e11b2d61f` | Current [result record](tasks/AI-SDLC-LITE-011C/RESULT.md); its pre-acceptance PENDING field is preserved. The later owner decision above supplies acceptance. |
+| 011C RESULT.md | `0bacca6d62ed8baa9f69c316390dc12ece23c9f0a761844f97216a2e11b2d61f` | Current [result record](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/tasks/AI-SDLC-LITE-011C/RESULT.md); its pre-acceptance PENDING field is preserved. The later owner decision above supplies acceptance. |
 
 Technical verification assesses agreed behavior and scope. Human delivery acceptance assesses an identified delivery snapshot. Public release acceptance and commit/push/tag/publication authority remain separate and have not been granted. No acceptance of 011A–011C changes the historical acceptance status of other tasks.
 

@@ -1,6 +1,8 @@
 """Distribution checks: the wheel must carry everything `init` needs, and the CLI must be discoverable."""
 
 import importlib.util
+import json
+import posixpath
 import os
 import re
 import shutil
@@ -9,6 +11,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from urllib.parse import unquote, urlsplit
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,39 +19,41 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import install_skill as installer  # noqa: E402
 
 
-def package_data_globs():
-    """Globs of ai_sdlc._framework from pyproject.toml (tomllib is unavailable on Python 3.9)."""
-    text = (ROOT / 'pyproject.toml').read_text(encoding='utf-8')
-    block = re.search(r'\[tool\.setuptools\.package-data\]\s*"ai_sdlc\._framework"\s*=\s*\[(.*?)\n\]', text, re.S)
-    assert block, 'package-data block not found'
-    return re.findall(r'"([^"]+)"', block.group(1))
-
-
-def covered(name, globs):
-    for pattern in globs:
-        if '/' not in pattern and '/' not in name and Path(name).match(pattern):
-            return True
-        if '/' in pattern and len(Path(name).parts) == len(Path(pattern).parts) and Path(name).match(pattern):
-            return True
-    return False
+def inventory():
+    return json.loads((ROOT / 'distribution-manifest.json').read_text())
 
 
 class PackageDataTests(unittest.TestCase):
-    def test_every_bundled_framework_file_is_packaged(self):
+    def test_exact_default_and_explicit_sources(self):
         content, _ = installer.bundle_content()
-        names = sorted(n[len('framework/'):] for n in content if n.startswith('framework/'))
-        self.assertGreater(len(names), 30)
-        globs = package_data_globs()
-        # RESULT.md in the bundle is the reusable template, packaged as templates/RESULT.md.
-        missing = [n for n in names if n != 'RESULT.md' and not covered(n, globs)]
-        self.assertEqual(missing, [], 'bundle files absent from pyproject package-data')
-        self.assertTrue(covered('templates/RESULT.md', globs))
+        self.assertEqual(set(content), {'SKILL.md', 'framework/README.md', 'framework/LICENSE',
+                                        '.install-manifest.json'})
+        manifest = inventory()
+        self.assertEqual(set(manifest['project']), set(content) - {installer.MANIFEST})
+        for target, source in manifest['project'].items():
+            self.assertIn(source, manifest['wheel_framework'])
+            self.assertEqual(content[target], (ROOT / source).read_bytes())
+        self.assertEqual(json.loads(content[installer.MANIFEST])['format'], 2)
 
-    def test_scripts_the_cli_executes_are_packaged(self):
-        globs = package_data_globs()
-        for name in ('scripts/verify_scope.py', 'scripts/install_skill.py', '.agents/skills/ai-sdlc-lite/SKILL.md'):
-            self.assertTrue(covered(name, globs), name)
+    def test_offline_document_links_resolve(self):
+        resources = set(inventory()['wheel_framework'])
+        for name in resources:
+            if not name.endswith('.md') or name == 'templates/skill-outcomes-link.md':
+                continue  # this stub resolves relative to its installed project destination
+            for link in re.findall(r'\[[^\]\n]+\]\(([^)\s]+)\)', (ROOT / name).read_text(encoding='utf-8')):
+                url = urlsplit(link)
+                if not url.scheme and not url.netloc and url.path:
+                    target = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(url.path)))
+                    self.assertIn(target, resources, (name, link))
 
+    def test_markdown_cannot_expand_install(self):
+        from unittest.mock import patch
+        original = installer.reference_bytes
+        def with_extra_link(name):
+            data = original(name)
+            return data + b'\n[More](ROADMAP.md)\n' if name.endswith('/SKILL.md') else data
+        with patch.object(installer, 'reference_bytes', with_extra_link):
+            self.assertEqual(set(installer.payload()), set(inventory()['project']))
 
 class VersionAndSkillTests(unittest.TestCase):
     def run_cli(self, *args):
@@ -77,7 +82,7 @@ class VersionAndSkillTests(unittest.TestCase):
 
     def test_skill_names_the_cli_and_forbids_self_install(self):
         skill = (ROOT / installer.SKILL / 'SKILL.md').read_text(encoding='utf-8')
-        for needle in ('ai-sdlc doctor', 'pip install --no-index --no-deps', 'Do not install packages',
+        for needle in ('ai-sdlc doctor', 'matching offline wheel', 'Do not install packages',
                        'result-template', 'init --repo . --check'):
             self.assertIn(needle, skill)
 
@@ -90,7 +95,7 @@ class VersionAndSkillTests(unittest.TestCase):
         content, _ = installer.bundle_content()
         skill = content['SKILL.md'].decode('utf-8')
         self.assertNotIn('framework/docs/QUICKSTART.md', skill)
-        self.assertIn('pip install --no-index --no-deps', skill)  # inline, because QUICKSTART is not in the bundle
+        self.assertIn('ask the operator for the matching offline wheel', skill)
 
 
 @unittest.skipUnless(importlib.util.find_spec('setuptools'), 'setuptools is required to build the wheel')
@@ -100,14 +105,24 @@ class BuiltWheelTests(unittest.TestCase):
             tmp = Path(tmp)
             source = tmp / 'src'
             shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns('.git', '__pycache__', 'build', '*.egg-info', 'dist'))
-            built = subprocess.run([sys.executable, '-m', 'pip', 'wheel', '--no-build-isolation', '--no-deps',
+            stale = source / 'build/lib/ai_sdlc/_framework/tasks/old/RESULT.md'
+            stale.parent.mkdir(parents=True)
+            stale.write_text('prior build residue')
+            (source / 'ai_sdlc/local_only.py').write_text('# local build residue')
+            built = subprocess.run([sys.executable, '-m', 'pip', 'wheel', '--no-index', '--no-build-isolation', '--no-deps',
                                     '-q', '-w', str(tmp / 'dist'), str(source)], capture_output=True, text=True)
             if built.returncode != 0:
-                self.skipTest('wheel build unavailable: ' + built.stderr[-200:])
+                self.fail('wheel build failed: ' + built.stderr[-600:])
             wheel = next((tmp / 'dist').glob('*.whl'))
             site = tmp / 'site'
             with zipfile.ZipFile(wheel) as archive:
                 self.assertEqual([n for n in archive.namelist() if 'website' in n or 'node_modules' in n], [])
+                prefix = 'ai_sdlc/_framework/'
+                members = {n[len(prefix):] for n in archive.namelist() if n.startswith(prefix)}
+                self.assertEqual(members, set(inventory()['wheel_framework']))
+                self.assertNotIn('ai_sdlc/local_only.py', archive.namelist())
+                self.assertEqual(archive.read(prefix + 'scripts/verify_scope.py'),
+                                 (ROOT / 'scripts/verify_scope.py').read_bytes())
                 archive.extractall(site)
             shutil.rmtree(source)  # nothing of the checkout may remain reachable
             repo = tmp / 'project'
@@ -115,7 +130,7 @@ class BuiltWheelTests(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
             env['PYTHONPATH'] = str(site)
             subprocess.run(['git', '-C', str(repo), 'init', '-q'], env=env, check=True)
-            for command in (['doctor'], ['--version'],
+            for command in (['doctor'], ['--version'], ['adapter', 'validate'],
                             ['init', '--repo', str(repo), '--target', 'claude-code', '--apply'],
                             ['init', '--repo', str(repo), '--target', 'claude-code', '--check']):
                 done = subprocess.run([sys.executable, '-B', '-m', 'ai_sdlc', *command], cwd=tmp, env=env,

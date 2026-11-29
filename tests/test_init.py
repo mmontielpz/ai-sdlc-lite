@@ -75,6 +75,64 @@ class InitTests(unittest.TestCase):
         self.assertEqual(before, snapshot(self.repo))
         return out, err
 
+    def install_v1(self):
+        old = {name: b'original' for name in ('SKILL.md', 'framework/LICENSE',
+                                               'framework/scripts/verify_scope.py')}
+        old.update({'framework/' + name: name.encode() for name in self.installer.V1_DOCUMENTS})
+        old[self.installer.MANIFEST] = json.dumps({'format': 1, 'files': {
+            name: self.installer.digest(data) for name, data in old.items()}}).encode()
+        for name, data in old.items():
+            path = self.destination / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        return old
+
+    def test_v1_upgrade_preview_conflicts_and_rollback(self):
+        old = self.install_v1()
+        self.reject_unchanged('--apply')
+        before = snapshot(self.repo)
+        code, out, err = self.invoke('--upgrade', '--dry-run')
+        self.assertEqual(code, 0, err)
+        for name in old.keys() - self.content.keys():
+            self.assertIn('REMOVE ' + json.dumps((self.installer.SKILL / name).as_posix()), out)
+        self.assertEqual(before, snapshot(self.repo))
+        for name in ('framework/scripts/verify_scope.py', 'custom.md'):
+            path = self.destination / name
+            path.write_text('keep me')
+            self.reject_unchanged('--upgrade')
+            if name in old:
+                path.write_bytes(old[name])
+            else:
+                path.unlink()
+        self.assertEqual(self.invoke('--upgrade')[0], 0)
+        self.assertEqual(self.invoke('--check')[0], 0)
+        self.assertEqual(self.invoke('--upgrade')[0], 0)
+        self.assertEqual(self.invoke('--uninstall')[0], 0)
+        self.install_v1()
+        for name, data in old.items():
+            self.assertEqual((self.destination / name).read_bytes(), data)
+        self.assertEqual(set(before), set(snapshot(self.repo)))
+
+    def test_interrupted_v1_upgrade_preserves_original_for_recovery(self):
+        old = self.install_v1()
+        rename = os.rename
+        def interrupt(source, dest, **kwargs):
+            if source == 'next':
+                raise OSError('interrupted')
+            return rename(source, dest, **kwargs)
+        with patch.object(os, 'rename', side_effect=interrupt):
+            self.assertEqual(self.invoke('--upgrade')[0], 1)
+        recovery = self.destination.with_name(self.installer.UPGRADE_DIRECTORY)
+        for name, data in old.items():
+            self.assertEqual((recovery / 'previous' / name).read_bytes(), data)
+        for flag in ('--upgrade', '--apply', '--uninstall'):
+            self.reject_unchanged(flag)
+        saved = self.base / 'saved-upgrade'
+        recovery.rename(saved)
+        (saved / 'previous').rename(self.destination)
+        self.assertEqual(self.invoke('--upgrade')[0], 0)
+        self.assertEqual(self.invoke('--check')[0], 0)
+
     def test_default_and_explicit_preview_write_nothing(self):
         before = snapshot(self.repo)
         first = self.invoke()
@@ -142,7 +200,7 @@ class InitTests(unittest.TestCase):
         original = json.loads(self.content[self.installer.MANIFEST])
         variants = [b'[]', b'{', b'{"format":1,"format":1,"files":{}}',
                     b'{"format":1,"files":{"a":0,"a":1}}', b'x' * (init.MAX_MANIFEST + 1)]
-        for changes in ({'format': True}, {'format': 2}, {'unknown': 'value'}, {'files': []}):
+        for changes in ({'format': True}, {'format': 3}, {'unknown': 'value'}, {'files': []}):
             variants.append(json.dumps(dict(original, **changes)).encode())
         for name in ('../outside', '/outside', 'framework/../escape', 'framework//bad',
                      'framework/./bad', 'framework/back\\slash', 'framework/nul\x00', '',

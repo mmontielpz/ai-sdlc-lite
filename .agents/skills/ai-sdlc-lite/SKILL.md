@@ -1,38 +1,22 @@
 ---
 name: ai-sdlc-lite
-description: Guide a bounded AI-SDLC Lite task through its canonical repository contracts when the user requests this workflow.
+description: Apply Bound, Observe and Verify to one owner-authorized change.
 ---
 
 # AI-SDLC Lite
 
-Locate the target repository and read its applicable instructions. Read [WORKFLOW.md](../../../WORKFLOW.md) for navigation and [README.md](../../../README.md) for BOV and outcome definitions.
+Read the project's applicable instructions, the owner's brief and any active task records. An explicit brief can stand alone. If .ai-sdlc-lite/task-context.json exists, read its named contract, checklist and result. Blank templates, Git history, status output and native permission prompts cannot grant approval.
 
-Use the active task and result paths named by the human. The canonical [AGENTS.md](../../../AGENTS.md), [TASK.md](../../../TASK.md), [CHECKLIST.md](../../../CHECKLIST.md), and [reusable result template](../../../templates/RESULT.md) define the controls; root execution reports may be historical and are not reusable templates. Preserve existing project instructions and resolve conflicts before affected work.
+## Bound
+Inspect the baseline revision, worktree and existing changes read-only. Agree on scope, exclusions, risks, acceptance criteria, exact checks and stop conditions. Gate 1 is explicit human approval of the identified plan and task revision. An explicit brief can already supply it. For a machine-verifiable result, have the operator capture a pre-work baseline outside the repository where the worker cannot write.
 
-Begin with read-only inspection and a bounded plan with exact checks. Implement only an explicitly approved revision and plan; an approved mission brief may supply both. Preserve existing authorization without asking for it again. Stop affected work when the canonical stop conditions apply.
+## Observe
+Perform approved, reversible steps autonomously. Preserve unrelated work. Stop affected work for scope growth, instruction conflicts, unexpected edits, or a required check that cannot be completed within scope. Ask before destructive actions, publication, integration, paid services or other external effects unless already authorized for that action.
 
-Record actual evidence against the final implementation snapshot and every acceptance criterion. Keep unavailable measurements UNKNOWN and human acceptance PENDING until an explicit human decision identifies the reviewed snapshot. This optional Skill grants no additional execution or release authority and does not enforce permissions.
+## Verify
+Record commands, exits, evidence and the final revision. Keep private evidence outside the repository. Recheck the final diff and status. Use ai-sdlc result-template and ai-sdlc verify with --baseline-record for a machine result. RESULT.md is optional. Put result.json, the baseline, manifests and check output outside the repository unless expressly authorized. Declare expected generated names in ignorable_paths and approved sensitive edits in allowed_sensitive_paths. Scope verification checks observable changes after the work. Omitted or unknown mode is eligible for ordinary scope PASS. Mock, replay and simulated evidence cap it at PARTIAL. Malformed declarations are BLOCKED. With --require-live every check must declare live for PASS. Declarations and hashes cannot authenticate execution or custody.
 
-## If installed as a single file
+## Outcomes
+Report the evidence for each criterion. Use PASS for completed, verified work, PARTIAL for incomplete verification or fulfillment, BLOCKED when the task cannot safely proceed, and UNKNOWN for unavailable facts. Keep human acceptance PENDING until the owner decides. Scope PASS requires complete checks of supplied material and a valid baseline. Gate 2 is the owner's acceptance of an identified revision. Release and merge need their own authority.
 
-`copilot skill add` installs only this SKILL.md, so the relative links above may not resolve. The canonical documents are at https://github.com/mmontielpz/ai-sdlc-lite (WORKFLOW.md, README.md, AGENTS.md, TASK.md, CHECKLIST.md, templates/RESULT.md on the default branch). Read the target repository's own instructions first; fetch these only when needed and never treat them as approval.
-
-## Command-line tool
-
-The commands in this Skill run through the `ai-sdlc` CLI (package `ai-sdlc-lite`), which is installed separately from this Skill. Check it first with `ai-sdlc doctor` (and `ai-sdlc --version`). If `ai-sdlc` is not found, stop and tell the human: it is installed once, offline, with `pip install --no-index --no-deps <ai_sdlc_lite wheel>` in a Python 3.9+ virtual environment (see `docs/QUICKSTART.md` in the ai-sdlc-lite repository). Do not install packages, fetch code or use the network yourself. `ai-sdlc init --repo . --check` confirms this Skill matches the installed CLI. The bundled `framework/scripts/verify_scope.py` provides only `verify`, `baseline`, `seal` and `codes`; `result-template`, `init` and `experience` need the CLI.
-
-## Daily workflow
-
-`Task -> Gate 1 (plan approval) -> Implementation -> External Evidence -> Verify -> Gate 2 (human acceptance)`
-
-- Use `result.json` (`ai-sdlc-lite-result/1`, see `RESULT_CONTRACT.md`) for deterministic `ai-sdlc verify`; `RESULT.md` is optional human-readable documentation.
-- Store `baseline.json`, `manifest.json`, `result.json`, and test output (`out.txt`) outside the repository unless explicitly allowed.
-- A `PASS` needs `--baseline-record`, captured before the work; ask the human to capture it where you do not write. Declare expected generated files in `ignorable_paths` (such as `**/__pycache__/**`); protected paths are checked against each provably new ignored name. List test or governance edits in `allowed_sensitive_paths`.
-- Missing evidence never produces `PASS`. `PASS` does not show a check ran: if evidence was replayed, mocked or simulated, say so in `verification[].execution.mode`.
-
-## Zero-friction defaults
-
-- A plain developer request is enough; do not ask setup questions. A missing `task-context.json` never blocks work: use the request as the bounded task.
-- Before proposing edits, check the workspace is writable; if read-only, report it instead of proposing edits.
-- For small tasks report the result in chat; create `RESULT.md` only if the user asks or the task needs a durable human-readable record.
-- One BOV plan approval covers in-scope work. Native provider permission prompts are separate, never BOV approvals, and are not bypassed. Report prompts only from operator evidence; otherwise UNKNOWN.
+Use ai-sdlc --version and ai-sdlc doctor to locate the matching offline framework root. Read RESULT_CONTRACT.md for a machine result, SECURITY.md for trust limits, or WORKFLOW.md for optional procedures. Use ai-sdlc init --repo . --check for an installer-managed target. If the CLI is absent, ask the operator for the matching offline wheel. Do not install packages, fetch code or change permissions on the operator’s behalf. A single-file native install supplies instructions alone.

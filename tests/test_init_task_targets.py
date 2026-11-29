@@ -105,7 +105,7 @@ class InitTaskTargetTests(unittest.TestCase):
 
     def test_partial_claude_installation_is_refused(self):
         self.install('claude-code')
-        (self.repo / CLAUDE / 'framework/WORKFLOW.md').unlink()
+        (self.repo / CLAUDE / 'framework/LICENSE').unlink()
         self.assert_refused_without_writes()
 
     def test_extra_file_in_claude_installation_is_refused(self):
@@ -172,7 +172,7 @@ class InitTaskTargetTests(unittest.TestCase):
     def test_existing_matching_context_with_partial_or_symlinked_installation_is_refused(self):
         self.install('agents')
         self.assertEqual(self.init_task()[0], 0)
-        (self.repo / LEGACY / 'framework/WORKFLOW.md').unlink()
+        (self.repo / LEGACY / 'framework/LICENSE').unlink()
         before = snapshot(self.repo)
         self.assertEqual(self.init_task()[0], 1)
         self.assertEqual(before, snapshot(self.repo))

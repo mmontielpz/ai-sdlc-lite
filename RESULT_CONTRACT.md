@@ -1,6 +1,6 @@
 # Machine-readable result contract
 
-Optional companion to [RESULT.md](RESULT.md). `scripts/verify_scope.py` compares this JSON with the Git working tree **after** work. It is detection, not prevention. It **does not execute the commands recorded in the contract**, but it **does invoke Git** in the target repository, and Git configuration can introduce execution risks. Mitigations and remaining limits: [SECURITY.md](SECURITY.md#the-verifier-runs-git-and-git-can-run-programs). It is stdlib-only Python 3 plus Git, with no network.
+Optional companion to [RESULT.md](templates/RESULT.md). `scripts/verify_scope.py` compares this JSON with the Git working tree **after** work. It is detection, not prevention. It **does not execute the commands recorded in the contract**, but it **does invoke Git** in the target repository, and Git configuration can introduce execution risks. Mitigations and remaining limits: [SECURITY.md](SECURITY.md#the-verifier-runs-git-and-git-can-run-programs). It is stdlib-only Python 3 plus Git, with no network.
 
 ```bash
 # BEFORE the task, by a human or CI (not the agent); store the record OUTSIDE the repository:

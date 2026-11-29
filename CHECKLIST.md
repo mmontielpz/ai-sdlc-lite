@@ -1,6 +1,6 @@
 # Human checkpoints
 
-Use this checklist with the active [task contract](TASK.md) and [result record](RESULT.md). Checkmarks record review; they do not replace an explicit human decision.
+Use this checklist with the active [task contract](TASK.md) and [result record](templates/RESULT.md). Checkmarks record review; they do not replace an explicit human decision.
 
 ## Before implementation — Bound
 
