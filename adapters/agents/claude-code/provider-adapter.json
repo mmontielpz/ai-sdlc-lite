@@ -7,8 +7,8 @@
   "skill": {"source_path": ".agents/skills/ai-sdlc-lite/SKILL.md"},
   "capabilities": {
     "version_detect": {"status": "SUPPORTED", "basis": "observed", "evidence": ["docs/qualification/CLAUDE-C1B-runtime-discovery.md"], "note": "claude --version reported 2.1.327 on Linux; this records an observed string only."},
-    "skill_install": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "No Skill install evidence is recorded."},
-    "skill_discovery": {"status": "SUPPORTED", "basis": "observed", "evidence": ["docs/qualification/CLAUDE-C1B-runtime-discovery.md"], "note": "On 2.1.327 (Linux, -p mode) a synthetic Skill in .claude/skills/ was listed and resolved; one in .agents/skills/ was not. The full bundle and other versions are not tested."},
+    "skill_install": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "No evidence file is cited. The matrix 2026-11-21 smoke used an earlier installed bundle; this status is unchanged."},
+    "skill_discovery": {"status": "SUPPORTED", "basis": "observed", "evidence": ["docs/qualification/CLAUDE-C1B-runtime-discovery.md"], "note": "2.1.327 (Linux, -p): a synthetic Skill in .claude/skills/ resolved, one in .agents/skills/ did not. The matrix 2026-11-21 smoke saw an earlier bundle. The four-file bundle has no recorded discovery."},
     "skill_invocation": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded as a tested target."},
     "instruction_file": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "The verifier protects CLAUDE.md as a governance path; that is scope protection, not evidence about this provider."},
     "noninteractive_run": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
@@ -22,9 +22,9 @@
   },
   "qualification": {"smoke": "NOT_RUN", "deep": "NOT_RUN"},
   "limitations": [
-    "Long-term target only: it has acted as an executor of missions, not as a tested target.",
+    "Long-term target: no qualification is recorded.",
     "qualification.smoke is always NOT_RUN in a declaration: it cannot record or grant qualification. It does not say that nothing ran.",
-    "QUALIFICATION_MATRIX.md (2026-11-21) records an operator-orchestrated experimental smoke on 2.1.329 (Linux). It is not a qualification.",
+    "QUALIFICATION_MATRIX.md (2026-11-21) records an operator-orchestrated experimental smoke on 2.1.329 (Linux) with a bundle that predates the four-file distribution. It is not a qualification.",
     "No compatibility with any version is claimed; 2.1.327 is only the version the recorded discovery experiment ran on."
   ],
   "execution_authorized": false
