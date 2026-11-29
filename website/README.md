@@ -44,6 +44,14 @@ HTML validity uses the `html-validate:standard` preset (conformance, not style).
 
 ## Publishing
 
-Published as a GitHub Pages project site under `/ai-sdlc-lite/`, first deployed 2026-11-28. Pages uses **GitHub Actions** as its source. `.github/workflows/pages.yml` runs only when started manually on `main`: it installs from the lockfile, runs `npm run check` and deploys that build. **Merging does not publish**; each publication needs the owner's authorization. After one, check the live site against the revision that was deployed.
+Published as a GitHub Pages project site under `/ai-sdlc-lite/`, first deployed 2026-11-28; version 1.1.0 published the same day. Pages uses **GitHub Actions** as its source. `.github/workflows/pages.yml` runs only when started manually on `main`: it installs from the lockfile, runs `npm run check` and deploys that build. **Merging does not publish**; each publication needs the owner's authorization. After one, check the live site against the revision that was deployed.
 
 To withdraw the site, unpublish it in the Pages settings. A project site's `robots.txt` is not read by crawlers, which only look at the domain root. Publishing the website is not a framework release or qualification.
+
+## Backlog
+
+Deferred by the owner on 2026-11-28 (OD-43). Each item needs its own authorization; none is in progress and no permission request has been sent.
+
+- AI agent and provider logos: add one only after its owner's permission or clear published terms. Current blockers and routes: `src/data/assets.json`.
+- Further visual refinement.
+- A check of the published site on the phone that reported unstyled pages (finding GF-22).
