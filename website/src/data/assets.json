@@ -1,5 +1,5 @@
 {
-  "note": "Third-party logos shown on the homepage. Files are byte-identical to the official downloads. Names and logos belong to their owners; no partnership, sponsorship or endorsement is implied. Terms were read on the retrieval date and can change.",
+  "note": "Logos shown on the website, and the names shown without one. Files are byte-identical to the downloads named. Names and logos belong to their owners; no partnership, sponsorship or endorsement is implied. A copyright licence for a file does not grant trademark rights. Terms were read on the retrieval date and can change. This record is not legal advice.",
   "used": [
     {
       "file": "public/ecosystem/python.svg",
@@ -8,8 +8,35 @@
       "source": "https://s3.dualstack.us-east-2.amazonaws.com/pythondotorg-assets/media/files/python-logo-only.svg",
       "listedOn": "https://www.python.org/community/logos/",
       "terms": "https://www.python.org/psf/trademarks/",
-      "permission": "Projects and companies that use Python are encouraged to incorporate the Python logo on their websites.",
+      "permission": "You may use the word \"Python\" or the unaltered logos to indicate this, without our prior approval. (\"This\": stating accurately that software is written in Python.)",
       "use": "Names the language the tool is written in.",
+      "retrieved": "2026-11-28",
+      "condition": "Unaltered logo; marked as a trademark."
+    },
+    {
+      "file": "public/ecosystem/git-icon.svg",
+      "sha256": "1080a5430edb6278dc03e4b04efc16c8bed5b943408d648ad721a28836814220",
+      "owner": "Software Freedom Conservancy",
+      "source": "https://git-scm.com/images/logos/downloads/Git-Icon-1788C.svg",
+      "listedOn": "https://git-scm.com/community/logos",
+      "terms": "https://git-scm.com/about/trademark",
+      "permission": "You may use the Marks without prior written permission (subject to the other sections): ... To factually refer to the Git Project itself, its products, or its protocols. (The Marks include the logos.)",
+      "copyright": "Git Logo by Jason Long is licensed under the Creative Commons Attribution 3.0 Unported License.",
+      "condition": "Unaltered; author credited; no closer association implied.",
+      "use": "Names the version control system the tool reads.",
+      "retrieved": "2026-11-28"
+    },
+    {
+      "file": "public/ecosystem/tux.svg",
+      "sha256": "cd503ad510e16ff2869f959cf57b892bb2175a6874ff696b495bd94fd7db9743",
+      "owner": "Larry Ewing (artwork); vector version credited to Larry Ewing, Simon Budig and Garrett LeSage",
+      "source": "https://upload.wikimedia.org/wikipedia/commons/3/35/Tux.svg",
+      "listedOn": "https://commons.wikimedia.org/wiki/File:Tux.svg",
+      "terms": "https://commons.wikimedia.org/wiki/File:Tux.svg",
+      "permission": "The copyright holder of this file allows anyone to use it for any purpose, provided that the copyright holder is properly attributed.",
+      "condition": "Attribution: Larry Ewing (lewing@isc.tamu.edu) and The GIMP. Linux word mark attributed to Linus Torvalds (https://www.linuxfoundation.org/the-linux-mark).",
+      "note": "Community source: the artist's original page returned HTTP 404; the Linux Foundation states it does not own Tux. The file page notes that trademark rights may apply separately from copyright.",
+      "use": "Names the platform the tool is tested on.",
       "retrieved": "2026-11-28"
     },
     {
@@ -20,7 +47,8 @@
       "terms": "https://brand.github.com/foundations/logo",
       "permission": "Use the Invertocat logo as a social button to link to your GitHub profile or project.",
       "use": "Only inside links to this project's repository.",
-      "retrieved": "2026-11-28"
+      "retrieved": "2026-11-28",
+      "condition": "Unaltered mark, only inside links to this project's repository; not used as this project's logo."
     },
     {
       "file": "public/ecosystem/github-white.svg",
@@ -30,73 +58,103 @@
       "terms": "https://brand.github.com/foundations/logo",
       "permission": "Use the Invertocat logo as a social button to link to your GitHub profile or project.",
       "use": "Only inside links to this project's repository.",
-      "retrieved": "2026-11-28"
+      "retrieved": "2026-11-28",
+      "condition": "Unaltered mark, only inside links to this project's repository; not used as this project's logo."
     }
   ],
   "shownAsText": [
     {
       "name": "Claude Code",
       "owner": "Anthropic",
-      "reason": "Trademarks only in materials approved beforehand.",
-      "terms": "https://www.anthropic.com/legal/trademark-guidelines"
+      "terms": "https://www.anthropic.com/legal/trademark-guidelines",
+      "quote": "You may only use our trademarks as specifically permitted by us and only in materials we approve beforehand.",
+      "blocker": "Prior approval required.",
+      "permissionRoute": "marketing@anthropic.com (offered for existing business relationships)",
+      "disposition": "Name in text; no logo file in the repository."
     },
     {
       "name": "OpenAI Codex",
       "owner": "OpenAI",
-      "reason": "Logo use without permission or outside OpenAI's terms is not allowed.",
-      "terms": "https://openai.com/brand/"
-    },
-    {
-      "name": "GitHub Copilot",
-      "owner": "GitHub",
-      "reason": "Logos need prior written permission outside the listed uses; naming a tool is not one of them.",
-      "terms": "https://brand.github.com/foundations/logo"
+      "terms": "https://openai.com/brand/",
+      "quote": "Use the logo only when it directly relates to OpenAI services. Don't: Use the logo without permission or outside OpenAI's terms.",
+      "blocker": "Unclear: the page speaks of a permission limited by its guidelines but also rules out use without permission, and no Codex logo or readable logo download was found.",
+      "permissionRoute": "partnercomms@openai.com",
+      "disposition": "Name in text; no logo file in the repository."
     },
     {
       "name": "Google Antigravity",
       "owner": "Google",
-      "reason": "A press kit is offered without usage terms; permission is unclear.",
-      "terms": "https://antigravity.google/press"
+      "terms": "https://antigravity.google/press",
+      "quote": "(No usage sentence on the press page.)",
+      "blocker": "Unclear: a press kit is offered without terms, and Google's general rules require permission for brand elements outside narrow cases.",
+      "permissionRoute": "No route on the press page; Google Brand Resource Center permission request",
+      "disposition": "Name in text; no logo file in the repository.",
+      "assetOffered": "https://antigravity.google/assets/image/brand/Google-Antigravity-Press-Kit.zip"
+    },
+    {
+      "name": "GitHub Copilot",
+      "owner": "GitHub",
+      "terms": "https://brand.github.com/foundations/logo",
+      "quote": "Do not use GitHub trademarks, logos, or artwork without GitHub's prior written permission.",
+      "blocker": "Prior written permission required; no listed use covers naming Copilot.",
+      "permissionRoute": "https://github.com/contact",
+      "disposition": "Name in text; no logo file in the repository."
     },
     {
       "name": "Gemini CLI",
       "owner": "Google",
-      "reason": "Plain-text references are allowed; logos and product icons need permission.",
-      "terms": "https://about.google/brand-resource-center/guidance/"
-    },
-    {
-      "name": "Git",
-      "owner": "Software Freedom Conservancy",
-      "reason": "The logo is CC BY 3.0, but the trademark permission is worded for \"[Product Name] for Git\"; its application here is uncertain.",
-      "terms": "https://git-scm.com/about/trademark"
-    },
-    {
-      "name": "Linux",
-      "owner": "Linus Torvalds, managed by the Linux Foundation",
-      "reason": "Logo use needs written permission or is not addressed.",
-      "terms": "https://www.linuxfoundation.org/legal/trademark-usage"
+      "terms": "https://about.google/brand-resource-center/guidance/",
+      "quote": "You can refer to Google or our products in an informational context in plain text.",
+      "blocker": "Plain text is allowed; product icons need permission and the repository licence grants no trademark right.",
+      "permissionRoute": "Google Partner Marketing Hub approval form",
+      "disposition": "Name in text; no logo file in the repository."
     }
   ],
-  "providersNotShown": {
-    "reason": "AI-SDLC Lite calls no model provider and has no provider integration, so no provider is listed as part of the ecosystem. Their logo terms were still read: each requires approval or permission.",
-    "reviewed": [
+  "providers": {
+    "reason": "Named as the wider landscape, not as integrations: AI-SDLC Lite calls no model provider.",
+    "shownAsText": [
       {
         "name": "Anthropic",
-        "terms": "https://www.anthropic.com/legal/trademark-guidelines"
-      },
-      {
-        "name": "OpenAI",
-        "terms": "https://openai.com/brand/"
+        "owner": "Anthropic",
+        "terms": "https://www.anthropic.com/legal/trademark-guidelines",
+        "quote": "You may only use our trademarks as specifically permitted by us and only in materials we approve beforehand.",
+        "blocker": "Prior approval required.",
+        "permissionRoute": "marketing@anthropic.com (offered for existing business relationships)",
+        "disposition": "Name in text; no logo file in the repository."
       },
       {
         "name": "Google",
-        "terms": "https://about.google/brand-resource-center/guidance/"
+        "owner": "Google",
+        "terms": "https://partnermarketinghub.withgoogle.com/brands/google/branding-guidelines/how-to-show-googles-brand/",
+        "quote": "Use the Google logo to refer to Google (the company), for example in news articles or classroom teaching materials, so long as it's not being used for marketing or business purposes.",
+        "blocker": "A project website that promotes a tool is not one of the examples given; treated as not permitted.",
+        "permissionRoute": "Google Brand Resource Center permission request",
+        "disposition": "Name in text; no logo file in the repository."
       },
       {
         "name": "NVIDIA",
-        "terms": "https://www.nvidia.com/en-us/about-nvidia/legal-info/logo-brand-usage/"
+        "owner": "NVIDIA",
+        "terms": "https://www.nvidia.com/en-us/about-nvidia/legal-info/logo-brand-usage/",
+        "quote": "These assets may not be used in any manner that isn't expressly authorized in writing by NVIDIA.",
+        "blocker": "Written authorization required.",
+        "permissionRoute": "https://www.nvidia.com/en-us/contact/ (no logo-specific route found)",
+        "disposition": "Name in text; no logo file in the repository."
+      },
+      {
+        "name": "OpenAI",
+        "owner": "OpenAI",
+        "terms": "https://openai.com/brand/",
+        "quote": "Use the logo only when it directly relates to OpenAI services. Don't: Use the logo without permission or outside OpenAI's terms.",
+        "blocker": "Unclear, and the tool uses no OpenAI service.",
+        "permissionRoute": "partnercomms@openai.com",
+        "disposition": "Name in text; no logo file in the repository."
       }
     ]
+  },
+  "otherSources": {
+    "name": "Simple Icons",
+    "terms": "https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md",
+    "disposition": "Not used: its CC0 licence waives no trademark right and it asks users to obtain permission per icon. It listed no OpenAI, Codex or Antigravity icon."
   },
   "reviewed": "2026-11-28"
 }

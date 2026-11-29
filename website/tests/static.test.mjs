@@ -153,7 +153,7 @@ test('third-party logos are the recorded official files, used locally, with thei
   assert.deepEqual(readdirSync('public/ecosystem').sort(), assets.used.map((a) => a.file.split('/').pop()).sort());
   for (const asset of assets.used) {
     assert.equal(createHash('sha256').update(readFileSync(asset.file)).digest('hex'), asset.sha256, asset.file);
-    for (const key of ['owner', 'source', 'terms', 'permission', 'use', 'retrieved']) assert.ok(asset[key], `${asset.file}: ${key}`);
+    for (const key of ['owner', 'source', 'terms', 'permission', 'condition', 'use', 'retrieved']) assert.ok(asset[key], `${asset.file}: ${key}`);
     assert.doesNotMatch(readFileSync(asset.file, 'utf8'), /<script|\son\w+=|<foreignObject|href="(?!#)/, asset.file);
   }
   // The GitHub mark only appears inside links to this repository.
@@ -161,6 +161,20 @@ test('third-party logos are the recorded official files, used locally, with thei
   assert.ok(links.length >= 2);
   for (const [, href] of links) assert.equal(href, repoUrl);
   assert.equal((home.match(/\/ecosystem\/github-/g) ?? []).length, links.length * 2);
+});
+
+test('logos are credited, and names without a logo carry their blocker', () => {
+  const assets = JSON.parse(readFileSync('src/data/assets.json', 'utf8'));
+  const compatibility = textOf(pages.find((p) => p.file === join(dist, 'docs', 'compatibility', 'index.html')).html);
+  for (const credit of ['Git Logo by Jason Long', 'Creative Commons Attribution 3.0', 'Larry Ewing (lewing@isc.tamu.edu) and The GIMP', 'registered trademark of Linus Torvalds', 'Python Software Foundation']) {
+    assert.ok(compatibility.includes(credit), `missing credit: ${credit}`);
+  }
+  assert.match(text, /Git logo by Jason Long, CC BY 3\.0\. Tux by Larry Ewing and The GIMP\./);
+  assert.match(text, /Wider landscape: Anthropic, Google, NVIDIA, OpenAI\. Not integrations ?: the command-line tool calls no model\./);
+  for (const item of [...assets.shownAsText, ...assets.providers.shownAsText]) {
+    for (const key of ['terms', 'quote', 'blocker', 'permissionRoute', 'disposition']) assert.ok(item[key], `${item.name}: ${key}`);
+    assert.ok(text.includes(item.name) && compatibility.includes(item.name), `${item.name} is named`);
+  }
 });
 
 test('every documentation page is built, linked from the homepage and searchable', () => {
