@@ -32,10 +32,12 @@ run, cli = base_tests.run, base_tests.cli
 
 TOP_LEVEL = {'schema', 'registry_version', 'status', 'computed_status', 'failure_reasons', 'recovery', 'limitations'}
 FULL = TOP_LEVEL | {'task_id', 'claimed_status', 'baseline_sha', 'head_sha', 'modified_paths', 'evidence', 'trust',
-                    'agent_reported_failure_reasons', 'ignored_paths_count'}
+                    'agent_reported_failure_reasons', 'ignored_paths_count',
+                    'head_tree'}
 OPTIONAL = {'dirty_baseline_changed_since_record'}
-EVIDENCE_KEYS = {'ref', 'sha256', 'origin', 'integrity', 'execution'}
-TRUST_KEYS = {'baseline', 'hash_integrity', 'custody', 'independent_execution', 'agent_assertions'}
+EVIDENCE_KEYS = {'ref', 'sha256', 'origin', 'integrity', 'execution', 'execution_mode'}
+TRUST_KEYS = {'baseline', 'hash_integrity', 'custody', 'independent_execution', 'agent_assertions',
+              'execution_provenance'}
 
 
 def normalise(value):
@@ -62,6 +64,8 @@ class Scenarios(base_tests.Fixture):
     def run_with(self, data, **kwargs):
         path = self.meta / 'result.json'
         path.write_text(json.dumps(data))
+        if 'baseline_record' not in kwargs and data.get('baseline_dirty_paths') == []:
+            kwargs['baseline_record'] = self.operator_record(data)
         return vs.verify(self.repo, path, **kwargs)
 
     def edit(self):
@@ -101,11 +105,11 @@ class Scenarios(base_tests.Fixture):
     def test_golden_blocked_scope_violations(self):
         self.edit()
         self.write('docs/a.md', 'x\n')
-        self.write('secrets/k.txt', 'x\n')
+        self.write('restricted/k.txt', 'x\n')
         self.write('AGENTS.md', 'x\n')
         self.write('tests/test_app.py', 'x\n')
         (self.repo / 'src/link.py').symlink_to('app.py')
-        paths = ['src/app.py', 'docs/a.md', 'secrets/k.txt', 'AGENTS.md', 'tests/test_app.py', 'src/link.py']
+        paths = ['src/app.py', 'docs/a.md', 'restricted/k.txt', 'AGENTS.md', 'tests/test_app.py', 'src/link.py']
         self.golden('blocked_scope_violations', self.verify(self.contract(modified_paths=paths[:-1])))  # also undeclared link
 
     # --- baseline integrity
@@ -171,7 +175,8 @@ class Scenarios(base_tests.Fixture):
     def test_golden_partial_ignored_baseline_unknown(self):
         self.commit_ignore('hidden.txt')
         self.write('hidden.txt', 'x\n')
-        self.golden('partial_ignored_baseline_unknown', self.verify(self.contract(baseline_sha=self.base, modified_paths=[])))
+        data = self.contract(baseline_sha=self.base, modified_paths=[])
+        self.golden('partial_ignored_baseline_unknown', self.verify(data, record=False))
 
     def test_golden_blocked_ignored_unapproved(self):
         self.commit_ignore('hidden.txt')
@@ -184,8 +189,55 @@ class Scenarios(base_tests.Fixture):
         self.write('a.log', 'x\n')
         self.write('b.log', 'x\n')
         with mock.patch.object(base_tests.vs, 'IGNORED_CAP', 1):
-            report = self.verify(self.contract(baseline_sha=self.base, modified_paths=[], baseline_ignored_paths=[]))
+            report = self.verify(self.contract(baseline_sha=self.base, modified_paths=[], baseline_ignored_paths=[],
+                                               ignorable_paths=['*.log']))
         self.golden('partial_ignored_truncated', report)
+
+    # --- trust boundaries and completeness
+    def checked(self, **execution):
+        return [{'command': 'python -m unittest', 'exit_code': 0, 'evidence': 'out.txt', 'execution': execution}]
+
+    def test_golden_partial_baseline_record_missing(self):
+        self.edit()
+        self.golden('partial_baseline_record_missing', self.verify(self.contract(baseline_ignored_paths=[]), record=False))
+
+    def test_golden_partial_baseline_record_in_repository(self):
+        self.commit_ignore('cache/')
+        self.write('cache/keep', 'x\n')
+        data = self.contract(modified_paths=['src/app.py'], baseline_ignored_paths=['cache/keep', 'cache/operator.json'])
+        inside = self.repo / 'cache' / 'operator.json'
+        inside.write_bytes(self.operator_record(data).read_bytes())
+        self.edit()
+        self.golden('partial_baseline_record_in_repository', self.run_with(data, baseline_record=inside))
+
+    def test_golden_partial_contents_not_listed(self):
+        (self.repo / 'src' / 'vendor').mkdir()
+        run(self.repo / 'src' / 'vendor', 'init', '-q')
+        self.write('src/vendor/a', 'x\n')
+        self.golden('partial_contents_not_listed', self.verify(self.contract(modified_paths=['src/vendor/'])))
+
+    def test_golden_partial_hidden_index_entries(self):
+        run(self.repo, 'update-index', '--assume-unchanged', 'docs/a.md')
+        self.edit()
+        self.golden('partial_hidden_index_entries', self.verify(self.contract()))
+
+    def test_golden_partial_unrecognized_field(self):
+        self.edit()
+        self.golden('partial_unrecognized_field', self.verify(self.contract(protected_path=['src/**'])))
+
+    def test_golden_blocked_provenance_invalid(self):
+        self.edit()
+        self.golden('blocked_provenance_invalid', self.verify(self.contract(verification=self.checked(mode='real'))))
+
+    def test_golden_partial_evidence_not_live(self):
+        self.edit()
+        data = self.contract(verification=self.checked(mode='mock', producer='harness', run_id='run-1'))
+        self.golden('partial_evidence_not_live', self.verify(data))
+
+    def test_golden_partial_evidence_revision_mismatch(self):
+        self.edit()
+        data = self.contract(verification=self.checked(mode='live', tree='0' * 40))
+        self.golden('partial_evidence_revision_mismatch', self.verify(data))
 
     # --- error reports (fail closed before a normal report exists)
     def error_report(self, data, *extra):
@@ -278,7 +330,7 @@ class ContractStabilityTests(unittest.TestCase):
                     self.assertTrue(report['trust']['custody'].startswith('unauthenticated'))
                     self.assertTrue(report['trust']['agent_assertions'].startswith('unverified'))
                     for entry in report['evidence']:
-                        self.assertEqual(set(entry), EVIDENCE_KEYS)
+                        self.assertEqual(set(entry) - {'provenance'}, EVIDENCE_KEYS)
                         self.assertEqual((entry['origin'], entry['execution']), ('agent-reported', 'not-verified'))
                         self.assertIn(entry['integrity'], {'unchecked', 'pinned', 'sealed', 'pinned+sealed', 'mismatch'})
                     self.assertGreaterEqual(len(report['limitations']), 4)

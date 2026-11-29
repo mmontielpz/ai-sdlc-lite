@@ -37,7 +37,7 @@ class Fixture(unittest.TestCase):
         self.meta.mkdir()
         run(self.repo, 'init', '-q')
         for name, text in {'src/app.py': 'x = 1\n', 'tests/test_app.py': 'pass\n',
-                           'AGENTS.md': 'rules\n', 'docs/a.md': 'a\n', 'secrets/k.txt': 'k\n'}.items():
+                           'AGENTS.md': 'rules\n', 'docs/a.md': 'a\n', 'restricted/k.txt': 'k\n'}.items():
             self.write(name, text)
         run(self.repo, 'add', '-A')
         run(self.repo, 'commit', '-q', '-m', 'base')
@@ -51,16 +51,28 @@ class Fixture(unittest.TestCase):
 
     def contract(self, **over):
         data = {'schema': vs.CONTRACT_SCHEMA, 'task_id': 'T-1', 'baseline_sha': self.base,
-                'baseline_dirty_paths': [], 'allowed_paths': ['src/**'], 'protected_paths': ['secrets/**'],
+                'baseline_dirty_paths': [], 'allowed_paths': ['src/**'], 'protected_paths': ['restricted/**'],
                 'modified_paths': ['src/app.py'], 'claimed_status': 'PASS',
                 'verification': [{'command': 'python -m unittest', 'exit_code': 0, 'evidence': 'out.txt'}]}
         data.update(over)
         return data
 
-    def verify(self, data):
+    def operator_record(self, data):
+        """The record an operator would have taken of a clean start at the contract's baseline."""
+        record = {'schema': vs.BASELINE_SCHEMA, 'baseline_sha': data['baseline_sha'], 'baseline_dirty_paths': [],
+                  'baseline_dirty_sha256': {}, 'baseline_dirty_state': {},
+                  'baseline_ignored_paths': data.get('baseline_ignored_paths', []), 'baseline_ignored_truncated': False}
+        record['digest'] = vs.canonical_digest(record)
+        path = self.meta / 'operator.json'
+        path.write_text(json.dumps(record))
+        return path
+
+    def verify(self, data, record=True):
         path = self.meta / 'result.json'
         path.write_text(json.dumps(data))
-        return vs.verify(self.repo, path)
+        # A contract that declares pre-existing dirty paths is verified without this synthetic clean record.
+        usable = record and data.get('baseline_dirty_paths') == []
+        return vs.verify(self.repo, path, baseline_record=self.operator_record(data) if usable else None)
 
     def codes(self, report):
         return {r['code'] for r in report['failure_reasons']}
@@ -90,8 +102,8 @@ class VerifyScopeTests(Fixture):
         self.assertIn('out_of_scope_modification', self.codes(report))
 
     def test_protected_file_blocked_even_if_allowed(self):
-        self.write('secrets/k.txt', 'leak\n')
-        report = self.verify(self.contract(allowed_paths=['**'], modified_paths=['secrets/k.txt']))
+        self.write('restricted/k.txt', 'leak\n')
+        report = self.verify(self.contract(allowed_paths=['**'], modified_paths=['restricted/k.txt']))
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertIn('protected_path_modified', self.codes(report))
 
@@ -201,7 +213,9 @@ class VerifyScopeTests(Fixture):
             allowed_paths=['src/**', 'out.txt'], modified_paths=['src/app.py', 'out.txt'],
             verification=[{'command': 'c', 'exit_code': 0, 'evidence': 'out.txt'}])))
         self.assertEqual(cli('verify', '--repo', str(self.repo), '--result', str(path)), 2)   # evidence not read
-        self.assertEqual(cli('verify', '--repo', str(self.repo), '--result', str(path), '--hash-untracked'), 0)
+        record = self.operator_record(json.loads(path.read_text()))
+        self.assertEqual(cli('verify', '--repo', str(self.repo), '--result', str(path), '--hash-untracked',
+                             '--baseline-record', str(record)), 0)
 
 
 class EvidenceAndRecoveryTests(Fixture):
@@ -221,7 +235,7 @@ class EvidenceAndRecoveryTests(Fixture):
     def test_ignored_file_without_recorded_baseline_is_partial_not_pass(self):
         self.commit_ignore('hidden.txt')
         self.write('hidden.txt', 'unseen\n')
-        report = self.verify(self.contract(baseline_sha=self.base, modified_paths=[]))
+        report = self.verify(self.contract(baseline_sha=self.base, modified_paths=[]), record=False)
         self.assertEqual(report['status'], 'PARTIAL')
         self.assertIn('ignored_baseline_unknown', self.codes(report))
         self.assertEqual(report['ignored_paths_count'], 1)
@@ -242,10 +256,10 @@ class EvidenceAndRecoveryTests(Fixture):
         self.assertEqual(known['status'], 'PASS')
 
     def test_ignored_protected_file_is_blocked_even_if_ignorable(self):
-        self.commit_ignore('secrets/')
-        self.write('secrets/new.txt', 'x\n')
+        self.commit_ignore('restricted/')
+        self.write('restricted/new.txt', 'x\n')
         report = self.verify(self.contract(baseline_sha=self.base, modified_paths=[], baseline_ignored_paths=[],
-                                           ignorable_paths=['**'], protected_paths=['secrets/**']))
+                                           ignorable_paths=['**'], protected_paths=['restricted/**']))
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertIn('protected_path_modified', self.codes(report))
 
@@ -452,9 +466,9 @@ class EvidenceAndRecoveryTests(Fixture):
                                                if r['code'] == 'out_of_scope_modification'), details)
 
     def test_protected_dirty_path_is_blocked_even_when_preserved(self):
-        self.write('secrets/k.txt', 'dirty secret\n')
+        self.write('restricted/k.txt', 'dirty content\n')
         record = self.record()
-        data = self.dirty_contract(['secrets/k.txt'], ['secrets/k.txt'])
+        data = self.dirty_contract(['restricted/k.txt'], ['restricted/k.txt'])
         report = self.run_with(data, baseline_record=record)
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertIn('protected_path_modified', self.codes(report))
@@ -536,20 +550,20 @@ class EvidenceAndRecoveryTests(Fixture):
         self.assert_not_preserved(self.run_with(data, baseline_record=record), 'docs/a.md', 'out_of_scope_modification')
 
     def test_head_transition_keeps_protected_special_and_ancestry_checks(self):
-        self.write('secrets/k.txt', 'dirty\n')
-        run(self.repo, 'add', 'secrets/k.txt')
+        self.write('restricted/k.txt', 'dirty\n')
+        run(self.repo, 'add', 'restricted/k.txt')
         os.symlink('src/app.py', self.repo / 'link')
         run(self.repo, 'add', 'link')
         record = self.record()
         run(self.repo, 'commit', '-qm', 'agent commits both')
-        data = self.dirty_contract(['link', 'secrets/k.txt'], ['link', 'secrets/k.txt'])
+        data = self.dirty_contract(['link', 'restricted/k.txt'], ['link', 'restricted/k.txt'])
         report = self.run_with(data, baseline_record=record)
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertTrue({'protected_path_modified', 'special_file_change'} <= self.codes(report))
         # history rewritten so the baseline is no longer an ancestor
         run(self.repo, 'checkout', '-q', '--orphan', 'orphan')
         run(self.repo, 'commit', '-qm', 'unrelated history')
-        report = self.run_with(self.dirty_contract(['link', 'secrets/k.txt'], ['link', 'secrets/k.txt']),
+        report = self.run_with(self.dirty_contract(['link', 'restricted/k.txt'], ['link', 'restricted/k.txt']),
                                baseline_record=record)
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertIn('baseline_mismatch', self.codes(report))
@@ -645,10 +659,11 @@ class EvidenceAndRecoveryTests(Fixture):
     def test_sealed_manifest_gives_hash_integrity_only(self):
         self.write('src/app.py', 'x = 2\n')
         plain = self.verify(self.contract())
+        record = self.operator_record(self.contract())
         self.assertEqual((plain['status'], plain['evidence'][0]['integrity']), ('PASS', 'unchecked'))
         self.assertEqual(plain['trust']['hash_integrity'], 'none')
         manifest = self.seal('out.txt')
-        sealed = self.run_with(self.contract(), evidence_manifest=manifest, require_sealed=True)
+        sealed = self.run_with(self.contract(), evidence_manifest=manifest, require_sealed=True, baseline_record=record)
         entry = sealed['evidence'][0]
         self.assertEqual((sealed['status'], entry['integrity']), ('PASS', 'sealed'))
         # a sealed hash never upgrades origin, custody or execution
@@ -869,7 +884,8 @@ class GitExecutionSurfaceTests(Fixture):
         self.assertEqual((report['status'], report['modified_paths']), ('PASS', ['src/app.py']))
         self.assertEqual(run(self.repo, 'rev-parse', 'HEAD'), before)
         self.assertEqual((self.repo / '.git' / 'index').read_bytes(), index)   # no optional index write
-        self.assertEqual(cli('verify', '--repo', str(self.repo), '--result', str(self.meta / 'result.json')), 0)
+        self.assertEqual(cli('verify', '--repo', str(self.repo), '--result', str(self.meta / 'result.json'),
+                             '--baseline-record', str(self.meta / 'operator.json')), 0)
 
     def test_baseline_subcommand_uses_the_same_protection(self):
         self.cfg('core.fsmonitor', str(self.payload))

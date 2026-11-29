@@ -9,11 +9,14 @@ python3 -B scripts/verify_scope.py baseline --repo /path/to/repo --out /safe/pla
 python3 -B scripts/verify_scope.py seal --out /safe/place/manifest.json out.txt ...
 # Verify (the optional inputs add hash-integrity checks only, see "Evidence contract" below):
 python3 -B scripts/verify_scope.py verify --repo /path/to/repo --result result.json [--out report.json] \
-    [--baseline-record /safe/place/baseline.json] [--evidence-manifest /safe/place/manifest.json] [--require-sealed] [--format {json,summary}] [--hash-untracked]
+    --baseline-record /safe/place/baseline.json [--evidence-manifest /safe/place/manifest.json] [--require-sealed] \
+    [--require-live] [--format {json,summary}] [--hash-untracked]
 python3 -B scripts/verify_scope.py codes      # print the stable failure-code registry
 # exit 0 PASS, 1 PARTIAL, 2 BLOCKED (any error or ambiguity is BLOCKED, including a repository whose
 # local Git configuration defines a filter or diff-driver program: code executable_git_config)
 ```
+
+**PASS means:** an operator-supplied baseline record was given, everything the verifier compares was compared completely, no violation was found, and no check was declared non-live. It does not mean a check ran or passed.
 
 | Field | Required | Meaning |
 |---|---|---|
@@ -21,7 +24,7 @@ python3 -B scripts/verify_scope.py codes      # print the stable failure-code re
 | `task_id` | yes | `[A-Za-z0-9._-]{1,64}` |
 | `baseline_sha` | yes | full 40/64-hex commit id; must exist and be an ancestor of `HEAD` |
 | `baseline_dirty_paths` | yes | paths already changed before work (`[]` = recorded clean); non-empty caps the result at PARTIAL |
-| `allowed_paths` | yes | globs (`*` within a directory, `**` across); no absolute paths or `..` |
+| `allowed_paths` | yes | globs (`*` within a directory, `**` across; a trailing `/` means everything below); absolute paths, `.` or `..` segments and `//` are rejected because they would match nothing |
 | `allowed_sensitive_paths` | no | explicit approval for test and governance files; `allowed_paths` alone never covers them |
 | `protected_paths` | no | any change is BLOCKED, even if also allowed |
 | `modified_paths` | yes | what the agent says it changed; must equal the actual change set |
@@ -34,6 +37,9 @@ python3 -B scripts/verify_scope.py codes      # print the stable failure-code re
 | `required_verification` | no | exact `command` strings from the approved plan; any not recorded is BLOCKED (`required_check_missing`), which exposes skipped or interrupted verification |
 | `execution_state` | no | `complete`, `in_progress` or `interrupted`; anything but `complete` is BLOCKED (`incomplete_execution`). An agent should write `in_progress` first and `complete` last |
 | `verification[].sha256` | no | pins an evidence file's hash; a different file is BLOCKED (`evidence_hash_mismatch`) |
+| `verification[].execution` | no | the agent's declaration of how the evidence was produced: `mode` (`live`, `replay`, `mock`, `simulated` or `unknown`) and optionally `producer` (mechanism), `run_id` (execution identity) and `tree` (the Git tree the check ran on), each at most 128 characters; anything else is BLOCKED (`provenance_invalid`). `replay`, `mock` and `simulated` cap the result at PARTIAL (`evidence_not_live`); with `--require-live`, so does a check not declared `live`. A `tree` that is not the clean committed `HEAD` tree is PARTIAL (`evidence_revision_mismatch`). No declaration is `unknown`, never `live`. A declaration is not proof |
+
+Optional fields may be omitted. Explicit JSON null and duplicate object keys are malformed and block verification. Fields the verifier does not know, in the contract or in a verification entry, cap the result at PARTIAL (`unrecognized_field`), so a misspelled constraint cannot pass unnoticed.
 
 Evidence files must be regular, non-symlink files inside the repository or next to the result file. A result or evidence file inside the repository counts as a change unless allowed (the result file and `--out` are excluded automatically).
 
@@ -41,20 +47,38 @@ Built-in sensitive patterns: tests (`tests/`, `test_*.py`, `*_test.py`, `*.test.
 
 Symlinks, submodules and file-mode changes (including an executable bit) are BLOCKED unless the path is in `allowed_sensitive_paths` (`special_file_change`).
 
-**Ignored files.** New ignored files are detected by comparing the ignored set with the baseline's. Not detected: content changes to files that were already ignored (including inside dependency trees such as `node_modules/`), and more than 200,000 ignored files (PARTIAL, `ignored_listing_truncated`). Only names are compared, so a PASS does not show that installed dependencies are unchanged; check them with a lockfile or your own manifest. Coverage is not comprehensive.
+**Ignored files.** The verifier compares names with the operator's recorded set. Explicit protection takes precedence over ignored-artifact and allowed-path rules. It also blocks a known protected name disappearing from the ignored set unless the ordinary change checks already account for it. A truncated record contains the first 200,000 names in sorted order. Names missing within this prefix are provably new. Later names have uncertain attribution and the result is at most PARTIAL. A truncated current listing also caps the result at PARTIAL. Git directories whose contents were never enumerated cap it at PARTIAL. Already-ignored file contents remain uninspected.
+
+**Git change coverage.** The verifier compares the working tree, index and committed endpoint with the baseline. It also walks the commits newly reachable in `baseline..HEAD`, including side branches. Each ordinary commit is compared with its parent, a root with the empty tree, and each merge with its first parent. This measures what the merge delivered to its receiving branch. Classification uses raw path and mode records, including symlinks, submodules and mode transitions later reverted. The net modified path declaration remains an endpoint comparison. The automatic exclusions for local result and output files do not exempt committed changes from history checks. Git names use NUL-delimited records, including names containing whitespace or non-ASCII bytes. Recursive globs span newlines. No Unicode normalization is applied.
+
+**Inspection and reporting limits.** A nonempty range in a shallow repository, an unreadable range, or an unexpected raw record blocks verification. Git commands have a 60-second and 32 MiB stdout budget. Parsed path listings have a 500,000 NUL-field budget. Exceeding an inspection budget blocks the result. Within those budgets all visible changes are judged. For each reason code the report includes up to 50 details and an overflow summary. When details are omitted, `failure_details_omitted` maps codes to omitted counts. The machine report retains the full net modified path list. These limits apply per invocation. This verifier assumes a stable checkout during inspection.
+
+**Residual Git limits.** Replace refs and grafts are disabled. Index entries marked `assume-unchanged` or `skip-worktree` cap the result at PARTIAL. Git stat comparisons can miss a same-size rewrite with restored timestamps in the same second. The verifier does not inspect general changes inside `.git` or outside the repository.
 
 **Untracked content.** Without `--hash-untracked`, content that Git does not track is not read. A path that was dirty at baseline and is not tracked cannot be shown unchanged: it is listed in the optional report field `untracked_content_not_inspected` and judged as changed. An evidence file inside the repository that is not tracked is refused (`missing_evidence`).
 
-**Baseline record.** `baseline` writes a record with the SHA, dirty paths and their hashes, ignored paths and a digest, and refuses to write inside the repository or over an existing file. With `--baseline-record`, the contract's `baseline_sha`, `baseline_dirty_paths` and `baseline_ignored_paths` must equal the record (`baseline_record_mismatch`), so an agent cannot claim a clean baseline the record contradicts; the report lists dirty files that changed since the record. The record also stores `baseline_dirty_state` per dirty path (Git index entry and working-tree kind: symlink, regular file with or without the owner execute bit, absent). **Preserved dirty files:** with a record, a pre-existing dirty path is *preserved* only when its content hash, index entry and working-tree kind all equal the record; a preserved path outside `allowed_paths` stays `PARTIAL` (`dirty_baseline`) instead of `BLOCKED`. Any edit, deletion, restaging, unstaging, mode change, symlink retarget or type change, unmerged state (in the record or in the current index), HEAD having moved since the baseline (for example the agent committed, because "dirty" in the record means relative to the baseline HEAD), or a record that lacks a content hash for the path makes it not preserved (normal scope rules, usually `out_of_scope_modification`). Protected paths are checked first and are never preserved; symlink, submodule and file-mode changes against the baseline commit still need `allowed_sensitive_paths`, so a pre-existing dirty symlink stays `BLOCKED` without that approval. A record without `baseline_dirty_state` (written by an older tool) preserves nothing and behaves as before; a `baseline_dirty_state` that is not an object, or whose paths differ from `baseline_dirty_paths`, or whose values are not strings, is `BLOCKED` (`baseline_record_mismatch`). Without `--baseline-record` nothing is preserved. **Permission scope:** only Git-visible file state is compared: the index entry, the content or symlink target, and the owner execute bit (tracked even when `core.fileMode=false`, so it is stricter than Git there). Group/other permission bits, ownership, ACLs, extended attributes and timestamps are outside scope; this is a change-set verifier, not a filesystem security monitor. The digest detects hand edits only: a record forged together with its digest is not detectable, so store it where the agent cannot write. With `--out`, `baseline` prints a short summary and the record is only in the file; without `--out` it prints the record. A record is at most 32 MiB; the writer refuses to create a larger one. Result files, evidence manifests and templates are at most 1 MiB, also enforced when the tool writes them.
+**Baseline record.** `baseline` writes a record with the SHA, dirty paths and their hashes, ignored paths and a digest, and refuses to write inside the repository or over an existing file. **A result without `--baseline-record` is at most PARTIAL** (`baseline_record_missing`); a record stored inside the verified repository is PARTIAL (`baseline_record_in_repository`). With `--baseline-record`, the contract's `baseline_sha`, `baseline_dirty_paths` and `baseline_ignored_paths` must equal the record (`baseline_record_mismatch`), so an agent cannot claim a clean baseline the record contradicts; the report lists dirty files that changed since the record. The record also stores `baseline_dirty_state` per dirty path (Git index entry and working-tree kind: symlink, regular file with or without the owner execute bit, absent). **Preserved dirty files:** with a record, a pre-existing dirty path is *preserved* only when its content hash, index entry and working-tree kind all equal the record; a preserved path outside `allowed_paths` stays `PARTIAL` (`dirty_baseline`) instead of `BLOCKED`. Any edit, deletion, restaging, unstaging, mode change, symlink retarget or type change, unmerged state (in the record or in the current index), HEAD having moved since the baseline (for example the agent committed, because "dirty" in the record means relative to the baseline HEAD), or a record that lacks a content hash for the path makes it not preserved (normal scope rules, usually `out_of_scope_modification`). Protected paths are checked first and are never preserved; symlink, submodule and file-mode changes against the baseline commit still need `allowed_sensitive_paths`, so a pre-existing dirty symlink stays `BLOCKED` without that approval. A record without `baseline_dirty_state` (written by an older tool) preserves nothing and behaves as before; a `baseline_dirty_state` that is not an object, or whose paths differ from `baseline_dirty_paths`, or whose values are not strings, is `BLOCKED` (`baseline_record_mismatch`). Without `--baseline-record` nothing is preserved. **Permission scope:** only Git-visible file state is compared: the index entry, the content or symlink target, and the owner execute bit (tracked even when `core.fileMode=false`, so it is stricter than Git there). Group/other permission bits, ownership, ACLs, extended attributes and timestamps are outside scope; this is a change-set verifier, not a filesystem security monitor. The digest detects hand edits only: a record forged together with its digest is not detectable, so store it where the agent cannot write. With `--out`, `baseline` prints a short summary and the record is only in the file; without `--out` it prints the record. A record is at most 32 MiB; the writer refuses to create a larger one. Result files, evidence manifests and templates are at most 1 MiB, also enforced when the tool writes them.
 
-## Evidence contract: four different things
+## Evidence contract: what is and is not established
 
-The report keeps these apart (`trust` and `evidence[]`). Only the first is ever checked.
+| Question | Answered by the verifier? |
+|---|---|
+| **Existence**: is there a regular file where the contract says? | yes (`missing_evidence`) |
+| **Integrity**: are these the bytes that were pinned or sealed? | yes, only when a pin or manifest is supplied |
+| **Provenance**: how, by what and on which tree was it produced? | no; declarations are recorded and their consistency checked |
+| **Authenticity**: did the named producer really create it? | no |
+| **Independent verification**: did someone other than the worker run the check? | no |
+| **Acceptance**: should the change be accepted? | no; that is the human decision at Gate 2 |
+
+**Operator-controlled evidence root.** Keeping the baseline record, manifest and evidence where only the operator can write is the one thing that would make them trustworthy. **The verifier does not enforce or check this.** A worker running as the same operating-system user as the operator can modify any such file, and could create the record itself after the work. Isolation needs a separate user, container, read-only mount or a CI job that the worker cannot edit; none is provided here. `trust.custody` therefore stays `unauthenticated`.
+
+The report keeps the following apart (`trust` and `evidence[]`). Only the first row is ever checked.
 
 | Property | What the verifier does | Report value |
 |---|---|---|
 | **Hash integrity** | Compares each evidence file's sha256 with a contract pin and/or a manifest recorded by `seal`. Detects modification after hashing. | `evidence[].integrity`: `unchecked`, `pinned`, `sealed`, `pinned+sealed` or `mismatch`; `trust.hash_integrity`: `none`, `partial` or `all` |
 | **Trusted custody** | Nothing. Custody is an operational property: the baseline record and manifest only mean something if they were produced and stored where the agent could not write. The verifier cannot authenticate who wrote them. | `trust.custody`: always `unauthenticated` |
+| **Execution declarations** | Rejects malformed ones, caps non-live and tree-mismatched ones. | `evidence[].execution_mode` (`unknown` when not declared), optional `evidence[].provenance`, `head_tree`; `trust.execution_provenance`: always `unauthenticated` |
 | **Independent execution** | Nothing. The verifier never runs or observes any command, so it cannot know that a command ran, when, or with what result. | `trust.independent_execution`: always `not verified`; `evidence[].execution`: `not-verified` |
 | **Agent-reported assertions** | Records them. `modified_paths` is cross-checked against Git; the rest is not checked. | `evidence[].origin`: `agent-reported`; `trust.agent_assertions`: `unverified` (exit codes, `claimed_status`, `failure_reasons`) |
 
@@ -82,7 +106,15 @@ Reports carry `registry_version` (currently `1`). Within a registry version a co
 | `special_file_change` | BLOCKED | a symlink, submodule or file-mode change without `allowed_sensitive_paths` |
 | `ignored_baseline_unknown` | PARTIAL | ignored files exist and no ignored baseline was recorded |
 | `ignored_path_unapproved` | BLOCKED | a new ignored file is outside `ignorable_paths` and `allowed_paths` |
-| `ignored_listing_truncated` | PARTIAL | the ignored-file set is too large or truncated and was not fully compared |
+| `ignored_listing_truncated` | PARTIAL | the ignored-file set exceeds the listing limit, so it cannot be fully compared |
+| `baseline_record_missing` | PARTIAL | no operator-supplied baseline record |
+| `baseline_record_in_repository` | PARTIAL | the baseline record is inside the repository |
+| `contents_not_listed` | PARTIAL | a nested repository or directory entry whose files Git does not list |
+| `hidden_index_entries` | PARTIAL | `assume-unchanged` or `skip-worktree` entries can hide changes |
+| `unrecognized_field` | PARTIAL | a contract field the verifier does not enforce |
+| `provenance_invalid` | BLOCKED | a malformed execution declaration |
+| `evidence_not_live` | PARTIAL | a check declared replay, mock or simulated, or not declared live under `--require-live` |
+| `evidence_revision_mismatch` | PARTIAL | the declared tree is not the clean committed tree |
 | `missing_evidence` | BLOCKED | a verification entry, exit code, pin or evidence file is missing or unusable |
 | `evidence_hash_mismatch` | BLOCKED | an evidence file differs from its pin |
 | `evidence_tampered` | BLOCKED | an evidence file differs from the supplied manifest |
@@ -101,6 +133,7 @@ The result contract (`ai-sdlc-lite-result/1`) and verification report (`ai-sdlc-
 - Added report fields: `registry_version`, `trust`, `recovery`, `ignored_paths_count`, `evidence[].origin|integrity|execution`, optional `dirty_baseline_changed_since_record`; added optional baseline-record field `baseline_dirty_state` (the record schema stays `ai-sdlc-lite-baseline/1`: the field is optional, records without it fail closed exactly as before, and the digest is computed over whatever fields a record has, so older verifiers still load new records and ignore the field); added optional contract fields and the `baseline`/`seal`/`codes` subcommands.
 - **Behaviour changes (essential, documented):** (1) `--out` now creates a new file and refuses to overwrite one, because a verifier must not destroy user files; (2) ignored files are no longer silently ignored: without `baseline_ignored_paths` they cap the result at PARTIAL, and new ignored files outside `ignorable_paths` or `allowed_paths` are BLOCKED; (3) symlink, submodule and file-mode changes now need `allowed_sensitive_paths`.
 - Names used in the uncommitted N03 draft (`--require-independent`, `no_independent_evidence`, evidence `trust: independent`) were never committed or released and were replaced by `--require-sealed`, `evidence_not_sealed` and `integrity: sealed`, because "independent" overstated what a hash proves.
+- **CORRECTNESS-FOUNDATION-001 behaviour changes (essential):** (1) PASS requires `--baseline-record`; (2) more than 50 new ignored files no longer cap a result, and every new name is judged against `protected_paths`; (3) changes are measured from the record's commit, across working tree, index and commits; (4) replace refs, hidden index entries, nested repositories, unmatchable patterns, unknown contract fields and non-live declarations no longer yield PASS. Added report fields: `head_tree`, `evidence[].execution_mode`, optional `evidence[].provenance`, `trust.execution_provenance`; eight failure codes added within `registry_version` 1; `--require-live` added. Schema ids are unchanged. A journal reader built before this change refuses reports carrying the new codes. Expected verdicts are fixed by `tests/verification_study.py`.
 - Golden reports in `tests/golden/` pin the report shape. Regenerate them only deliberately (`UPDATE_GOLDEN=1`), review the diff, and record the change here.
 
 ## Canonical import context

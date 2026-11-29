@@ -99,7 +99,10 @@ class CliParity(base_tests.Fixture):
         return via
 
     def verify_args(self, data):
-        return ('verify', '--repo', str(self.repo), '--result', str(self.write_result(data)))
+        args = ('verify', '--repo', str(self.repo), '--result', str(self.write_result(data)))
+        if data.get('baseline_dirty_paths') == []:
+            args += ('--baseline-record', str(self.operator_record(data)))
+        return args
 
     def test_pass_parity_exit_0(self):
         self.write('src/app.py', 'x = 2\n')
@@ -173,11 +176,11 @@ class CliParity(base_tests.Fixture):
         code, report = report_of(self.verify_args({'schema': 'wrong/1'}))
         self.assertEqual((code, report), (2, golden('blocked_malformed_contract')))
         self.write('docs/a.md', 'x\n')
-        self.write('secrets/k.txt', 'x\n')
+        self.write('restricted/k.txt', 'x\n')
         self.write('AGENTS.md', 'x\n')
         self.write('tests/test_app.py', 'x\n')
         (self.repo / 'src/link.py').symlink_to('app.py')
-        paths = ['src/app.py', 'docs/a.md', 'secrets/k.txt', 'AGENTS.md', 'tests/test_app.py']
+        paths = ['src/app.py', 'docs/a.md', 'restricted/k.txt', 'AGENTS.md', 'tests/test_app.py']
         code, report = report_of(self.verify_args(self.contract(modified_paths=paths)))
         self.assertEqual((code, report), (2, golden('blocked_scope_violations')))
 

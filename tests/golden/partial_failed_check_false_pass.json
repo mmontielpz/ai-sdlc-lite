@@ -3,9 +3,11 @@
   "baseline_sha": "<sha1>",
   "claimed_status": "PASS",
   "computed_status": "PARTIAL",
+  "dirty_baseline_changed_since_record": [],
   "evidence": [
     {
       "execution": "not-verified",
+      "execution_mode": "unknown",
       "integrity": "unchecked",
       "origin": "agent-reported",
       "ref": "out.txt",
@@ -25,12 +27,13 @@
     }
   ],
   "head_sha": "<sha1>",
+  "head_tree": "<sha1>",
   "ignored_paths_count": 0,
   "limitations": [
     "Post-execution detection only; does not prevent or sandbox any action.",
-    "New ignored files are compared with a baseline set; content changes to already-ignored files and changes outside the repository are not seen.",
-    "Without an operator-supplied baseline record, a contract that wrongly records a clean baseline cannot be disproved; the record itself is not authenticated.",
-    "Commands are never run, so exit codes are agent-reported; a sha256 pin or manifest shows byte-identity only and does not authenticate evidence or prove execution."
+    "New ignored files are compared with a baseline set; content changes to already-ignored files and changes outside the repository or inside .git are not seen.",
+    "The baseline record is not authenticated and nothing isolates it: a worker able to write where it is stored can forge it.",
+    "Commands are never run, so exit codes and execution declarations are agent-reported; a sha256 pin or manifest shows byte-identity only and does not authenticate evidence or prove execution."
   ],
   "modified_paths": [
     "src/app.py"
@@ -47,8 +50,9 @@
   "task_id": "T-1",
   "trust": {
     "agent_assertions": "unverified: exit codes, claimed_status, modified_paths, failure_reasons",
-    "baseline": "agent-reported",
+    "baseline": "operator-supplied record (digest checked; custody and authenticity not verifiable)",
     "custody": "unauthenticated: an operator may supply records from a location the agent cannot write, but the verifier cannot authenticate who wrote them",
+    "execution_provenance": "unauthenticated: execution mode, producer, run id and tree are declarations",
     "hash_integrity": "none",
     "independent_execution": "not verified: the verifier never runs or observes commands"
   }

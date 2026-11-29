@@ -62,7 +62,7 @@ def closed_stdout():
 
 BROKEN_STDOUTS = {'none': lambda: None, 'write-fails': BrokenOut, 'flush-fails': FlushFailsOut,
                   'closed': closed_stdout}
-ALL_PATHS = ['src/app.py', 'docs/a.md', 'docs/b.md', 'secrets/k.txt']
+ALL_PATHS = ['src/app.py', 'docs/a.md', 'docs/b.md', 'restricted/k.txt']
 
 
 def _git(cwd, *args):
@@ -110,11 +110,13 @@ def build_reports(base):
     def report(name, data, *extra):
         result = meta / (name + '.contract.json')
         result.write_text(json.dumps(data))
+        if name != 'partial' and '--baseline-record' not in extra:
+            extra += ('--baseline-record', str(meta / 'baseline.json'))
         _verifier('verify', '--repo', str(repo), '--result', str(result), '--out', str(out / (name + '.json')), *extra)
 
     report('pass', contract())
     report('partial', contract(baseline_dirty_paths=['src/app.py']))
-    report('blocked_protected', contract(protected_paths=['secrets/**']))
+    report('blocked_protected', contract(protected_paths=['restricted/**']))
     report('blocked_two', contract(allowed_paths=['src/**']))
     report('claimed_partial', contract(claimed_status='PARTIAL'))
     report('claimed_blocked', contract(claimed_status='BLOCKED'))
@@ -207,7 +209,7 @@ class RecordVerifyAccepts(VerifyReportCase):
         self.assertEqual(event['data'], {
             'status': 'PASS', 'exit_code': 0, 'failure_reason_codes': [], 'modified_path_count': len(ALL_PATHS),
             'report_sha256': digest, 'registry_version': 1, 'checks_origin': 'agent-reported',
-            'facets': {'baseline': 'agent-reported', 'hash_integrity': 'none', 'custody': 'unauthenticated',
+            'facets': {'baseline': 'operator-supplied-record', 'hash_integrity': 'none', 'custody': 'unauthenticated',
                        'independent_execution': 'not-verified', 'agent_assertions': 'unverified'}})
         self.assertEqual(report['status'], 'PASS')
         self.assertEqual(jr.validate_journal(str(self.journal)).count, 1)
@@ -233,8 +235,9 @@ class RecordVerifyAccepts(VerifyReportCase):
         self.assertIn('protected_path_modified', self.events()[0]['data']['failure_reason_codes'])
 
     def test_facets_are_mapped_to_enumerated_values_only(self):  # R-04
-        expected = {'pass': ('agent-reported', 'none'), 'operator_baseline': ('operator-supplied-record', 'none'),
-                    'sealed': ('agent-reported', 'all'), 'partial_integrity': ('agent-reported', 'partial')}
+        expected = {'partial': ('agent-reported', 'none'), 'operator_baseline': ('operator-supplied-record', 'none'),
+                    'sealed': ('operator-supplied-record', 'all'),
+                    'partial_integrity': ('operator-supplied-record', 'partial')}
         for name, (baseline, integrity) in expected.items():
             report = self.data(name)
             self.assertEqual(report['trust']['hash_integrity'], integrity, name)
@@ -377,7 +380,7 @@ class RecordVerifyRefuses(VerifyReportCase):
         self.assertEqual(self.verify(path, classification='private')[0], 0)
         data = self.journal.read_bytes()
         for forbidden in (canary.encode(), str(self.base).encode(), str(path).encode(), b'/abs/', b'/home', b'/tmp',
-                          b'secrets/k.txt', b'src/'):
+                          b'restricted/k.txt', b'src/'):
             self.assertNotIn(forbidden, data)
         self.assertEqual(self.events()[0]['evidence'][0]['ref'], 'none')
 
