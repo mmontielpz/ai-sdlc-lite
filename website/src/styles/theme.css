@@ -213,7 +213,7 @@ header.header { box-shadow: 0 1px 0 var(--sl-color-hairline); }
 
 /* Engines without cascade layers (before Chrome 99, Firefox 97 and Safari 15.4) ignore most framework styles.
    This keeps their pages readable and navigable; it is not a second design. */
-:root.no-layers { --sl-text-sm: 0.875rem; background: var(--sl-color-bg); color-scheme: dark; }
+:root.no-layers { --sl-text-xs: 0.8125rem; --sl-text-sm: 0.875rem; --sl-text-base: 1rem; background: var(--sl-color-bg); color-scheme: dark; }
 :root.no-layers[data-theme='light'] { color-scheme: light; }
 .no-layers body { margin: 0; background: var(--sl-color-bg); color: var(--sl-color-text); font-family: var(--sl-font); line-height: 1.6; overflow-wrap: break-word; }
 .no-layers body > a[href^='#']:first-child { position: absolute; left: -100vw; }

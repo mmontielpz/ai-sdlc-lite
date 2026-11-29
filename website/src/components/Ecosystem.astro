@@ -74,7 +74,8 @@ const notes = {
   .none .detail { display: none; }
   .group:not(:first-child) { margin-top: 2rem; }
   .foundations { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
-  .foundations a { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; height: 100%; padding: 0.8rem 0.25rem 0.7rem; border: 1px solid var(--sl-color-hairline); border-radius: 12px; background: var(--site-raised); text-align: center; text-decoration: none; }
+  .foundations li { display: grid; }
+  .foundations a { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 0.8rem 0.25rem 0.7rem; border: 1px solid var(--sl-color-hairline); border-radius: 12px; background: var(--site-raised); text-align: center; text-decoration: none; }
   /* One box for every mark, so logos of different shapes carry the same weight. */
   .mark { display: grid; place-items: center; width: 3rem; height: 3rem; margin-bottom: 0.25rem; }
   img { width: 2.5rem; height: 2.5rem; margin: 0; object-fit: contain; }

@@ -90,6 +90,16 @@ for (const scheme of ['dark', 'light']) {
         await styled(page, scheme);
         await expect(page.getByRole('link', { name: 'Skip to content' })).not.toBeInViewport();
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        if (route === './') {
+          // Small print stays small and the logo tiles stay above the line that follows them.
+          const ecosystem = await page.evaluate(() => ({
+            note: parseFloat(getComputedStyle(document.querySelector('.ecosystem .note')).fontSize), body: parseFloat(getComputedStyle(document.body).fontSize),
+            tiles: Math.max(...[...document.querySelectorAll('.ecosystem .foundations a')].map((a) => a.getBoundingClientRect().bottom)),
+            next: document.querySelector('.ecosystem .providers').getBoundingClientRect().top,
+          }));
+          expect(ecosystem.note).toBeLessThan(ecosystem.body);
+          expect(ecosystem.tiles).toBeLessThanOrEqual(ecosystem.next);
+        }
       }
     });
   });
