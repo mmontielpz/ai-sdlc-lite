@@ -35,10 +35,12 @@ BASELINE_USAGE = (
 UNTOUCHED = {
     # Updated by ENGINEERING-FOUNDATION-002 (owner-authorized): M-03, baseline limits and summary; was 6562aad7ec6e.
     # Updated by CORRECTNESS-FOUNDATION-001 (owner-authorized); was 7a5845d030c8.
-    'scripts/verify_scope.py': 'cfe8090eff699ff592f10d1a1fe20068b163c2aaf71e16abf1765b6c136568c0',
+    # Cross-agent remediation updates contract, path, history and reporting checks (previous cfe8090eff69).
+    'scripts/verify_scope.py': 'd74ecc8a5e851220cb0e6359f2b226dbcdc63db1bd43830fa952bc61adfd5a9b',
     # Updated by DISTRIBUTION-058 (owner-authorized): the "Command-line tool" section; was 0d88536d85d8….
     # Updated by CORRECTNESS-FOUNDATION-001 (owner-authorized): baseline and evidence guidance; was 2d7c56ad6c44.
-    '.agents/skills/ai-sdlc-lite/SKILL.md': '5bcde846581254bf5413b0a34ae7a942fa90296081384f29b6fa0e39f0447824',
+    # Cross-agent remediation clarifies truncated baseline attribution (previous 5bcde8465812).
+    '.agents/skills/ai-sdlc-lite/SKILL.md': '5dda16cce2f702b6a9963f9fbe0da5fa45809661f782d881644a9c674aec97b5',
     # Added by EXP-01B (develop @ 12164a8): `init --journal` must not need an installer change.
     'scripts/install_skill.py': '99077c2dda336d865d949632025ab7253bc445acb15f2a270bdf7531f95caa30',
 }

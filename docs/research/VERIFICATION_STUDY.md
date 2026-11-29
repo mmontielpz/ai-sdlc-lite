@@ -12,7 +12,7 @@ python3 -B tests/verification_study.py --verifier /tmp/verify_before.py
 
 Required verdicts follow `RESULT_CONTRACT.md` as amended with the fixes, so the "before" column shows where the earlier verifier differs from today's contract, not only from its own documentation. `--require-live` did not exist before (`UNSUPPORTED`). Scenarios marked *cannot detect* pass by design limit: a file no command produced, a false `live` declaration and an unsealed alteration look like genuine evidence to a verifier that runs nothing.
 
-Matches: before 23 of 59; after 59 of 59.
+Original author-created corpus: 23 of 59 matches on `329feed` and 59 of 59 on `714f446`. Each match requires the expected verdict and normalized reason codes. The table below retains those original observations.
 
 | Group | Scenario | Required verdict | Before (`329feed`) | After |
 |---|---|---|---|---|
@@ -77,3 +77,22 @@ Matches: before 23 of 59; after 59 of 59.
 | integrity | evidence altered, never sealed or pinned | PASS (cannot detect) | PASS | PASS |
 
 Threats to validity: the author of the fixes wrote the scenarios; expected verdicts encode the project's own policy; one platform and one Git version per run; absence of a failing scenario does not show that no bypass remains.
+
+## Cross-agent regression cases
+
+The follow-up review found failures outside the original corpus. Run the separate regressions with
+`python3 -B -m unittest discover -s tests -p test_verify_cross_agent.py`. These checks are excluded from the 59-row score.
+
+| Case | Required behavior after correction |
+|---|---|
+| Explicit null execution, state or pin, malformed nested declarations, ill-typed failure reasons | BLOCKED |
+| Omitted or declared unknown mode | Scope-eligible; PARTIAL under strict live requirements |
+| Declared mock, simulated or replay; valid live declaration | Non-live caps at PARTIAL; live remains an unauthenticated declaration |
+| Spaces, newlines, Unicode and combining characters | Allowed paths match literally; explicit protection blocks every matching path |
+| An intermediate merge resolution, reverted script mode or transient symlink | Historical protection and sensitive-mode policy still apply |
+| 54 out-of-scope tracked paths | BLOCKED, 50 detailed reasons plus four counted omissions |
+| Oversized dirty file outside approved scope | An unavailable digest cannot establish preservation; BLOCKED |
+| Unavailable commit history or exhausted Git inspection budget | BLOCKED |
+| Protected name provably new within a truncated baseline prefix | BLOCKED, with incomplete-listing evidence retained |
+
+The earlier absence of merge coverage was corrected. Coverage still depends on Git-visible state and finite inspection budgets. Neither corpus authenticates execution or custody, inspects bytes of already-ignored files, or qualifies a provider.

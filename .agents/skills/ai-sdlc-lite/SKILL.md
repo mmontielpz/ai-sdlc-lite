@@ -27,7 +27,7 @@ The commands in this Skill run through the `ai-sdlc` CLI (package `ai-sdlc-lite`
 
 - Use `result.json` (`ai-sdlc-lite-result/1`, see `RESULT_CONTRACT.md`) for deterministic `ai-sdlc verify`; `RESULT.md` is optional human-readable documentation.
 - Store `baseline.json`, `manifest.json`, `result.json`, and test output (`out.txt`) outside the repository unless explicitly allowed.
-- A `PASS` needs `--baseline-record`, captured before the work; ask the human to capture it where you do not write. Declare expected generated files in `ignorable_paths` (such as `**/__pycache__/**`); protected paths are checked against every new ignored file. List test or governance edits in `allowed_sensitive_paths`.
+- A `PASS` needs `--baseline-record`, captured before the work; ask the human to capture it where you do not write. Declare expected generated files in `ignorable_paths` (such as `**/__pycache__/**`); protected paths are checked against each provably new ignored name. List test or governance edits in `allowed_sensitive_paths`.
 - Missing evidence never produces `PASS`. `PASS` does not show a check ran: if evidence was replayed, mocked or simulated, say so in `verification[].execution.mode`.
 
 ## Zero-friction defaults
