@@ -85,7 +85,7 @@ A hash of short or guessable content can be matched by guessing, and file names 
 
 **Private reporting route: ENABLED for `mmontielpz/ai-sdlc-lite`.** Observed 2026-11-12T21:31:53Z via `gh api repos/mmontielpz/ai-sdlc-lite/private-vulnerability-reporting`, which returned `{"enabled":true}` immediately after enabling it with the same endpoint. The **Report a vulnerability** button was not independently checked in the web interface, and no test report was sent. No release has been made; this project is experimental.
 
-If GitHub Private Vulnerability Reporting is verified enabled for the intended repository, use its **Report a vulnerability** action. Availability depends on repository configuration; follow [GitHub's private reporting guidance](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately).
+Observed again 2026-11-29 with the same read endpoint: `{"enabled":true}`. Use the repository's **Report a vulnerability** action ([new private report](https://github.com/mmontielpz/ai-sdlc-lite/security/advisories/new)). Availability depends on repository configuration; follow [GitHub's private reporting guidance](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately).
 
 If the **Report a vulnerability** action is unavailable, retain sensitive details privately. You may make a public request for a private reporting channel without describing the vulnerability or affected private systems. Do not include exploit instructions, credentials, personal data, or private project content in public issues or pull requests. No security contact address is currently published.
 
@@ -95,7 +95,7 @@ When a verified private route is available, provide the affected version or snap
 
 | Version or state | Support policy |
 | --- | --- |
-| Current unreleased V1 candidate | Best-effort assessment against the identified candidate snapshot; not a stable supported release. |
+| Current unreleased experimental version (`2.0.0.dev1`) | Best-effort assessment against the identified commit; not a stable supported release. |
 | Published releases | None exist; no release branch currently receives fixes. |
 | After an authorized 1.0.0 release | Assess reports against the latest stable release; deliver any fixes in a later release. Older releases will not receive backports under this policy. No response-time commitment. |
 

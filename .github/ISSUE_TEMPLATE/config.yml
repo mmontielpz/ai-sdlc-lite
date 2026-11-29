@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/mmontielpz/ai-sdlc-lite/security/advisories/new
+    about: Never put vulnerability details in a public issue. See SECURITY.md.

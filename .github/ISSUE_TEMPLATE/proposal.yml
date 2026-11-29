@@ -1,0 +1,22 @@
+name: Proposal
+description: Propose a bounded change before writing it.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Who is affected, and what evidence shows the problem?
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: Proposed change and what it leaves out
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: How would the change be checked?
+    validations:
+      required: true

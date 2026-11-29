@@ -17,7 +17,7 @@ The [release gates](product/RELEASE_GATES_RECONCILED.md) apply unchanged, includ
 
 ## Research directions
 
-Comparative benchmarking, use across multiple agents and evidence-driven adaptation are research questions, not commitments. An open industry standard is a long-term ambition.
+Measurement, comparative benchmarking, use across multiple agents, evidence-driven adaptation and bounded autonomy are research questions, not commitments. Results may be published one contribution at a time when their evidence is mature and reproducible. An open industry standard is a long-term ambition.
 
 ## What is not established
 

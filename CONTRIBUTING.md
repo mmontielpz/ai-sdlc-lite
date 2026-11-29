@@ -10,9 +10,24 @@ AI-SDLC Lite is in early development toward V1.0.0. Small documentation improvem
 
 Aim for one useful vertical slice with observable value, then use feedback to choose the next increment. Follow the [incremental delivery guidance](WORKFLOW.md#deliver-one-useful-increment); keep one authoritative task brief and one result record, reusing relevant context and still-valid evidence. Match checks to risk and maturity. A verified PoC, Prototype, or Pilot does not establish production readiness.
 
+## Run the checks
+
+Linux, Python 3.9+ and Git; no network or model calls. From the repository root:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests
+git diff --check
+```
+
+If a `copilot` executable is on your `PATH`, two native tests run it; remove it from `PATH` to match CI. CI additionally fixes the set of test modules and allowed skips, requires that the Copilot CLI is absent, runs the declaration validators and builds the wheel twice to compare it; see [`.github/workflows/ci.yml`](.github/workflows/ci.yml). If you change the website, or a file it reads, follow [website/README.md](website/README.md) or rely on the hosted `website` job.
+
+## AI-assisted and agent-authored contributions
+
+AI assistance is welcome. A person must stand behind every issue and pull request: they have read it, can explain it, have the right to submit it and answer review. Say how AI was materially used and which checks you ran yourself; an agent's report is not evidence that a check passed. Unattended automated submissions without a responsible person may be closed. Dependency update pull requests from the configured Dependabot are the exception and are reviewed like any change.
+
 ## Prepare for review
 
-Read [README.md](README.md) and follow its two human gates and outcome definitions. AI assistance is welcome; the contributor remains responsible for accuracy, rights, and verification. Disclose material AI assistance in the change description without uploading private prompts or transcripts.
+Read [README.md](README.md) and follow its two human gates and outcome definitions. The contributor remains responsible for accuracy, rights, and verification. Disclose material AI assistance in the change description without uploading private prompts or transcripts.
 
 For documentation changes, check Markdown headings, code fences, local links, terminology, and consistency with the project status. Check external references when changing claims about them. For future code or examples, run the documented deterministic checks and report commands and actual results. State what was not tested and why. Do not claim compatibility based only on a tool's documentation.
 
@@ -46,6 +61,6 @@ flowchart LR
 
 Submit original work or material you have permission to contribute under the [MIT License](LICENSE). Preserve applicable notices, attribute external ideas, and identify third-party material and its license before inclusion. Do not submit proprietary code, private data, secrets, or copied vendor documentation. Contributions to original project material use the same MIT license.
 
-Be respectful, explain technical disagreements, and focus feedback on the work. Report security-sensitive concerns according to [SECURITY.md](SECURITY.md), rather than in public issues.
+Follow the [code of conduct](CODE_OF_CONDUCT.md). Report security-sensitive concerns according to [SECURITY.md](SECURITY.md), rather than in public issues.
 
 Versioning policy and unreleased changes are recorded in [CHANGELOG.md](CHANGELOG.md).

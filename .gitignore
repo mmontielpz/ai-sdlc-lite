@@ -5,3 +5,7 @@ __pycache__/
 /build/
 /dist/
 /*.egg-info/
+# The installer-generated project Skill (`ai-sdlc init --target claude-code`). Only this directory:
+# other files under .claude/ stay visible to Git. Changes inside an ignored file are not detected by
+# the verifier; check it with `ai-sdlc init --repo . --target claude-code --check` from an installed wheel.
+/.claude/skills/ai-sdlc-lite/
