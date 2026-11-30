@@ -136,6 +136,65 @@ Use the narrowest supported permissions for the approved work. Operators may cho
 
 Restrict opt-in rules to explicitly authorized files and exact reviewed verification commands for the approved task. Do not grant repository-wide writes, broad interpreter or shell access, use unrestricted allow-all modes, or disable sandboxing to remove prompts. Global settings changes require separate explicit authorization. Native CLI prompts may remain even with a narrow profile; do not claim they can always be eliminated. Required operational prompts are separate from the two BOV human decisions; no new workflow gate, global configuration, or mandatory tooling is introduced.
 
+## Operating two agents: setup, delivery, handoff and recovery
+
+For internal experimental use with Claude Code, and with Codex observationally (no support or qualification claim). These steps use existing files and commands. They were rehearsed with scripted stand-ins; no live handoff between agents is established by this text.
+
+### Set up a project once
+
+1. Use a standard clone, not a linked worktree: a linked worktree keeps Git metadata outside the project, which sandboxes and `ai-sdlc delivery` do not handle.
+2. Install the Skill for each agent used: `ai-sdlc init --repo . --target claude-code --apply` and, for Codex, `--target agents`.
+3. **Commit the installed Skill files, or list them in `.git/info/exclude`, before the first baseline.** Left untracked, they count as unapproved changes to governance paths and verification is `BLOCKED`.
+4. Keep baselines, results, evidence and experience records outside every Git work tree.
+
+### Start and verify a task
+
+1. The operator captures `ai-sdlc baseline` **once**, before the first edit. Every later session and agent verifies against that record. Never recapture after work started: with uncommitted partial work the new record cannot give `PASS`, and after a commit it can pass while leaving that work out of the comparison.
+2. List the checkpoint file in `allowed_paths` unless it is excluded from Git before the baseline.
+3. The agent sets `execution_state` to `in_progress` first and `complete` last.
+4. Verification is independent only when someone other than the implementing agent re-runs the required checks and `verify` and reads the diff. A second agent's review is recorded as such; it is not an independent person.
+
+### Hand off, interrupt, resume
+
+| Situation | Outgoing session | Incoming session |
+|---|---|---|
+| Planned handoff | update the checkpoint; leave changes in the working tree or commit only if authorized; stop | as below |
+| Usage limit announced | same, with what is done, what is missing and the next action | wait, or hand off; a new provider is a new attempt |
+| Abrupt stop | nothing can be assumed | trust Git and the approval evidence over the checkpoint; rewrite the checkpoint |
+
+Incoming session, same or other provider: read `AGENTS.md`, `TASK.md`, the checkpoint and `RESULT.md`; run `ai-sdlc status`, `git status` and `git diff` against the baseline commit; confirm the Gate 1 approval covers this task revision; continue only inside it. Never reset, clean or discard partial work without the owner. Run only one writing session per clone. Resuming the same provider session (`claude --resume`, `codex resume`) is optional and never replaces these reads. Interrupted work stays `BLOCKED` (`incomplete_execution`) until completed and checked.
+
+### Deliver an exact commit
+
+1. Verify, then commit on a topic branch (authorized only by the brief).
+2. Push the identified commit, not a moving name: `git push origin <sha>:refs/heads/<topic>`; confirm with `git ls-remote origin refs/heads/<topic>`.
+3. Open the pull request and wait for required checks on that SHA.
+4. The owner accepts that SHA and merges with `gh pr merge <number> --merge --match-head-commit <sha>`. Any new commit needs renewed verification and acceptance.
+
+Use the provider's native credential handling. Never paste tokens into prompts, files or command lines. Prefer a credential limited to the one repository where one is configured; otherwise treat each push as account-wide authority and keep the protected branch rules on.
+
+### Codex permissions
+
+Observed with `codex sandbox` on Codex CLI 0.172.0, Linux, without a model session:
+
+- The plain workspace profile cannot write `.git`, so `git add` and `git commit` fail.
+- A profile that adds `.git` write access, with hooks and config read-only, allows commits; writes outside the project stay refused.
+- With the network proxy that enforces a domain allowlist, the sandbox cannot reach a desktop keyring, so `gh` returns HTTP 401. With the proxy off, authentication worked but the domain allowlist was **not** enforced.
+
+Keep the proxy and sandbox on, and run push and pull-request commands on the host through a native approval prompt (or run them yourself). The launch below changes no settings file; whether an interactive session applies it the same way is not yet verified. Replace `$REPO` with the absolute project path.
+
+```bash
+codex -C "$REPO" -a on-request \
+  -c "permissions.asl={extends=\":workspace\",filesystem={\"$REPO/.git\"=\"write\",\"$REPO/.git/hooks\"=\"read\",\"$REPO/.git/config\"=\"read\"},network={enabled=true,domains={\"github.com\"=\"allow\",\"api.github.com\"=\"allow\"}}}" \
+  -c 'default_permissions="asl"' -c features.network_proxy=true
+```
+
+With `.git/config` read-only, push without `-u`. Approve only the exact command shown; do not approve broad `git`, `gh` or shell prefixes. A managed policy may override these options.
+
+### Claude Code permissions
+
+Start in the project clone with the default or `acceptEdits` permission mode and allow the exact verification commands for that session (`--allowedTools`). Do not use `bypassPermissions`. Delivery uses the host's Git credential helper.
+
 ## 4. Verify and hand off
 
 Run the agreed checks against the final implementation snapshot. Record exact commands, working directory, environment, exit codes, and relevant output. Distinguish baseline, final, reused, and not-run evidence. Recheck affected evidence after further implementation changes. Map evidence to every acceptance criterion, inspect the final diff and status, and use [CHECKLIST.md](CHECKLIST.md).
