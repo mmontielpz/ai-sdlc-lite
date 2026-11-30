@@ -35,7 +35,7 @@ Canonical engineering findings (`GF-01`–`GF-18`) and metrics (`20` metrics) re
 | **5. Competitive landscape** | `PARTIAL` | `R01`, `COMPARISON.md` | Qualitative differentiation recorded in [COMPARISON.md](COMPARISON.md); formal `OSS_COMPETITIVE_MATRIX.csv` and version-pinned verification remain `TODO`. |
 | **6. Framework comparison matrix** | `PARTIAL` | `COMPARISON.md` | Preliminary qualitative comparison completed (`PRELIMINARY QUALITATIVE COMPARISON`); version-pinned matrix remains `TODO`. |
 | **7. Advantages & disadvantages** | `PARTIAL` | `COMPARISON.md` | Qualitative trade-offs documented without superiority claims; empirical verification remains `TODO`. |
-| **8. Benchmark methodology** | `PARTIAL` | `R01`, `R02`, `BENCHMARK_PROTOCOL.md` | Exploratory protocol defined in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md) (`0` runs); formal refinement deferred post-Website pilot. |
+| **8. Benchmark methodology** | `PARTIAL` | `R01`, `R02`, `BENCHMARK_PROTOCOL.md` | Experimental design in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md) (OD-47, 2026-11-30; `0` runs). Open: task packages, graders, harness, usage completeness, `M-12` complement (OD-33), pre-registration and run authorization (`RG-6`). |
 | **9. Empirical leaderboard** | `TODO` | `R01`, `R02`, `GF-11`, `GF-17` | Requires controlled repeated runs across Native, Spec Kit, OpenSpec, BMAD, and AI-SDLC Lite. |
 | **10. Pareto fronts** | `TODO` | `R02`, `OPT-08` | Requires repeated-run quality/cost/latency/human-effort dataset (`N >= 3` exploratory, larger `N` for significance). |
 | **11. Multi-objective optimization** | `DEFERRED` | `R02`, `OPT-08` | Candidate methods (Pareto dominance, NSGA-II/III, multi-objective Bayesian optimization) unselected until benchmark data exists. |

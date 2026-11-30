@@ -72,6 +72,7 @@ flowchart TB
 
 - **Candidate Comparison Groups:** Native coding agents (baseline), GitHub Spec Kit, OpenSpec, BMAD Method, and other relevant OSS frameworks.
 - **Mandatory Experimental Rigor:** Controlled conditions, equivalent task requirements, independent acceptance criteria, repeated runs, cost per accepted task, quality/success rate, human effort, failure & regression analysis, statistical uncertainty, Pareto frontier analysis, ablation studies, and full reproducibility. **Zero performance results are claimed or invented here.**
+- **Experimental design:** arms, stages, task corpus, measurement limits, statistics and a proposed (unauthorized) calibration pilot are in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md), which also maps research questions to `HY-01`–`HY-10` (OD-47).
 
 ---
 
