@@ -97,7 +97,7 @@ When a verified private route is available, provide the affected version or snap
 | --- | --- |
 | Current unreleased experimental version (`2.0.0.dev1`) | Best-effort assessment against the identified commit; not a stable supported release. |
 | Published releases | None exist; no release branch currently receives fixes. |
-| After an authorized 1.0.0 release | Assess reports against the latest stable release; deliver any fixes in a later release. Older releases will not receive backports under this policy. No response-time commitment. |
+| After an authorized stable release | The historical support plan was to assess reports against the latest stable release, with no backports or response-time commitment. The release version and active support policy are decisions for release review. |
 
 Before publication, the owner must identify the target repository and verify that the private reporting route is enabled and usable, recording the repository identity, observation, and reviewed candidate. Do not send a test vulnerability report merely to validate configuration. Release remains BLOCKED until this is established. This is resolution of the existing security finding within release review, not an additional workflow approval gate.
 

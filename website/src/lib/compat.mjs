@@ -8,14 +8,20 @@ import { read, version } from './canonical.mjs';
 const fail = (what) => { throw new Error(`compatibility record not found: ${what}`); };
 const adapter = (id) => JSON.parse(read(`adapters/agents/${id}/provider-adapter.json`));
 
-/** The Claude Code smoke row of the README's qualification table. */
-export function claudeSmoke() {
-  const found = read('README.md').match(/^\| \*\*Claude Code \(`([\d.]+)`, (\w+)\)\*\* \| \*\*Experimental Smoke PASS\*\* \(operator-orchestrated\)/m)
-    ?? fail('README Claude Code smoke row');
-  if (!/Independent human clean-room \(`G3`\/`G10`\) \*\*PENDING\*\*; deep \*\*NOT RUN\*\*/.test(read('README.md'))) fail('README pending and deep status');
-  const date = read('QUALIFICATION_MATRIX.md').match(new RegExp(`\\*\\*(\\d{4}-\\d\\d-\\d\\d)\\.\\*\\*[\\s\\S]*?Claude Code ${found[1].replaceAll('.', '\\.')} \\(\`([\\w.-]+)\`\\) ${found[2]} smoke`))
-    ?? fail('qualification matrix smoke note');
-  return { version: found[1], platform: found[2], date: date[1], model: date[2] };
+/** The operator-orchestrated smoke from the earlier Skill bundle. */
+function claudeSmoke() {
+  const [, date, version, platform] = read('QUALIFICATION_MATRIX.md')
+    .match(/^\*\*(\d{4}-\d\d-\d\d)\.\*\*[^\n]*?Claude Code ([\d.]+) \(`[\w.-]+`\) (\w+) smoke \(operator-orchestrated,/m)
+    ?? fail('operator-orchestrated Claude Code smoke note');
+  return { date, version, platform };
+}
+
+/** One agent-recorded synthetic smoke on the four-file bundle. */
+export function smokeObservation() {
+  const [, date, claude, codex, revision] = read('QUALIFICATION_MATRIX.md')
+    .match(/^\*\*(\d{4}-\d\d-\d\d) \(live smoke and handoff observation; no row edited; no qualification change\)\.\*\* Claude Code ([\d.]+) \(`[\w.-]+`\) and Codex CLI ([\d.]+) \(`[\w.-]+`\) on a Linux development workstation, [^\n]*?framework `([0-9a-f]+)`; one synthetic task; non-interactive runs,[^\n]*?operated, checked and recorded by an agent/m)
+    ?? fail('agent-recorded synthetic smoke note');
+  return { date, claude, codex, revision };
 }
 
 /** Version string an adapter declaration records as observed. None of them claims compatibility or qualification. */
@@ -28,16 +34,18 @@ function observed(id) {
 /** One entry per agent. `level` is the strongest evidence the repository holds. */
 export function agents() {
   const smoke = claudeSmoke();
+  const observation = smokeObservation();
+  const observedScope = `One non-interactive synthetic task on Linux, recorded by an agent on ${observation.date} at ${observation.revision}.`;
   return [
-    { name: 'Claude Code', tone: 'verify', level: 'Smoke tested', version: smoke.version,
+    { name: 'Claude Code', tone: 'verify', level: 'Smoke observed', version: observation.claude,
       documented: 'Installation target (.claude/skills/).',
-      observed: `Skill discovery with synthetic Skills on ${observed('claude-code')}.`,
-      tested: `Experimental smoke run on ${smoke.platform} with ${smoke.version}, model ${smoke.model}, ${smoke.date}. Operator-orchestrated.`,
+      observed: observedScope,
+      tested: `Earlier bundle: operator-orchestrated smoke passed on ${smoke.platform} with ${smoke.version} on ${smoke.date}. Skill discovery with synthetic Skills was also observed on ${observed('claude-code')}.`,
       qualified: 'No. Independent-person run pending; deep run not done.' },
-    { name: 'OpenAI Codex', tone: 'plan', level: 'Observed once', version: observed('codex'),
+    { name: 'OpenAI Codex', tone: 'plan', level: 'Smoke observed', version: observation.codex,
       documented: 'Preview of the .agents/skills/ target; a read-only configuration declaration.',
-      observed: `CLI ${observed('codex')} version and help inspected. An explicit Skill invocation was observed once in earlier work.`,
-      tested: 'Partial historical slices only. No smoke run under the current plan.',
+      observed: observedScope,
+      tested: `Partial historical slices. CLI ${observed('codex')} version and help were inspected. The newer agent-recorded observation did not change the qualification row.`,
       qualified: 'No.' },
     { name: 'GitHub Copilot CLI', tone: 'plan', level: 'Observed once', version: observed('copilot'),
       documented: 'Preview of the .agents/skills/ target.',

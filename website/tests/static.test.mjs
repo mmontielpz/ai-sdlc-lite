@@ -114,8 +114,18 @@ test('compatibility statements match the repository records', () => {
     const record = JSON.parse(readFileSync(join(repo, `adapters/agents/${id}/provider-adapter.json`), 'utf8'));
     assert.ok(shown.includes(record.provider_version.observed), `${id} observed version`);
   }
-  const smoke = readFileSync(join(repo, 'README.md'), 'utf8').match(/Claude Code \(`([\d.]+)`, Linux\)/)[1];
-  assert.ok(shown.includes(`Smoke tested · ${smoke}`) && text.includes(`Smoke tested · ${smoke}`));
+  const matrix = readFileSync(join(repo, 'QUALIFICATION_MATRIX.md'), 'utf8');
+  const readme = readFileSync(join(repo, 'README.md'), 'utf8');
+  const observation = matrix.split('\n').find((line) => line.includes('live smoke and handoff observation; no row edited; no qualification change'));
+  assert.ok(observation);
+  const [, claude, codex] = observation.match(/Claude Code ([\d.]+) .* and Codex CLI ([\d.]+) /);
+  for (const version of [claude, codex]) {
+    assert.ok(readme.includes(version), `README observation ${version}`);
+    assert.ok(shown.includes(`Smoke observed · ${version}`) && textOf(home).includes(`Smoke observed · ${version}`));
+  }
+  for (const evidence of ['2.1.329', 'Earlier bundle', 'recorded by an agent', 'c3a31d8', '9318309']) {
+    assert.ok(shown.includes(evidence), `missing evidence context: ${evidence}`);
+  }
   for (const statement of ['No agent is qualified today', 'No release is published', 'belongs to an unrelated project', 'calls no model', 'The website version is not a framework release']) {
     assert.ok(shown.includes(statement), `missing: ${statement}`);
   }

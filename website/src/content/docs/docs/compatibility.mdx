@@ -16,7 +16,7 @@ Each word below means a different strength of evidence. A version appears only w
 | Documented | The repository describes how to set it up. Nothing was run to prove it. |
 | Observed | A specific behaviour was seen at the stated version. |
 | Tested | A recorded run with commands and a result. |
-| Qualified | A recorded deep run. **No agent is qualified today.** |
+| Qualified | The applicable qualification requirements are met. **No agent is qualified today.** |
 | Not tested | No record. Do not assume it works. |
 
 ## Releases and versions
@@ -30,6 +30,8 @@ Releases and registries were checked on {distribution.checkedOn}. The <a href={d
 ## Agents
 
 <Compatibility part="agents" />
+
+The synthetic observations used framework commit <code>c3a31d8</code>. The accepted internal build is <code>9318309</code>. The <a href={doc('README.md#compatibility-and-qualification')}>repository compatibility notes</a> link to its exact identity.
 
 AI-SDLC Lite is not a plugin and does not start these agents. Sources: <a href={doc('QUALIFICATION_MATRIX.md')}>qualification matrix</a>, <a href={doc('QUALIFICATION.md')}>historical qualification records</a> and the <a href={doc('adapters/README.md')}>adapter declarations</a>.
 

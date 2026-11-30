@@ -1,10 +1,10 @@
 # First Five Minutes with AI-SDLC Lite
 
-This guide walks from installation to your first verified `PASS` and `BLOCKED` result using only Python 3.9+ stdlib and Git.
+This guide walks from installation to your first verified `PASS` and `BLOCKED` result. The CLI uses Python 3.9+ and Git. Ubuntu 24.04 is the tested platform. macOS and Windows are untested.
 
 ## 1. Install
 
-The `ai-sdlc` command is installed separately from the Skill. Everything below is offline and uses only Python 3.9+ and Git; nothing is downloaded and no dependency is installed.
+Acquiring the source and Ubuntu build prerequisites requires network access unless you already have local copies. Building the wheel from that checkout, installing it, initializing the Skill and running the deterministic example can then run offline. The wheel has no runtime dependencies.
 
 **Ubuntu 24.04 prerequisites** (the system packages; installing them needs network access once):
 

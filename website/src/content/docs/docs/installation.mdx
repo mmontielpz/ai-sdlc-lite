@@ -20,13 +20,13 @@ With `setuptools` older than 70.1, which includes Ubuntu 24.04, the build also n
 
 ## Build the wheel
 
-Replace `<reviewed-commit>` with the commit you reviewed. Build from a fresh clone.
+Replace `<reviewed-commit>` with the commit you reviewed. The clone and any missing system prerequisites require network access. Build offline from the fresh checkout.
 
 <CodeBlock code={codeBlock('docs/QUICKSTART.md', '1. Install', 1)} />
 
 ## Install
 
-Works offline in any Python 3.9+ virtual environment. Replace `/path/to` with the wheel's directory.
+Install offline in a Python 3.9+ virtual environment on the tested Linux platform. Replace `/path/to` with the wheel's directory.
 
 <CodeBlock code={codeBlock('docs/QUICKSTART.md', '1. Install', 2)} />
 
@@ -35,6 +35,8 @@ Works offline in any Python 3.9+ virtual environment. Replace `/path/to` with th
 Replace `/path/to/repo` with your repository.
 
 <InstallSelector />
+
+Run the <a href={doc('examples/first-five-minutes/README.md')}>disposable first-five-minutes example</a> to see a PASS and a BLOCKED without an agent run.
 
 ## Upgrade or remove the Skill
 

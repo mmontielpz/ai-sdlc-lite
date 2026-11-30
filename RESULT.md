@@ -1,6 +1,6 @@
 # Result record
 
-Template: record actual evidence for one task. Replace placeholders; do not turn planned or illustrative checks into measured results. Use [README.md](README.md) outcome definitions.
+This root file is a sample result record. Start a new human-readable result from [templates/RESULT.md](templates/RESULT.md). The [result contract](RESULT_CONTRACT.md) defines the machine-readable record. Record actual evidence and use the [README outcome definitions](README.md#a-task-end-to-end).
 
 ## Identity and changes — Observe
 
