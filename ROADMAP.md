@@ -6,7 +6,7 @@
 
 This is the single active strategic roadmap. Horizons `H1`–`H6` (OD-15) give direction; they are **not** executable missions, carry **no dates**, and are advanced by exit evidence, not by time. Identifiers are preserved: horizons H1–H6, finding priorities P0–P3, gates `G1`–`G10`, tracks `R01`–`R08`, metrics `M1`–`M5`, missions `M-01`–`M-14` (accepted Deep Audit, finding IDs `DA-*`), decisions `OD-*`/`D*`/`RG-*`. The strategic identity (North Star, pillars SP-01–SP-06) is in `VISION.md`. Historical stages, Part A/B and decisions D1–D14 below are unchanged; "P0–P6" in Part B means phases, not finding priorities.
 
-**Current position (updated 2026-11-29):** `2.0.0.dev1` is an `EXPERIMENTAL` baseline. H1 is in progress: the framework, the verifier correctness changes (PR #50), the four-file distribution (PR #51) and the project website are integrated; open-source presentation is integrated (PR #53); an offline measurement record contract is in review (OD-46, MEASUREMENT-FOUNDATION-001); release engineering, platform and agent qualification, and independent-person evidence are open. **No implementation mission is authorized by this roadmap, and public distribution is not currently authorized** (OD-10). Both human gates and `G1`–`G10` stay in force; no qualification exception is approved.
+**Current position (updated 2026-11-30):** `2.0.0.dev1` is an `EXPERIMENTAL` baseline. H1 is in progress: the framework, the verifier correctness changes (PR #50), the four-file distribution (PR #51) and the project website are integrated; open-source presentation is integrated (PR #53); an experimental offline measurement record contract is integrated (PR #54, OD-46); a benchmark design without any run is proposed (OD-47); release engineering, platform and agent qualification, and independent-person evidence are open. **No implementation mission is authorized by this roadmap, and public distribution is not currently authorized** (OD-10). Both human gates and `G1`–`G10` stay in force; no qualification exception is approved.
 
 ### Sequence through W01 (OD-28, recorded 2026-11-27)
 
@@ -58,9 +58,9 @@ This table places the current priorities on the existing horizons, tracks, hypot
 
 | Priority | H | Existing anchors | State today |
 |---|---|---|---|
-| Measurement and observability | H2 | `M1`–`M5`, `METRICS_CATALOG.csv`, `R01`, `GF-09`–`GF-11` | defined; record contract and offline tool in review (OD-46); not captured consistently, no benchmark data |
+| Measurement and observability | H2 | `M1`–`M5`, `METRICS_CATALOG.csv`, `R01`, `GF-09`–`GF-11` | defined; experimental record contract and offline tool integrated (OD-46); not captured consistently, no benchmark data |
 | Deterministic verification benchmarking | H2 | `R07`, `docs/research/VERIFICATION_STUDY.md` | synthetic regression study exists; not a research result |
-| Native-versus-framework controlled experiments | H2 | `HY-01`–`HY-05`, `BENCHMARK_PROTOCOL.md`, M-13 | no runs; needs pre-registration and authorization (RG-6) |
+| Native-versus-framework controlled experiments | H2 | `HY-01`–`HY-05`, `BENCHMARK_PROTOCOL.md`, M-13 | no runs; design in `BENCHMARK_PROTOCOL.md` (OD-47); needs pre-registration and authorization (RG-6) |
 | Comparative methodology benchmarking | H2 | `COMPARISON.md`, M-13 | preliminary qualitative comparison; no runs |
 | Minimum sufficient governance and a Fast Path | H2 | MSI, SP-01, `R01`, `HY-04` | Fast Path is an undesigned candidate; no gate may be weakened without an owner decision |
 | Provider-neutral delivery continuity | H3 | SP-02, `adapters/`, delivery and result contracts | declarations and contracts only; no provider qualified |
