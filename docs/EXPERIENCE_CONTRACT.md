@@ -54,5 +54,38 @@ Records one `verify.completed` event (`tool-observed-git-state`, T2, `checks_ori
 ### `ai-sdlc init --repo PATH [--target T] (--apply | --check) --journal FILE --repo-classification C [--run-id R] [--allow-in-repo]`
 After the result of `init` is final, one event is appended: `install.completed` (`tool-checked-hash`, T1; `file_count` is the bundle size including the manifest and `manifest_sha256` the digest of the installed manifest, both verified by the existing byte-for-byte comparison) for `INITIALIZED`, `UNCHANGED` and `CHECK_OK`, or `install.failed` (`tool-reported`, T0; closed `reason_code`, `partial` true only if the installation had started) for a refusal. `--journal` requires `--apply` or `--check` and `--repo-classification`; the other new flags require `--journal`; an invalid `--repo-classification` or `--run-id` (and any other journal-option error) is a usage error, exit 2, reported before `init` does anything; usage errors and preview/`--dry-run` are never recorded. **A journal failure never changes `init`**: its stdout, other stderr and exit code are those of the primary logic, and exactly one extra stderr line `JOURNAL: <code>` is written. Consequently a script cannot detect a lost record from the exit code (a strict mode is deferred). Without `--journal`, `init` does not import any Experience module.
 
+## Operational observations (internal use)
+
+A manual procedure beside the journal, for experience that the journal and [measurement records](MEASUREMENT_CONTRACT.md) cannot hold because both refuse free text. No command reads or writes it.
+
+Keep one private folder per project, **outside every Git work tree**:
+
+| File | Content | When |
+|---|---|---|
+| `journal.jsonl` | `record-verify` for each verification report, `human.feedback` for each decision | every attempt |
+| one measurement record per attempt, `study_kind` `observational` | outcome, termination, available usage; unknown stays unknown | every attempt, including failed, interrupted, rejected and abandoned ones |
+| `observations.csv` | one row per thing worth keeping, including practices that worked | when something happened |
+
+Start `observations.csv` from `templates/observations.csv` in the source repository (copy its header line).
+
+| Column | Value |
+|---|---|
+| `observation_id` | unique in the project, for example `OBS-0001` |
+| `date_utc` | `YYYY-MM-DD` |
+| `project_label` | non-sensitive label |
+| `baseline_revision`, `wheel_sha256` | the frozen framework identity; the version string alone does not identify it |
+| `agent`, `agent_version` | as run |
+| `task_id`, `attempt_id` | letters, digits, `_` and `-` only, so the journal accepts them |
+| `type` | `failure`, `interruption`, `rejection`, `rework`, `friction`, `defect`, `practice`, `improvement` |
+| `severity` | `critical` (meets the controlled patch criteria), `high`, `medium`, `low`, `info` |
+| `summary` | one or two sentences; no secrets, source code, prompts or personal data |
+| `evidence_ref` | file name and SHA-256, or `none` |
+| `classification` | `PUBLIC`, `INTERNAL`, `CONFIDENTIAL` (see `SECURITY.md`); `RESTRICTED` material is never recorded |
+| `disposition` | `open`, `patch-candidate`, `next-version`, `practice-adopted`, `rejected`, `promoted:GF-NN` |
+
+Budget under five minutes per attempt; if capture costs more, record that as `friction`.
+
+**Not experiment data.** Observations come from uncontrolled work: they are never added to an `exploratory` or `confirmatory` study, support no causal or comparative claim, and any use of them to set study margins is disclosed. **Promotion:** only a sanitized item supported by evidence enters the framework's `docs/engineering/FINDINGS_REGISTER.csv`, reviewed at a stage boundary; the private row keeps the link.
+
 ## Known limitations (this increment)
 Digests and chains are not authentication: a local attacker with write access can rewrite a journal consistently. Metadata (counts, versions, dates, reason codes) can still identify activity. `flock` behaviour on network filesystems is not specified. `independence` and human decisions are recorder claims. Identifier fields (`task_id`, `task_revision`, `check_id`, `run_id`) are operator-chosen bounded strings and appear verbatim; choose non-sensitive names. Under heavy write contention a writer waits at most 2 seconds for the lock and is then refused with `lock_failed` (never a forked or corrupted chain). If an append's write fails and the rollback itself then also fails (for example a second I/O error), the append is reported as `journal_io` but a partial last line may remain; the journal is then refused on the next read or append as `truncated_journal` and is never repaired, so there is no silent corruption but also no dedicated diagnostic for this case. `validate` and appends open the journal non-blocking and refuse any non-regular file (FIFO, device, socket, directory) with `journal_invalid_path`. The injected clock must return a well-formed `YYYY-MM-DDTHH:MM:SSZ` string, otherwise the append is refused with `schema_invalid` before any file is touched. The JSON schema file is documentation only: it mirrors the validator's patterns and enums but does not express every rule (chain, sorting of `failure_reason_codes`, registry membership). EXP-01B capture limitations (verified against the verifier at the integration baseline): `record-verify` cannot record (refuses as `report_invalid`) (a) the verifier's early-BLOCKED reports, which carry no `task_id`, `trust` or `modified_paths`; (b) reports whose status was raised by an agent-claimed PARTIAL or BLOCKED so that it no longer agrees with the failure reasons under the frozen `verify.completed` rules: with no failure reason at all, or, for a claimed BLOCKED, when every reason allows only PARTIAL (a computed PARTIAL, for example `dirty_baseline` alone); (c) task IDs the verifier accepts but the frozen event schema does not (for example one containing `.` or beginning with `_` or `-`); (d) reports containing any non-printable or non-ASCII text, including in fields that are never stored, such as a non-ASCII file name; repeated occurrences of one failure code are collapsed, so counts are not preserved. A failed journal append during `init --journal` is visible only as one stderr line. Residual implementation limitations: `record` and `record-verify` convert any unexpected `Exception` into `RECORD-REFUSED: journal_io`, and the `init` journal hook converts any `Exception` into the single `JOURNAL: <code>` line (an exception carrying a lower-case alphabetic `code` attribute reports that value, otherwise `journal_io`), so an internal programming error is reported as a journal failure without diagnostics; the lazy import of the Experience layer in `init` happens while its options are parsed, before `init` does anything and outside that hook, so an import failure there (not observed; the modules ship in the same package) would surface as an unhandled error instead of a `JOURNAL:` line. Captured values such as `task_id`, `check_id`, `task_revision` and `run_id` are operator-chosen and appear verbatim. Linux first; Windows has no `fcntl` and is refused with `unsupported_platform`.
