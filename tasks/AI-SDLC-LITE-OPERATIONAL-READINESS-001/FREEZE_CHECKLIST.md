@@ -1,22 +1,28 @@
-# Acceptance checklist for EXPERIMENTAL-BASELINE-FREEZE-001 (prepared; no freeze made)
+# Acceptance checklist for EXPERIMENTAL-BASELINE-FREEZE-001
 
-States below are for the integrated baseline `c3a31d8f1deef6fcbfe0a6d656e2275bf49c10dc` (2026-11-30). Evidence: `tasks/AI-SDLC-LITE-FREEZE-PREPARATION-001/RESULT.md`. The earlier states are in Git history.
+The owner accepted the following baseline on 2026-11-30 for bounded internal experimental use only (OD-51).
 
-The internal experimental tier is "V1 Experimental" in `docs/product/RELEASE_GATES_RECONCILED.md` section 3.1: no `G1`–`G10` compliance is claimed. No tag, publication or release (OD-10).
+- Git commit `9318309c895cfc80cbfeae985b00f9346f835dc4` (PR #57).
+- Wheel SHA-256 `0a1dfb2953b535a81b0072199ca7f77cb5244638836416ff75cd98f5509720f9`.
+- Installed Skill manifest SHA-256 `cc2ad13d9b6d4e3f79612181eba7fdac6c970f8d73d1f16302d7edc8ab40d0e7` for both targets.
 
-| # | Criterion | Evidence required | State for the integrated baseline |
-|---|---|---|---|
-| F1 | Exact commit on `main` after this mission's Gate 2, CI and CodeQL green | SHA, run IDs | **met** for `c3a31d8`: CI `46485326646`, CodeQL `46485326863`, 0 open alerts |
-| F2 | Reproducible wheel from F1 | two builds identical (Ubuntu CI step), wheel SHA-256; wheel retained in custody | **met**: two identical local builds `a08760ae…`; Ubuntu CI step identical builds `bc64db02…` (toolchains differ). Local wheel retained; offline copy pending |
-| F3 | Installed manifest | `init --apply` and `--check` for each target; manifest SHA-256 | **met**: four files per target; manifest `cc2ad13d…` for both |
-| F4 | Clean-project install and verification, offline, from the F2 wheel | install, check, upgrade, uninstall; example `PASS`; planted violation `BLOCKED` | **met**: including upgrade from the earlier 44-file bundle |
-| F5 | Agent smoke for every agent to be used | dated observation per `LIVE_SMOKE_PLAN.md` | **observed once** for both, agent-recorded, non-interactive, synthetic; not a qualification |
-| F6 | Handoff rehearsal, both directions with interruption | offline `rehearsal.py` on the F2 wheel, and the live cases | **met** with limits: offline 39 expectations met; live both directions, one run each; Claude to Codex needed a second approval |
-| F7 | Capabilities and limits statement | per capability: Documented, Implemented, Tested, Observed (gates document section 3.2) | **prepared** below; needs acceptance |
-| F8 | Custody | `CUSTODY_PROCEDURE.md` executed, or the owner records what remains and why | **partial, due 2026-12-27**: local encrypted package restored and compared; owner key step untested; offline and remote copies pending |
-| F9 | Internal-use restrictions accepted | below | proposed, needs acceptance |
-| F10 | Controlled patch policy accepted | below | proposed, needs acceptance |
-| F11 | Owner accepts the exact F1 commit | decision reference | **open** |
+The applicable tier is V1 Experimental in [Release Gates](../../docs/product/RELEASE_GATES_RECONCILED.md#31-release-tiers-and-what-each-claims). Both human gates and public release requirements remain in force. No tag, publication, release, or deployment is authorized.
+
+| # | Criterion | State for the accepted baseline |
+|---|---|---|
+| F1 | Exact integrated revision and green hosted checks | **PASS**. [CI 46490974081](https://github.com/mmontielpz/ai-sdlc-lite/actions/runs/46490974081) and [CodeQL 46490972735](https://github.com/mmontielpz/ai-sdlc-lite/actions/runs/46490972735) passed on the accepted SHA. |
+| F2 | Reproducible wheel | **PASS**. Two offline builds under the same pinned toolchain produced identical bytes. The verified wheel is retained. |
+| F3 | Installed Skill manifest | **PASS**. Clean apply and check succeeded for both targets and yielded the same manifest hash. |
+| F4 | Clean-project installation and verification | **PASS**. Offline install, legacy upgrade, and uninstall succeeded. The example returned `PASS` and the planted path returned `BLOCKED`. |
+| F5 | Agent smoke for the agents in scope | **Observed** for Claude Code and Codex, once each on a synthetic task. Claude Code is primary and Codex is observational. AGY remains unverified and is excluded. |
+| F6 | Handoff rehearsal in both directions | **PASS within observed scope**. The simulated rehearsal met 39 expectations. Each live synthetic handoff ran once. Claude-to-Codex required a second approval. |
+| F7 | Capabilities and limits | **Accepted** within the limits below. |
+| F8 | Evidence custody | **PARTIAL**. Temporary internal-use exception expires **2026-12-27**. Verified offline and remote encrypted copies and owner private-key recovery are outstanding. Complete evidence protection is unclaimed. |
+| F9 | Internal-use restrictions | **Accepted** as stated below. |
+| F10 | Controlled patch policy | **Accepted** as stated below. |
+| F11 | Exact revision and distribution accepted | **Accepted** by the final owner decision (OD-51) for the commit and both hashes above. |
+
+Historical agent and handoff evidence is in the [freeze preparation result](../AI-SDLC-LITE-FREEZE-PREPARATION-001/RESULT.md). Final validation and custody records are retained privately outside Git.
 
 **Capabilities (F7)**, highest step with evidence for `c3a31d8`. No capability is rated `Qualified` or `Pilot-used`.
 
@@ -37,4 +43,4 @@ The internal experimental tier is "V1 Experimental" in `docs/product/RELEASE_GAT
 
 **Controlled patch policy (F10):** patch only a false `PASS` or missed protected or scope violation; loss or unrequested change of data; exposure of secrets or confidential data; an install or upgrade failure with no workaround; or a provider change that breaks the gates. Each patch has its own two gates, the smallest change, a regression test and a new recorded identity; observations stay separated by identity. Everything else goes to the findings register for the next version.
 
-If F5 or F8 cannot be completed, the owner may freeze with the agent or item explicitly excluded; it is never marked done.
+The F8 exception leaves custody PARTIAL. AGY remains outside the accepted baseline.
