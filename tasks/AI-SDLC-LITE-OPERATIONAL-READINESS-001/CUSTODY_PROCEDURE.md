@@ -1,4 +1,6 @@
-# Evidence custody procedure (proposed for owner approval; nothing executed)
+# Evidence custody procedure
+
+**Update 2026-11-30:** the owner authorized the local part. One encrypted local package was built and its restore compared file by file; see `tasks/AI-SDLC-LITE-FREEZE-PREPARATION-001/RESULT.md`. Offline and remote destinations, the owner key step and index status changes remain open. The status table below predates the package.
 
 Obligation: offline and remote restricted copies verified by **2026-12-27** (OD-36); recommended working target 2026-12-20. Anchors: `docs/engineering/EVIDENCE_INDEX.csv`. Locations, file lists and key handling details are held only in the private custody inventory of this mission.
 

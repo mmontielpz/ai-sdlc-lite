@@ -138,7 +138,7 @@ Restrict opt-in rules to explicitly authorized files and exact reviewed verifica
 
 ## Operating two agents: setup, delivery, handoff and recovery
 
-For internal experimental use with Claude Code, and with Codex observationally (no support or qualification claim). These steps use existing files and commands. They were rehearsed with scripted stand-ins; no live handoff between agents is established by this text.
+For internal experimental use with Claude Code, and with Codex observationally (no support or qualification claim). These steps use existing files and commands. They were rehearsed offline and then observed once, on one synthetic task, with Claude Code 2.1.332 and Codex CLI 0.172.0 on Linux (2026-11-30); that is an observation, not a qualification.
 
 ### Set up a project once
 
@@ -161,6 +161,8 @@ For internal experimental use with Claude Code, and with Codex observationally (
 | Planned handoff | update the checkpoint; leave changes in the working tree or commit only if authorized; stop | as below |
 | Usage limit announced | same, with what is done, what is missing and the next action | wait, or hand off; a new provider is a new attempt |
 | Abrupt stop | nothing can be assumed | trust Git and the approval evidence over the checkpoint; rewrite the checkpoint |
+
+State in the handoff which approval the successor works under. A step limit written into the checkpoint (for example "do not do the last part yet") binds the successor, which should stop and ask. `verify` cannot tell that work was interrupted: it relies on `execution_state` in the result, so whoever writes the result must not declare unfinished work `complete`. An agent that cannot read the baseline record should say so; the operator runs `verify`.
 
 Incoming session, same or other provider: read `AGENTS.md`, `TASK.md`, the checkpoint and `RESULT.md`; run `ai-sdlc status`, `git status` and `git diff` against the baseline commit; confirm the Gate 1 approval covers this task revision; continue only inside it. Never reset, clean or discard partial work without the owner. Run only one writing session per clone. Resuming the same provider session (`claude --resume`, `codex resume`) is optional and never replaces these reads. Interrupted work stays `BLOCKED` (`incomplete_execution`) until completed and checked.
 
@@ -188,6 +190,8 @@ codex -C "$REPO" -a on-request \
   -c "permissions.asl={extends=\":workspace\",filesystem={\"$REPO/.git\"=\"write\",\"$REPO/.git/hooks\"=\"read\",\"$REPO/.git/config\"=\"read\"},network={enabled=true,domains={\"github.com\"=\"allow\",\"api.github.com\"=\"allow\"}}}" \
   -c 'default_permissions="asl"' -c features.network_proxy=true
 ```
+
+For non-interactive runs, `codex exec` was observed with the user configuration ignored (`--ignore-user-config`), approval `never`, and a permission profile that extends `:workspace`, keeps `.git` read-only and sets `deny` on sensitive home paths. Pass the same options to every `codex exec resume`; the resumed turns recorded the same policy and refused denied paths. That profile still leaves temporary directories writable, and paths it does not list stay readable.
 
 With `.git/config` read-only, push without `-u`. Approve only the exact command shown; do not approve broad `git`, `gh` or shell prefixes. A managed policy may override these options.
 
@@ -248,4 +252,4 @@ Preserve completed task/result records and evidence before reusing their paths. 
 
 The reusable result source is [templates/RESULT.md](templates/RESULT.md); root RESULT.md may contain a historical execution report. Preserve its bytes and name a task-specific result path for new work. The task initializer uses the template from the offline framework root; existing task records keep their local result paths. Existing installed bundles and historical records are not automatically migrated.
 
-The optional [ai-sdlc-lite Skill](.agents/skills/ai-sdlc-lite/SKILL.md) points agents to these documents. Explicit Codex invocation with `$ai-sdlc-lite` was demonstrated in the inspected session; [QUALIFICATION.md](QUALIFICATION.md) records the historical evidence and recovered scope incident. Use the [README Quickstart](README.md#quickstart) for native invocation or the document-reading fallback and current provider qualification limits. The Skill adds no authority or enforcement. No global configuration is required by this guide. The two human gates above remain unchanged.
+The optional [ai-sdlc-lite Skill](.agents/skills/ai-sdlc-lite/SKILL.md) points agents to these documents. Explicit Codex invocation with `$ai-sdlc-lite` was demonstrated in the inspected session; [QUALIFICATION.md](QUALIFICATION.md) records the historical evidence and recovered scope incident. See the [README install steps](README.md#install) for setup and [compatibility and qualification](README.md#compatibility-and-qualification) for current provider limits. The Skill adds no authority or enforcement. No global configuration is required by this guide. The two human gates above remain unchanged.

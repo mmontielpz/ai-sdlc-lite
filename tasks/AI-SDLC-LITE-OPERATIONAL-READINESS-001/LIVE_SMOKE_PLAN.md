@@ -1,4 +1,6 @@
-# Live smoke and handoff plan (proposed, **not authorized**, not run)
+# Live smoke and handoff plan
+
+**Update 2026-11-30:** the owner authorized this plan within its limits; it was run with changes recorded in `tasks/AI-SDLC-LITE-FREEZE-PREPARATION-001/RESULT.md`. The text below is the plan as proposed.
 
 Nothing here may run without a separate owner authorization naming the revision, agents, versions and budget. Flags were read from the local `--help` output of Claude Code 2.1.332 and Codex CLI 0.172.0; behaviour is unverified.
 
