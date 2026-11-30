@@ -92,7 +92,7 @@ Independent of G1–G10, the product acceptance criteria from PB-002 (determinis
 ## 5. Unresolved decisions (nothing assumed approved, OD-05)
 | ID | Decision | Notes |
 |---|---|---|
-| RG-1 | **Branch policy** (D8): release from `develop`? promote to `master`? (`master` is 34+ commits behind; README install URLs point at it) | owner |
+| RG-1 | **Release branch policy** (D8): OD-39 establishes `main` as the trunk and the source for separately authorized release tags. The earlier `develop` to `master` promotion proposal is historical. Any publication plan still needs owner approval. | owner |
 | RG-2 | **Tagging scheme and version** (pyproject said 0.1.0 on 2026-11-18; the version is now `2.0.0.dev1`, preserved by OD-10; no release or tag is authorized) | owner |
 | RG-3 | **Publication** (GitHub release only? PyPI?) — D1 says module/`python -m` first, PyPI after platform work | owner |
 | RG-4 | **Platform support** (G6) per OS | owner |

@@ -54,7 +54,7 @@ flowchart LR
 ```
 
 - **Model:** trunk-based development with short-lived topic branches (OD-39).
-- **Permanent branch:** `main`, the only active one. `master` and `develop` are frozen legacy branches, retained for now; eventual retirement needs the OD-30 conditions and separate authorization. `develop` is not reactivated.
+- **Permanent branch:** `main` is the sole active canonical branch. `master` and `develop` are frozen and retained under OD-30. See the [draft retirement notice](docs/LEGACY_BRANCH_RETIREMENT.md) for the proposed sequence, criteria and approval points.
 - **Temporary branches:** `feature/*` (or `feat/*`), `fix/*`, `docs/*`, `chore/*`, `experiment/*` originate from `main` and target `main`. One branch per change; use a separate worktree for concurrent work. GitHub deletes a branch when its pull request merges; delete a local branch or worktree only when its commits are on `main` and nothing uncommitted or untracked would be lost.
 - **Releases and maintenance:** releases are annotated tags on `main`. Create `release/X.Y` from a tag only when an older published version needs a fix; fix `main` first, then cherry-pick.
 - **Synchronizing an accepted pull request:** the strict check may require merging `main` into an already accepted branch. The Gate 2 acceptance carries over only if the pull request diff is identical to the accepted one, the only new changes are from `main`, and `ci-gate` passes on the new head; record both head SHAs in the pull request. Any other change needs a new acceptance.

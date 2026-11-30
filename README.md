@@ -14,7 +14,7 @@
 
 **[Website](https://mmontielpz.github.io/ai-sdlc-lite/)** · **[Quickstart](docs/QUICKSTART.md)** · **[Roadmap](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/PUBLIC_ROADMAP.md)** · **[Research](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/RESEARCH_AGENDA.md)** · **[Contributing](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/CONTRIBUTING.md)**
 
-AI-SDLC Lite is a small open-source workflow for software changes made with AI coding agents: a method with two human decisions, an installable agent Skill, and an offline command-line tool that checks, after the work, whether the change stayed in scope.
+AI-SDLC Lite is an experimental open-source methodology and lightweight reference framework for efficient, governed and verifiable agentic software engineering. It includes a workflow with two human decisions, an installable agent Skill, and an offline command-line tool for post-execution scope verification.
 
 > **Experimental** (`2.0.0.dev1`). No release or tag has been published, and the package is not on PyPI or npm. The PyPI project named `ai-sdlc` is unrelated.
 
@@ -24,6 +24,8 @@ AI coding agents can drift out of scope, edit tests or governance files silently
 
 ## How it works: Bound, Observe, Verify
 
+Bound, Observe, Verify (BOV) takes one scoped task from plan approval to review of its evidence.
+
 ```mermaid
 flowchart TD
   B["Bound: task, scope, checks"] --> G1(["Gate 1: you approve the plan"])
@@ -32,11 +34,11 @@ flowchart TD
   V --> G2(["Gate 2: you accept the revision"])
 ```
 
-The design principle is **Minimum Sufficient Intelligence**: use the least complex and least resource-intensive combination of deterministic computation, language models, specialized agents and human judgment that is sufficient for the required outcome. Verification is deterministic and uses no model. Whether the approach saves time, tokens or cost has not been measured.
+The design principle is **Minimum Sufficient Intelligence (MSI)**. Use the least complex and least resource-intensive combination of deterministic tools, models, specialized agents and human judgment sufficient for the outcome. The CLI captures a Git baseline, verifies scope and evidence, supports controlled local Git delivery, and validates experimental experience and measurement records. Verification uses no model. Whether the approach saves time, tokens or cost has not been measured.
 
 ## Install
 
-Build the wheel once from a fresh clone of a commit you have reviewed. The build is offline; it needs `setuptools` (plus `wheel` when `setuptools` is older than 70.1). Ubuntu prerequisites and reproducibility notes are in the [quickstart](docs/QUICKSTART.md).
+Clone and install the Ubuntu system prerequisites while online. From a fresh checkout of a reviewed commit, build and install the wheel offline. The build needs `setuptools` and also needs `wheel` when `setuptools` is older than 70.1. See the [quickstart](docs/QUICKSTART.md) for the package list and reproducibility notes.
 
 ```bash
 umask 022
@@ -99,7 +101,7 @@ ai-sdlc verify --repo /path/to/repo --result /safe/place/result.json \
 | `PARTIAL` | 1 | incomplete or unproven, for example no baseline record |
 | `BLOCKED` | 2 | out-of-scope, protected, test or governance change, missing evidence or invalid contract |
 
-At Gate 2 you re-run the required checks, read the diff and accept or reject that revision. To see a real `PASS` and `BLOCKED`, run the disposable [first-five-minutes example](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/examples/first-five-minutes/README.md).
+At Gate 2 you re-run the required checks, read the diff and accept or reject that revision. For a first run, try the disposable [first-five-minutes example](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/examples/first-five-minutes/README.md) to see `PASS` and `BLOCKED` without running an agent.
 
 ## What it does not do
 
@@ -113,23 +115,26 @@ Details are in [SECURITY.md](SECURITY.md) and [RESULT_CONTRACT.md](RESULT_CONTRA
 
 ## Compatibility and qualification
 
-**No agent is qualified.** The only recorded agent smoke run is from 2026-11-21 and used an earlier, larger Skill bundle; the current four-file bundle has none. The authority is [QUALIFICATION_MATRIX.md](QUALIFICATION_MATRIX.md); the history is in [QUALIFICATION.md](QUALIFICATION.md).
+**No agent is qualified.** The [qualification matrix](QUALIFICATION_MATRIX.md) distinguishes an earlier operator-orchestrated smoke from later agent-recorded observations.
 
 | Target | Status | Evidence and limits |
 |---|---|---|
-| **Claude Code (`2.1.329`, Linux)** | **Experimental Smoke PASS** (operator-orchestrated) | Earlier bundle. Independent human clean-room (`G3`/`G10`) **PENDING**; deep **NOT RUN**. |
+| **Claude Code** | **Experimental observations** | Operator-orchestrated smoke passed on Linux with `2.1.329` and an earlier bundle. An agent recorded a synthetic smoke observation with `2.1.332` on `c3a31d8`. Independent-person and deep qualification remain open. |
+| **OpenAI Codex** | **Experimental observation** | An agent recorded a synthetic smoke observation with CLI `0.172.0` on `c3a31d8`. This was non-interactive and observational only. |
 | **Linux (`ubuntu-24.04`, Python 3.9 and 3.14)** | **Automated Suite PASS** | Deterministic tests in [CI](https://github.com/mmontielpz/ai-sdlc-lite/actions/workflows/ci.yml). These test the tool, not any agent. |
 | **macOS and Windows** | **Deferred / NOT TESTED** | Linux only in the current experimental phase. |
-| **Codex, Copilot CLI, Antigravity** | **Not in V1–V3 scope** | Historical observations and declarations are preserved in [adapters](adapters/README.md). Not verified. |
+| **Copilot CLI, Antigravity** | **Outside the current qualification scope** | See the [adapter declarations](adapters/README.md) for historical evidence and limits. |
 
-No production readiness, benchmark result, token or time saving, or adoption is claimed. No benchmark has been run.
+The `c3a31d8` observations used one non-interactive synthetic task and did not change any qualification row. OD-51 accepted [`9318309`](https://github.com/mmontielpz/ai-sdlc-lite/commit/9318309c895cfc80cbfeae985b00f9346f835dc4) for bounded internal experimental use. The [acceptance record](https://github.com/mmontielpz/ai-sdlc-lite/blob/e49d4fffeeaf750623d86e4a5df61a9640ab0ac8/tasks/AI-SDLC-LITE-OPERATIONAL-READINESS-001/FREEZE_CHECKLIST.md) records the exact commit, wheel and installed manifest.
+
+No benchmark has been run. Efficiency gains, production readiness and external adoption remain unestablished.
 
 ## Documentation
 
 - **Install, verify, upgrade, uninstall:** [Quickstart](docs/QUICKSTART.md)
-- **Daily workflow and agent contract:** [WORKFLOW.md](WORKFLOW.md), [AGENTS.md](AGENTS.md), [TASK.md](TASK.md), [CHECKLIST.md](CHECKLIST.md), [result template](templates/RESULT.md)
+- **Daily workflow and agent contract:** [WORKFLOW.md](WORKFLOW.md), [AGENTS.md](AGENTS.md), [task template](TASK.md), [CHECKLIST.md](CHECKLIST.md), [result template](templates/RESULT.md)
 - **Verification and delivery contracts:** [RESULT_CONTRACT.md](RESULT_CONTRACT.md), [delivery](docs/DELIVERY_CONTRACT.md), [executor](docs/DELIVERY_EXECUTOR.md), [native Git](docs/NATIVE_GIT.md)
-- **Experimental experience journal:** [EXPERIENCE_CONTRACT.md](docs/EXPERIENCE_CONTRACT.md)
+- **Experimental records:** [experience journal](docs/EXPERIENCE_CONTRACT.md), [measurement](docs/MEASUREMENT_CONTRACT.md)
 - **Architecture and vision:** [ARCHITECTURE.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/ARCHITECTURE.md), [VISION.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/VISION.md)
 - **Research:** [agenda](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/RESEARCH_AGENDA.md), [benchmark protocol](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/BENCHMARK_PROTOCOL.md) (no runs), [verification study](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/VERIFICATION_STUDY.md) (synthetic fixtures), [comparison](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/COMPARISON.md) (preliminary)
 - **Direction and history:** [ROADMAP.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/ROADMAP.md), [CHANGELOG.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/CHANGELOG.md), [planning documents](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/product/README.md)

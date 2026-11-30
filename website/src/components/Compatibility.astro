@@ -1,5 +1,5 @@
 ---
-import { agents, anchor, ciPython, claudeSmoke, distribution, revision, version, websiteVersion } from '../lib/compat.mjs';
+import { agents, anchor, ciPython, distribution, revision, version, websiteVersion } from '../lib/compat.mjs';
 import assets from '../data/assets.json';
 import { basePath, repoUrl } from '../lib/links.mjs';
 
@@ -28,10 +28,10 @@ const part = Astro.props.part;
 )}
 {part === 'providers' && (
   <dl class="facts not-content">
-    <div><dt>Anthropic</dt><dd>Its model {claudeSmoke().model} is named in the one recorded Claude Code smoke run.</dd></div>
+    <div><dt>Anthropic</dt><dd>Maker of Claude Code. See the agent evidence above.</dd></div>
     <div><dt>Google</dt><dd>Maker of Antigravity and Gemini CLI. Neither is tested.</dd></div>
     <div><dt>NVIDIA</dt><dd>No record.</dd></div>
-    <div><dt>OpenAI</dt><dd>Maker of Codex, observed once. No model is qualified.</dd></div>
+    <div><dt>OpenAI</dt><dd>Maker of Codex. See the agent evidence above.</dd></div>
   </dl>
 )}
 {part === 'credits' && (

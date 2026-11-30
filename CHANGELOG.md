@@ -4,6 +4,7 @@ This file records notable project changes. Entries under Unreleased are not rele
 
 ## Unreleased
 
+- Public repository consolidation: clarify the observed smoke evidence and accepted internal distribution, simplify the public roadmap, and prepare a draft legacy branch retirement notice with a verified commit-qualified Copilot installation reference.
 - Baseline freeze preparation (documentation and records only; no code change, release or qualification): record one agent-operated live smoke and handoff observation for Claude Code and Codex, offline freeze checks and a local encrypted custody package; update the freeze checklist, operating guidance and qualification notes; fix a broken README link in `WORKFLOW.md`.
 - Operational readiness for internal experimental use (OPERATIONAL-READINESS-001; documentation, one template and a rehearsal script; no framework code change, no live agent run or qualification): `WORKFLOW.md` describes setup, exact-commit delivery, handoff and recovery for Claude Code and observational Codex use, including observed Codex sandbox limits; the Experience contract adds a manual observation procedure with `templates/observations.csv`; custody procedure, live smoke plan and freeze checklist are proposed. Decisions, project state, roadmap, findings and evidence index reconciled with PR #55.
 - Benchmark design (BENCHMARK-DESIGN-001; documentation only, no run, result or framework change): the benchmark protocol now separates provider from methodology comparisons and states arm feasibility, stages, units and controls, a task corpus, measurement limits, a statistical plan and a proposed, unauthorized calibration pilot. Project state, decision register, roadmap and evidence index reconciled with the integration of PR #54.
@@ -57,6 +58,10 @@ This is candidate documentation, not a published version or release date. Human 
 - Phase 05 — Codex Audit & Qualification is the mandatory gate before Phase 06 — Copilot CLI Compatibility. Explicit Codex Skill invocation is demonstrated; automatic startup discovery remains unverified (historically PARTIAL). Phase 06 remains unverified and requires explicit owner authorization.
 
 ## Versioning policy
+
+Current development identity is `2.0.0.dev1` (OD-10). Use Unreleased for current changes. OD-39 establishes `main` as the canonical trunk and separate approval for tagging and publication. The first public version and distribution channel remain open under RG-1 to RG-3.
+
+### Historical versioning proposal
 
 The target first stable release is `1.0.0`; no release or version tag exists yet. Use `0.x.y` for any published development versions and label pre-release versions explicitly, such as `1.0.0-rc.1`.
 
