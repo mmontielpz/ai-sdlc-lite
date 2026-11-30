@@ -204,10 +204,11 @@ def _us(start, end):
     return (delta.days * 86400 + delta.seconds) * 1000000 + delta.microseconds
 
 
-def _recording_slack_us(recorded):
+def _recorded_through(recorded):
     """A truncated clock reading covers one tick at its stated decimal precision."""
     fraction = recorded[:-1].partition('.')[2]
-    return 10 ** (6 - len(fraction)) - 1
+    slack_us = 10 ** (6 - len(fraction)) - 1
+    return _moment(recorded) + datetime.timedelta(microseconds=slack_us)
 
 
 _UNKNOWN = _closed({'unknown': _enum(UNKNOWN_REASONS)})
@@ -365,21 +366,22 @@ def validate_record(record):
     if known and _us(start, end) < 0:
         _fail('invalid_timestamp', 'record.attempt.ended_at')
     recorded = record['provenance']['recorded_at']
-    slack = _recording_slack_us(recorded)
+    recorded_through = _recorded_through(recorded)
     for name, moment in (('started_at', start), ('ended_at', end)):
-        if moment != 'unknown' and _us(moment, recorded) < -slack:
+        if moment != 'unknown' and _moment(moment) > recorded_through:
             _fail('invalid_timestamp', 'record.attempt.' + name)
+    interval_limit = recorded_through if end == 'unknown' else _moment(end)
     for interval in record['timeline']:
         if interval['source'] not in sources:
             _fail('unresolved_reference', 'record.timeline')
         if _us(interval['started_at'], interval['ended_at']) < 0:
             _fail('invalid_timestamp', 'record.timeline')
         if ((start != 'unknown' and _us(start, interval['started_at']) < 0)
-                or _us(interval['ended_at'], recorded if end == 'unknown' else end) < 0):
+                or _moment(interval['ended_at']) > interval_limit):
             _fail('interval_outside_attempt', 'record.timeline')
     decided = record['outcome']['decision']
     if decided and decided['at'] != 'unknown' and (
-            _us(decided['at'], recorded) < -slack
+            _moment(decided['at']) > recorded_through
             or (start != 'unknown' and _us(start, decided['at']) < 0)):
         _fail('invalid_timestamp', 'record.outcome.decision.at')
 
@@ -505,9 +507,8 @@ def _check_delegation(families):
         for ancestor_name in _ancestors(families, name):
             ancestor = families.attempts[ancestor_name]
             start, end = ancestor['attempt']['started_at'], ancestor['attempt']['ended_at']
-            bound = ancestor['provenance']['recorded_at'] if end == 'unknown' else end
-            slack = _recording_slack_us(bound) if end == 'unknown' else 0
-            if any((start != 'unknown' and _us(start, m) < 0) or _us(m, bound) < -slack for m in moments):
+            bound = _recorded_through(ancestor['provenance']['recorded_at']) if end == 'unknown' else _moment(end)
+            if any((start != 'unknown' and _us(start, m) < 0) or _moment(m) > bound for m in moments):
                 _fail('delegation_window', detail)
 
 
@@ -601,6 +602,7 @@ def _check_disjoint(families):
     def inclusive_pair(first, second):
         return first in included_by[second] or second in included_by[first]
 
+    included_refs = {}
     responses, transcripts, windows = {}, {}, []
     for name, record in attempts.items():
         detail = 'input %d' % families.position[name]
@@ -608,9 +610,13 @@ def _check_disjoint(families):
         for ancestor_name in included_by[name]:
             ancestor = attempts[ancestor_name]
             count = ancestor['usage']['model_responses']
-            if (count.get('coverage') == 'complete' and count['value'] == len(ancestor['response_refs'])
-                    and not refs.issubset(ancestor['response_refs'])):
-                _fail('inclusion_conflict', detail)
+            if refs and count.get('coverage') == 'complete':
+                if ancestor_name not in included_refs:
+                    included_refs[ancestor_name] = set(ancestor['response_refs'])
+                known = included_refs[ancestor_name]
+                known.update(refs)
+                if len(known) > count['value']:
+                    _fail('inclusion_conflict', detail)
 
         # Inclusion can share an observation vertically. Siblings contribute separately to the floor.
         for seen, identities, code in ((responses, refs, 'duplicate_response'),
@@ -624,10 +630,13 @@ def _check_disjoint(families):
         if not _has_quantities(record):
             continue
         start, end = record['attempt']['started_at'], record['attempt']['ended_at']
-        # an unknown start cannot be shown disjoint; an unknown end extends to the recording time (a snapshot)
+        # An open snapshot can contain events anywhere within its recording tick.
+        if end == 'unknown':
+            stop = _recorded_through(record['provenance']['recorded_at']) + datetime.timedelta(microseconds=1)
+        else:
+            stop = _moment(end)
         windows.append((datetime.datetime.min if start == 'unknown' else _moment(start),
-                        _moment(record['provenance']['recorded_at'] if end == 'unknown' else end),
-                        families.position[name], name))
+                        stop, families.position[name], name))
     windows.sort()
     for index, (start, end, _position, name) in enumerate(windows):
         for later_start, _end, position, other in windows[index + 1:]:

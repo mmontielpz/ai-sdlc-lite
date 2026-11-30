@@ -191,6 +191,24 @@ class B1Accounting(Case):
         grandchild['response_refs'] = ['two']
         m.validate_set([grandchild, child, parent])
 
+    def test_exact_count_covers_distinct_included_identities_without_root_list(self):
+        parent, child = record(), refs(delegated(), 'x')
+        grand = refs(delegated(parent='a2', attempt_id='a3', started_at=at(2), ended_at=at(3)), 'y')
+        for item in (child, grand):
+            item['usage']['model_responses'] = value(1, coverage='partial')
+        parent['usage']['model_responses'] = value(1)
+        self.refused('inclusion_conflict', m.validate_set, [grand, parent, child])
+        parent['usage']['model_responses'] = value(2)
+        m.validate_set([parent, child, grand])
+
+    def test_open_sibling_window_includes_its_full_recording_tick(self):
+        parent = record()
+        start = '2026-01-01T00:02:00'
+        first = delegated(session_ref='shared', started_at=T0, ended_at='unknown', termination='in_progress')
+        first['provenance']['recorded_at'] = start + 'Z'
+        second = delegated(attempt_id='a3', session_ref='shared', started_at=start + '.2Z', ended_at=start + '.5Z')
+        self.refused('overlapping_attempts', m.validate_set, [parent, first, second])
+
     def test_complete_parent_and_incompatible_included_convention(self):
         parent, child = record(), delegated()
         child['sources'][0]['convention'] = 'other.v1'

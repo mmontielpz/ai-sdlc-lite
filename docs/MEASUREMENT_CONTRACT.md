@@ -95,9 +95,9 @@ A record is **counted** unless `included_in_parent_usage` is true. Separate cont
 - both list as many `response_refs` as they count `model_responses` (and share none); or
 - neither takes usage or cost from a `provider-transcript` source, and both name different, known `session_ref` values. A copied or resumed transcript repeats responses under another session, so a session identifier alone does not separate transcript data.
 
-Windows are half open: one may start when another ends. An unknown start counts as overlapping everything before the end, and an unknown end extends to the recording time.
+Windows are half open: one may start when another ends. An unknown start counts as overlapping everything before the end, and an unknown end covers the full clock tick of the recording time.
 
-`included_in_parent_usage: true` states that the parent's usage and cost already contain the child's. The child is then not added again. A complete parent value stands when the included conventions agree. It must cover all comparable included lower bounds and its complete response list must contain every known included descendant response. A partial or unknown parent value becomes a lower bound of at least the included values, so a known delegated quantity or cost is never dropped. Included values counted differently give `incompatible_sources`.
+`included_in_parent_usage: true` states that the parent's usage and cost already contain the child's. The child is then not added again. A complete parent value stands when the included conventions agree. It must cover all comparable included lower bounds and its complete response count must cover the distinct identities observed throughout the inclusion chain. If it lists its complete set of responses, that set must contain each included descendant response. A partial or unknown parent value becomes a lower bound of at least the included values, so a known delegated quantity or cost is never dropped. Included values counted differently give `incompatible_sources`.
 
 Delegated work that runs outside its parent's window cannot be recorded as delegated.
 
