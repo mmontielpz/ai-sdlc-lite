@@ -1,7 +1,7 @@
-"""Regressions for the seven blocking findings of MEASUREMENT-INDEPENDENT-REVIEW-001 (B1-B7).
+"""Author-maintained regressions for independent measurement reviews 001 and 002 (B1-B8).
 
-The reproductions behind these tests were written by the author from the finding descriptions; the reviewer's own
-script was not available. Every record and transcript here is synthetic."""
+All records and transcripts here are synthetic. Independent reviewer artifacts are held separately.
+"""
 
 import contextlib
 import io
@@ -11,7 +11,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_measurement import (DIGEST, T3, Case, at, extractor, m, outside_repository_directory,  # noqa: E402
+from test_measurement import (DIGEST, T0, T2, T3, Case, at, extractor, m, outside_repository_directory,  # noqa: E402
                               record, value)
 
 PUBLIC = 'PUBLIC'
@@ -171,6 +171,35 @@ class B1Accounting(Case):
         parent['usage']['model_responses'] = value(4, coverage='partial')  # a partial list may omit them
         m.validate_set([parent, child])
 
+    def test_included_siblings_cannot_duplicate_an_observation(self):
+        parent = record()
+        parent['usage']['output_tokens'] = {'unknown': 'not_recorded'}
+        siblings = [delegated(attempt_id=name, session_ref='shared') for name in ('a2', 'a3')]
+        for child in siblings:
+            child['sources'][0]['kind'] = 'provider-transcript'
+        self.refused('duplicate_usage_evidence', m.aggregate, [parent] + siblings)
+        siblings[1]['evidence'][0]['sha256'] = 'd' * 64
+        self.refused('overlapping_attempts', m.aggregate, [parent] + siblings)
+
+    def test_exact_response_list_includes_indirect_descendants(self):
+        parent = refs(record(), 'one', 'two', 'three', 'four')
+        child = delegated()
+        grandchild = delegated(parent='a2', attempt_id='a3', started_at=at(2), ended_at=at(3))
+        grandchild['response_refs'] = ['different']
+        grandchild['usage']['model_responses'] = value(1)
+        self.refused('inclusion_conflict', m.validate_set, [grandchild, child, parent])
+        grandchild['response_refs'] = ['two']
+        m.validate_set([grandchild, child, parent])
+
+    def test_complete_parent_and_incompatible_included_convention(self):
+        parent, child = record(), delegated()
+        child['sources'][0]['convention'] = 'other.v1'
+        group = self.only_group([parent, child])
+        metric = group['metrics']['output_tokens']
+        self.assertEqual(metric['status'], 'incompatible_sources')
+        self.assertNotIn('total', metric)
+        self.assertEqual(group['per_accepted_unit']['output_tokens'], {'status': 'unknown'})
+
     def test_b1f_known_delegated_cost_is_never_suppressed(self):
         parent = live()
         child = billed(delegated(builder=live), 9)
@@ -329,9 +358,21 @@ class B4Comparability(Case):
             families += [live(name, task_id='task-%d' % index),
                          delegated(name, builder=live, attempt_id='c%d' % index, task_id='task-%d' % index,
                                    models=[model])]
+        for item in families:
+            item['conditions']['topology'] = 'multi-agent'
         group = self.only_group(families)
         self.assertEqual(group['ineligible_reasons'], ['mixed_delegated_conditions'])
         self.assertEqual(len(group['delegated_profiles']), 2)
+
+    def test_single_agent_arm_discloses_delegation_conflict(self):
+        parent, child = live(), delegated(builder=live)
+        self.assertTrue(self.only_group([parent])['structurally_eligible'])
+        for records in ([parent, child], [parent]):
+            if len(records) == 1:
+                parent['usage']['subagents'] = value(1, coverage='partial')
+            group = self.only_group(records)
+            self.assertFalse(group['structurally_eligible'])
+            self.assertIn('topology_conflict', group['ineligible_reasons'])
 
     def test_b4d_concurrent_capture_must_be_declared(self):
         self.assertEqual(m.new_record('t', 'a', 'internal', T3)['provenance']['capture'], 'unknown')
@@ -417,6 +458,23 @@ class B6Timeline(Case):
         self.refused('delegation_window', m.validate_set, [record(), child])
         grandchild = delegated(parent='a2', attempt_id='a3', started_at=at(5), ended_at=at(6))
         self.refused('delegation_window', m.validate_set, [record(), delegated(), grandchild])
+
+    def test_recording_clock_precision_bounds_attempts_and_decisions(self):
+        item = record(disposition='pending', started_at=T0, ended_at=T0)
+        clock = '2026-01-01T00:00:01'
+        item['provenance']['recorded_at'] = clock + '.100Z'
+        for suffix in ('.100999Z', '.101000Z', '.900Z'):
+            item['attempt']['ended_at'] = clock + suffix
+            if suffix == '.100999Z':
+                m.validate_record(item)
+            else:
+                self.invalid('invalid_timestamp', item)
+        item['provenance']['recorded_at'] = clock + 'Z'
+        m.validate_record(item)
+        accepted = record()
+        accepted['provenance']['recorded_at'] = T2[:-1] + '.000000Z'
+        accepted['outcome']['decision']['at'] = T2[:-1] + '.000001Z'
+        self.invalid('invalid_timestamp', accepted)
 
     def test_b6_open_attempts_are_not_compared_with_elapsed_time(self):
         item = record(disposition='pending', ended_at='unknown', termination='in_progress')
@@ -526,6 +584,16 @@ class B7Confidentiality(Case):
         public = self.save('s.json', record())
         self.assertEqual(self.run_main('aggregate', public)[0], 0)
         self.assertEqual(self.run_main('export', '--out', work / 'public.csv', public)[0], 0)
+
+
+class B8ImportProvenance(Case):
+    def test_known_quantity_needs_a_fragment_local_source(self):
+        fragment = extract(data(reply(at(1), 'r')), final=True)
+        fragment.update(attempt={}, sources=[], usage={'tool_calls': value(30)})
+        base = record()
+        base['classification'] = 'internal'
+        self.refused('unresolved_reference', m.import_fragment, base, fragment)
+        self.assertIn('unknown', base['usage']['tool_calls'])
 
 
 if __name__ == '__main__':

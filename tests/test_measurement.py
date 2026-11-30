@@ -326,6 +326,7 @@ class ModesAndOutcomes(Case):
         child = record('a2', disposition='pending', execution_mode='live', session_ref='shared', unit_id='unknown',
                        parent_attempt_id='a1', included_in_parent_usage=True)
         for item in (parent, child):
+            item['conditions']['topology'] = 'multi-agent'
             item['classification'], item['task']['spec_sha256'] = 'internal', DIGEST
         self.assertTrue(self.only_group([parent, child])['structurally_eligible'])
         child['provenance']['capture'] = 'retrospective'

@@ -204,7 +204,10 @@ def _us(start, end):
     return (delta.days * 86400 + delta.seconds) * 1000000 + delta.microseconds
 
 
-_CLOCK_SLACK_US = 999999  # a recording clock may state whole seconds only
+def _recording_slack_us(recorded):
+    """A truncated clock reading covers one tick at its stated decimal precision."""
+    fraction = recorded[:-1].partition('.')[2]
+    return 10 ** (6 - len(fraction)) - 1
 
 
 _UNKNOWN = _closed({'unknown': _enum(UNKNOWN_REASONS)})
@@ -362,8 +365,9 @@ def validate_record(record):
     if known and _us(start, end) < 0:
         _fail('invalid_timestamp', 'record.attempt.ended_at')
     recorded = record['provenance']['recorded_at']
+    slack = _recording_slack_us(recorded)
     for name, moment in (('started_at', start), ('ended_at', end)):
-        if moment != 'unknown' and _us(moment, recorded) < -_CLOCK_SLACK_US:
+        if moment != 'unknown' and _us(moment, recorded) < -slack:
             _fail('invalid_timestamp', 'record.attempt.' + name)
     for interval in record['timeline']:
         if interval['source'] not in sources:
@@ -375,7 +379,7 @@ def validate_record(record):
             _fail('interval_outside_attempt', 'record.timeline')
     decided = record['outcome']['decision']
     if decided and decided['at'] != 'unknown' and (
-            _us(decided['at'], recorded) < -_CLOCK_SLACK_US
+            _us(decided['at'], recorded) < -slack
             or (start != 'unknown' and _us(start, decided['at']) < 0)):
         _fail('invalid_timestamp', 'record.outcome.decision.at')
 
@@ -501,8 +505,8 @@ def _check_delegation(families):
         for ancestor_name in _ancestors(families, name):
             ancestor = families.attempts[ancestor_name]
             start, end = ancestor['attempt']['started_at'], ancestor['attempt']['ended_at']
-            bound, slack = ((ancestor['provenance']['recorded_at'], _CLOCK_SLACK_US) if end == 'unknown'
-                            else (end, 0))
+            bound = ancestor['provenance']['recorded_at'] if end == 'unknown' else end
+            slack = _recording_slack_us(bound) if end == 'unknown' else 0
             if any((start != 'unknown' and _us(start, m) < 0) or _us(m, bound) < -slack for m in moments):
                 _fail('delegation_window', detail)
 
@@ -554,14 +558,11 @@ def _quantity_getters():
     return [_usage_getter(name) for name in USAGE_METRICS] + [_cost_getter(basis) for basis in COST_BASES]
 
 
-def _included(families, name, ancestor):
-    """True when `ancestor` states, link by link, that its quantities include those of `name`."""
-    while name != ancestor:
-        attempt = families.attempts[name]['attempt']
-        if not attempt['included_in_parent_usage']:
-            return False
-        name = attempt['parent_attempt_id']
-    return True
+def _inclusive_ancestors(families, name):
+    """Ancestors whose accounting includes this record through an unbroken inclusion chain."""
+    while families.attempts[name]['attempt']['included_in_parent_usage']:
+        name = families.attempts[name]['attempt']['parent_attempt_id']
+        yield name
 
 
 def _has_quantities(record):
@@ -595,30 +596,33 @@ def _separate(first, second):
 def _check_disjoint(families):
     """Refuse a response, a transcript window or an unbounded overlap that would be counted twice."""
     attempts = families.attempts
-    owners = {}
-    for name in sorted(attempts, key=families.position.get):
-        for ref in attempts[name]['response_refs']:
-            for other in owners.setdefault(ref, []):
-                if not (_included(families, name, other) or _included(families, other, name)):
-                    _fail('duplicate_response', 'input %d' % families.position[name])
-            owners[ref].append(name)
+    included_by = {name: set(_inclusive_ancestors(families, name)) for name in attempts}
+
+    def inclusive_pair(first, second):
+        return first in included_by[second] or second in included_by[first]
+
+    responses, transcripts, windows = {}, {}, []
     for name, record in attempts.items():
-        # a parent that lists every response it counts must list those of the records it says it includes
-        attempt = record['attempt']
-        if attempt['included_in_parent_usage']:
-            parent = attempts[attempt['parent_attempt_id']]
-            if (_responses_listed(parent) and parent['usage']['model_responses']['coverage'] == 'complete'
-                    and not set(record['response_refs']) <= set(parent['response_refs'])):
-                _fail('inclusion_conflict', 'input %d' % families.position[name])
-    counted = [name for name, record in attempts.items()
-               if not record['attempt']['included_in_parent_usage'] and _has_quantities(record)]
-    transcripts, windows = {}, []
-    for name in sorted(counted, key=families.position.get):
-        record = attempts[name]
         detail = 'input %d' % families.position[name]
-        for digest in set(_transcript_digests(record)) - {'unknown'}:
-            if transcripts.setdefault(digest, name) != name:
-                _fail('duplicate_usage_evidence', detail)
+        refs = set(record['response_refs'])
+        for ancestor_name in included_by[name]:
+            ancestor = attempts[ancestor_name]
+            count = ancestor['usage']['model_responses']
+            if (count.get('coverage') == 'complete' and count['value'] == len(ancestor['response_refs'])
+                    and not refs.issubset(ancestor['response_refs'])):
+                _fail('inclusion_conflict', detail)
+
+        # Inclusion can share an observation vertically. Siblings contribute separately to the floor.
+        for seen, identities, code in ((responses, refs, 'duplicate_response'),
+                                       (transcripts, set(_transcript_digests(record)) - {'unknown'},
+                                        'duplicate_usage_evidence')):
+            for identity in identities:
+                owners = seen.setdefault(identity, [])
+                if any(not inclusive_pair(name, other) for other in owners):
+                    _fail(code, detail)
+                owners.append(name)
+        if not _has_quantities(record):
+            continue
         start, end = record['attempt']['started_at'], record['attempt']['ended_at']
         # an unknown start cannot be shown disjoint; an unknown end extends to the recording time (a snapshot)
         windows.append((datetime.datetime.min if start == 'unknown' else _moment(start),
@@ -629,7 +633,7 @@ def _check_disjoint(families):
         for later_start, _end, position, other in windows[index + 1:]:
             if later_start >= end and later_start != start:
                 break
-            if not _separate(attempts[name], attempts[other]):
+            if not inclusive_pair(name, other) and not _separate(attempts[name], attempts[other]):
                 _fail('overlapping_attempts', 'input %d' % position)
 
 
@@ -654,14 +658,16 @@ def _effective(families, name, getter):
     below = [entry for child in children for entry in [_effective(families, child, getter)] if entry is not None]
     if not below:
         return own
-    if own is not None and own[1] == 'complete':
-        if own[2].lower() not in UNDECLARED_CONVENTIONS and sum(
-                _floor(families, child, getter, own[2]) for child in children) > own[0]:
+    complete = own is not None and own[1] == 'complete'
+    if complete and own[2].lower() not in UNDECLARED_CONVENTIONS:
+        comparable_floor = sum(_floor(families, child, getter, own[2]) for child in children)
+        if comparable_floor > own[0]:
             _fail('inclusion_conflict', 'input %d' % families.position[name])
-        return own
     conventions = {entry[2] for entry in below} | ({own[2]} if own else set())
     if len(conventions) > 1 or None in conventions:
         return (0, 'partial', None)
+    if complete:
+        return own
     floor = sum(entry[0] for entry in below)
     return (max(floor, own[0]) if own else floor, 'partial', conventions.pop())
 
@@ -820,6 +826,8 @@ def _ineligible(families, key, roots, members, unverified):
         ('unverified_delegated_conditions', any(
             any(r['attempt'][field] in ('unknown', []) for field in DELEGATE_FIELDS + ('started_at', 'ended_at'))
             for r in delegated)),
+        ('topology_conflict', key['topology'] == 'single-agent' and (bool(delegated) or any(
+            r['usage']['subagents'].get('value', 0) > 0 for r in records))),
         ('mixed_delegated_conditions', len(profiles) > 1),
         ('unverified_conditions', bool(unverified)),
     )
@@ -977,9 +985,12 @@ def import_fragment(record, fragment):
         if current not in ('unknown', []) and current != value:
             _fail('import_conflict', 'fragment.attempt.' + field)
         merged['attempt'][field] = value
+    local_sources = {source['id'] for source in fragment['sources']}
     for name, measure in fragment['usage'].items():
         if 'unknown' in measure:
             continue
+        if measure['source'] not in local_sources:
+            _fail('unresolved_reference', 'fragment.usage.' + name)
         if 'unknown' not in merged['usage'][name]:
             _fail('import_conflict', 'fragment.usage.' + name)
         merged['usage'][name] = measure

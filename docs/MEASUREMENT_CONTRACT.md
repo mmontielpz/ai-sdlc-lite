@@ -23,7 +23,7 @@ Exit 0 is success. Exit 2 is a refusal: `MEASUREMENT-INVALID: <code> (<input pos
 - **Closed schema.** Every field is required unless marked optional below; an unrecognised field is refused. The code in `ai_sdlc/measurement.py` is the validator.
 - **No content.** Strings are enums, digests, timestamps or identifiers matching `[A-Za-z0-9][A-Za-z0-9._+-]{0,95}`. There is no free-text field and an identifier cannot hold a path, a sentence or an email address. An identifier can still hold a sensitive name or a token-like string: choose non-sensitive values.
 - **Integers only.** Money is an integer number of millionths of a US dollar. Durations are milliseconds.
-- **Timestamps** are UTC, `YYYY-MM-DDTHH:MM:SS[.ffffff]Z`, or `unknown` where allowed.
+- **Timestamps** are UTC, `YYYY-MM-DDTHH:MM:SS[.ffffff]Z`, or `unknown` where allowed. A truncated recording clock covers only its stated tick (one second without a fraction, one millisecond with three decimal places).
 
 ### Quantities: unknown is not zero
 
@@ -84,20 +84,20 @@ Across the records of one command:
 | `delegation_conflict`, `unresolved_parent` | a cycle; a missing parent; a delegated record whose conditions or task differ from its parent, with another unit, or another known framework revision |
 | `delegation_window` | a delegated start, end or interval outside any ancestor's window (an open ancestor ends at its recording time) |
 | `duplicate_response` | one response reference in two records, unless one is stated to be included in the other |
-| `duplicate_usage_evidence` | one transcript window digest behind the usage of two counted records |
-| `overlapping_attempts` | two counted records, **related or not**, in overlapping windows without an accounting boundary (see below) |
+| `duplicate_usage_evidence` | one transcript window digest shared outside a single inclusive ancestor chain, including between siblings |
+| `overlapping_attempts` | two records in overlapping windows without an accounting boundary or an inclusive ancestor relationship (see below) |
 | `inclusion_conflict` | a complete parent quantity below comparable included quantities; a parent with a complete response list that omits an included record's responses |
 
 ### Accounting boundaries and delegation
 
-A record is **counted** unless `included_in_parent_usage` is true. Two counted records with any known usage or cost whose windows overlap are accepted only if either:
+A record is **counted** unless `included_in_parent_usage` is true. Separate contributions, including siblings used to compute a lower bound, must have disjoint accounting. For overlapping records with known usage or cost, except when one includes the other through an unbroken chain, this requires either:
 
 - both list as many `response_refs` as they count `model_responses` (and share none); or
 - neither takes usage or cost from a `provider-transcript` source, and both name different, known `session_ref` values. A copied or resumed transcript repeats responses under another session, so a session identifier alone does not separate transcript data.
 
 Windows are half open: one may start when another ends. An unknown start counts as overlapping everything before the end, and an unknown end extends to the recording time.
 
-`included_in_parent_usage: true` states that the parent's usage and cost already contain the child's. The child is then not added again. A complete parent value stands, and must not be below included values counted the same way. A partial or unknown parent value becomes a lower bound of at least the included values, so a known delegated quantity or cost is never dropped. Included values counted differently give `incompatible_sources`.
+`included_in_parent_usage: true` states that the parent's usage and cost already contain the child's. The child is then not added again. A complete parent value stands when the included conventions agree. It must cover all comparable included lower bounds and its complete response list must contain every known included descendant response. A partial or unknown parent value becomes a lower bound of at least the included values, so a known delegated quantity or cost is never dropped. Included values counted differently give `incompatible_sources`.
 
 Delegated work that runs outside its parent's window cannot be recorded as delegated.
 
@@ -118,7 +118,7 @@ With one unit per task the two agree and correspond to the protocol's "per accep
 
 `aggregate` groups root attempts only when study, framework and revision, governance, topology, experience, mode, session, provider, agent, version, models, platform, configuration, baseline state, capture method and synthetic status all match. A group with any unknown condition is `comparability: unverified`.
 
-`structurally_eligible` is true only for live, non-synthetic, non-observational groups with no unknown condition, in which every record, delegated ones included, declares `concurrent` capture, a known specification digest, start revision and baseline state, and has no failed evidence integrity; every root names its unit; every delegated record states its provider, agent, version, models, platform, configuration, framework revision and window; and the attempts that delegated used the same delegated profiles (listed in `delegated_profiles`). `ineligible_reasons` names each failure. **Structural eligibility is not scientific qualification** (`scientific_qualification: not_assessed`): pre-registration, independent acceptance, task coverage across arms and repetition rules still apply and are not checked.
+`structurally_eligible` is true only for live, non-synthetic, non-observational groups with no unknown condition, in which every record, delegated ones included, declares `concurrent` capture, a known specification digest, start revision and baseline state, and has no failed evidence integrity; every root names its unit; a single-agent arm has no delegated record or observed subagent; every delegated record states its provider, agent, version, models, platform, configuration, framework revision and window; and the attempts that delegated used the same delegated profiles (listed in `delegated_profiles`). `ineligible_reasons` names each failure. **Structural eligibility is not scientific qualification** (`scientific_qualification: not_assessed`): pre-registration, independent acceptance, task coverage across arms and repetition rules still apply and are not checked.
 
 - **All attempts count**, including rejected, failed, interrupted, abandoned and pending ones. A group with pending attempts is `provisional`.
 - Each quantity reports `known`, `unknown`, `partial` and a `status`: `complete` (with `total`), `lower_bound` (with `known_sum`), `unknown`, `incompatible_sources` (different counting conventions are never added) or `unknown_convention` (a convention of `unknown`, `unspecified` or `none`). The last two give no number.
@@ -135,7 +135,7 @@ Records and their evidence keep their classification. A `synthetic` or `public-o
 
 ## Importing provider data
 
-`measure import` merges a fragment (`ai-sdlc-measurement-fragment/1`: `schema`, `recorded_at`, `attempt`, `usage`, `response_refs`, `limitations`, `sources`, `evidence`) into a record. A fragment must carry evidence, and its sources may cite only that evidence. It fills unknown facts only; a differing known fact is `import_conflict`. Adding evidence lowers `verified` integrity to `partial`.
+`measure import` merges a fragment (`ai-sdlc-measurement-fragment/1`: `schema`, `recorded_at`, `attempt`, `usage`, `response_refs`, `limitations`, `sources`, `evidence`) into a record. Each known imported quantity must name a source in the fragment, and each such source must cite evidence in the fragment. Reuse of a source identifier from the destination alone is refused. It fills unknown facts only; a differing known fact is `import_conflict`. Adding evidence lowers `verified` integrity to `partial`.
 
 Provider extraction is kept outside this contract. For Claude Code, the source repository holds `adapters/agents/claude-code/extract_usage.py` (not part of the wheel). It reads **one explicitly named transcript** and writes no message or tool content.
 
