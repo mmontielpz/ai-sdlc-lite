@@ -83,7 +83,9 @@ test('keyboard: skip link, installation tabs and verification outcome', async ({
   await first.focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Codex' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel', { name: 'Codex' })).toContainText('Not verified.');
+  const codex = page.getByRole('tabpanel', { name: 'Codex' });
+  await expect(codex).toContainText('An agent recorded a non-interactive synthetic smoke');
+  await expect(codex).toContainText('Interactive discovery and permissions are unverified.');
 
   const blocked = page.getByRole('radio', { name: 'Blocked' });
   await expect(blocked).toBeChecked();
