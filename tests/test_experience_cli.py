@@ -176,6 +176,10 @@ class CompatibilityAndPackaging(ExperienceCliCase):
         version_lines = [line for line in lines if line.lstrip().startswith('--version')]
         self.assertEqual(len(version_lines), 1)
         added += version_lines
+        # MEASUREMENT-FOUNDATION-001 added exactly one more usage line, for measure.
+        measure_lines = [line for line in lines if line.lstrip().startswith('measure ')]
+        self.assertEqual(len(measure_lines), 1)
+        added += measure_lines
         self.assertEqual(''.join(line for line in lines if line not in added), BASELINE_USAGE)
         self.assertEqual(self.run_cli('--help')[1], cli.USAGE)
 

@@ -6,6 +6,7 @@ Commands:
   status [--repo PATH]                read-only description of a repository's HEAD and active task pointer
   adapter list|validate|matrix        read-only provider adapter declarations (declarative; nothing is executed)
   init --repo PATH                   offline Skill preview; --apply writes, --check verifies local integrity
+  measure new|import|validate|...    offline measurement records (EXPERIMENTAL; writes only a named new file)
 
 Boundaries (honest):
   * This CLI wraps the verifier; it adds no verification logic. The verifier detects after the fact and
@@ -56,6 +57,7 @@ USAGE = (
     '  result-template --repo PATH --out F [--baseline-record F] generate fail-closed result.json template\n'
     '  init --repo PATH            preview offline Skill setup; --apply to write; --check to verify\n'
     '  experience validate --journal F  EXPERIMENTAL offline Experience journal check (read-only)\n'
+    '  measure new|import|validate|aggregate|export  EXPERIMENTAL offline measurement records\n'
     '  --version                    print the installed CLI version\n'
 )
 HEX = frozenset('0123456789abcdef')
@@ -409,6 +411,9 @@ def main(argv=None):
     if command == 'experience':
         from ai_sdlc import experience  # lazy: no other command imports the Experience modules
         return experience.main(rest)
+    if command == 'measure':
+        from ai_sdlc import measurement  # lazy: no other command imports it
+        return measurement.main(rest)
     _err(f'ai_sdlc: unknown command {command!r}')
     sys.stderr.write(USAGE)
     return 2
