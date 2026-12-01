@@ -4,27 +4,29 @@ Use one bounded task at a time. This guide helps a human and an agent navigate t
 
 ## Daily workflow at a glance
 
-`Task -> Gate 1 (plan approval) -> Implementation -> Evidence -> Verify -> Gate 2 (human acceptance)`
+`Gate 1 (authorize) -> implement, test, self-review, correct, push -> verify -> Gate 2 (accept SHA) -> merge and close`
 
-### Execution Workflow & Human Approval Gates (D03)
+Two ordinary human decisions; internal checkpoints are automated controls ([autonomy between the two gates](#autonomy-between-the-two-gates)).
 
-```mermaid
-flowchart LR
-  T["Task + Baseline"] --> G1{"Gate 1: Human Approves Plan?"}
-  G1 -- "Yes" --> IMP["Agent Implements in Scope"]
-  IMP --> EV["External Evidence (out.txt, result.json)"]
-  EV --> VER["ai-sdlc verify (T1/T2 Scope & Digests)"]
-  VER --> RERUN["Human Re-runs Checks + Inspects Diff"]
-  RERUN --> G2{"Gate 2: Human Accepts?"}
-```
-
-1. **Task & Gate 1:** State the bounded task; inspect read-only and approve the plan + checks once before editing.
-2. **Baseline (required for `PASS`):** Before edits, capture `ai-sdlc baseline --repo . --out /outside/baseline.json`, ideally by the person, where the agent does not write.
-3. **Implement & Capture Evidence:** Edit only approved paths, run checks, and write test output (`out.txt`) outside the repository.
-4. **Verify:** Run `ai-sdlc verify --repo . --result /outside/result.json --baseline-record /outside/baseline.json` (add `ai-sdlc seal` + `--evidence-manifest` when hash sealing is required).
-5. **Gate 2:** Report the `verify` outcome and diff; stop for human acceptance.
+1. **Gate 1:** the owner approves the mission, scope, constraints, checks and the authority granted. An explicit brief can be plan and approval together; ask first only when it is materially ambiguous.
+2. **Baseline (required for `PASS`):** before edits, capture `ai-sdlc baseline --repo . --out /outside/baseline.json` once: by the operator, or by the agent when delegated (then it is unauthenticated).
+3. **Work:** implement and check inside scope, correcting defects without further approval. Keep evidence outside the repository.
+4. **Verify:** run `ai-sdlc verify --repo . --result /outside/result.json --baseline-record /outside/baseline.json` (add `ai-sdlc seal` + `--evidence-manifest` when hash sealing is required) and the agreed checks on the final revision.
+5. **Gate 2:** report one handoff and stop. The owner accepts or rejects the identified revision.
 
 - **Lightweight delivery-boundary mode:** For small self-contained changes where full ceremony is unnecessary, use `ai-sdlc baseline` → bounded work → `ai-sdlc result-template` → `ai-sdlc seal` (optional) → `ai-sdlc verify` while keeping Gate 1 approval and Gate 2 human acceptance intact.
+
+## Autonomy between the two gates
+
+| Control | Grants | Never grants |
+| --- | --- | --- |
+| Gate 1 | In-scope edits, checks and self-correction; commit and ordinary push to the named mission branch and a draft pull request, where the brief lists them; the stated budget | Merge, force push, deletion, release, deployment, visibility change, dependency, paid or live use, destructive action, other repositories |
+| Gate 2 | Acceptance of one exact SHA, and its guarded merge and closure unless the owner withholds merge | Release, deployment, or any later commit |
+| Automated controls (CI, scope verification, secret screen, budget warning, push confirmation) | Nothing: they stop or inform | Acceptance |
+
+Authority not written in Gate 1 is not granted. Proceed without asking on planning, implementation choices in scope, tests, defects the agent introduced and documentation. Escalate, with the work already preserved, for: a scope or material approach change; authority not granted; a safety invariant or required check that cannot hold; uncertainty that changes the outcome; conflicting instructions; the same failure after two retries; or an exhausted time, token or explicitly hard budget. Size limits only warn unless Gate 1 marks them hard. Never weaken a check.
+
+At each meaningful state, and before any stop, screen, commit and push where granted, then confirm the remote SHA with `git ls-remote`. Keep PARTIAL, BLOCKED and rejected work. Before handoff, read the full diff against every criterion, test risky behavior with a negative case, and fix what fails. Self-review is not independent review; require separate review only when Gate 1 names it for the risk. Widen Gate 1 grants only by owner decision for a project, from accepted missions. Git, CI and files carry the state, so any provider or a new session can resume.
 
 ## Evidence custody and result artifacts
 
@@ -40,6 +42,16 @@ With an AI Coding Agent, choose the smallest useful vertical slice: one observab
 Apply Bound → Observe → Verify within each slice, then use user or reviewer feedback to choose the next slice. Keep checks proportionate to risk and maturity without weakening agreed criteria. Optimize for Outcome first, Time second, Tokens third; avoid infrastructure or documentation that does not help deliver or assess the slice.
 
 A technically verified PoC, Prototype, or Pilot is not automatically production-ready. State the maturity and limits of the delivered increment. Production readiness is a separate decision about its intended use; technical PASS and human acceptance of the increment do not establish it or authorize deployment. This distinction adds no mandatory phase or approval gate.
+
+## Minimum Sufficient Engineering
+
+Use the least that reliably does the job, without weakening correctness, safety, recoverability or human authority. This extends [Deliver one useful increment](#deliver-one-useful-increment) and adds no phase, record or gate.
+
+- **KISS, YAGNI, DRY; avoid over-engineering:** the simplest design that meets the agreed criteria, one source of truth, and reuse of existing tools. Add framework or project code only after real use shows that plain Git and existing automation are insufficient.
+- **Deterministic first:** where a script, test or tool can decide, run it before spending model reasoning.
+- **Minimum sufficient testing:** choose checks by risk and impact: fast local checks, impact-based regression, full regression in CI, qualification when required. Never remove or silently skip a check to save time; agreed checks still apply.
+- **Minimum sufficient reporting:** state the outcome, evidence links, limits and next decision. Link instead of copying; keep unavailable facts UNKNOWN.
+- **Zero local-only work at checkpoints; preservation is not acceptance:** push each checkpoint where Gate 1 grants it, otherwise say what exists only locally. A pushed branch, draft pull request or passing check grants no merge, release or Gate 2 approval.
 
 ## 1. Bound the task
 
@@ -71,25 +83,17 @@ Reuse the existing [RESULT.md evidence fields](templates/RESULT.md#acceptance-ev
 
 ## 2. Approve the plan
 
-The human explicitly approves the identified task revision and plan. Record the approval reference. An approved mission brief may serve as the contract; do not ask the human to repeat approval that already covers the work. Resolve instruction conflicts before affected implementation.
+The human explicitly approves the identified task revision and plan. Record the approval reference. An approved mission brief may serve as the contract; do not ask the human to repeat approval that already covers the work. Resolve instruction conflicts before affected implementation. Suggested decision:
 
-Suggested decision:
-
-> I approve task <ID>, revision <revision>, and the proposed plan and checks. Implement within those boundaries, record actual evidence, and stop for human acceptance. No release action is authorized.
+> I approve task <ID>, revision <revision>, its scope, constraints and checks. Work autonomously within them; commit and push to <mission branch> and keep a draft pull request; stop at Gate 2. No merge or release.
 
 ## 3. Observe implementation
 
 The agent implements only the approved scope and records actual changes, check attempts, failures, and limitations in the named result record. Stop affected work for scope growth, material approach changes, conflicting instructions, unexpected changes to files needed for editing, unavailable required permissions, or verification that cannot be completed within the approved plan. Preserve evidence and obtain a revised decision instead of weakening checks.
 
-Keep Outcome-first · Time-conscious · Token-aware: prioritize verified delivery, then end-to-end time and human effort, then available token observations. Use existing tools; do not add measurement infrastructure to chase missing counters.
-
 ### Timeboxed BOV micro-cycles
 
-Break approved implementation into observable micro-slices. Each cycle has one concrete objective and one verification criterion. Default target: **3 minutes**; maximum budget: **5 minutes per cycle**. The approved task may choose a shorter target or maximum and states its total execution budget. If no total budget is given, declare the bounded execution window used rather than inventing owner authorization or claiming a full-task measurement. Finish early when the criterion is met; do not wait merely to fill a timebox.
-
-One initial human plan approval covers all in-scope micro-slices. After approval, implement, inspect, test, correct and retest within those boundaries without repeated BOV approvals. Reuse existing context, scripts and still-valid evidence; prefer small verification steps over unnecessary repeated reads, whole-suite runs or browser sessions. CLI tool permissions, workspace access and sandbox restrictions remain separate and must not be bypassed.
-
-After every cycle, report this checkpoint and proceed to the next approved action when safe:
+Optional: use only when Gate 1 asks for timeboxing. Each cycle then has one objective and one check, with a default target of **3 minutes** and a maximum of **5 minutes per cycle** (the task may set shorter ones and states its total budget). One initial human plan approval covers all in-scope micro-slices. Record this checkpoint in the existing [result fields](templates/RESULT.md), measuring time from recorded boundaries or UNKNOWN; do not send it as a request:
 
 ```text
 MICRO-SLICE: N
@@ -101,11 +105,9 @@ NEXT: next bounded action
 RISKS: new or unchanged
 ```
 
-Measure elapsed wall time from recorded start/end boundaries, including work and waiting within that window; otherwise use UNKNOWN. Identify the measurement window separately from full task time and active agent time. Reuse the existing [RESULT.md evidence and observations fields](templates/RESULT.md) for checkpoints, commands, outcomes, attempts and remaining budget; no new mandatory record is required.
+Timing is **advisory**, not an enforced timeout, unless the execution tool provides and verifies that enforcement. At a budget boundary, do not start more work under it; keep outstanding work PARTIAL or BLOCKED, and do not kill a running operation in a way that corrupts files or leaves uncontrolled children.
 
-Timing is **advisory**, not an enforced timeout, unless the execution tool provides and verifies that enforcement. State enforcement availability and never imply that a prompt, elapsed-time check or yielded tool call terminates a process. At the cycle or total-budget boundary, report a checkpoint and do not start more work under that expired budget. Keep outstanding work PARTIAL or BLOCKED. For an already running operation, report its state and use only a known safe completion/cancellation procedure; do not kill it in a way that corrupts files or leaves uncontrolled children. If no safe procedure is available, stop issuing work and report the enforcement limitation and pending process.
-
-Stop after **two unsuccessful retries of the same failure**: the original failed attempt plus two failed retries is three failed attempts. Record each attempt; do not reset the count by crossing cycle boundaries or rerun an unchanged failing command without a reason. Also stop for scope expansion, new risks, dependencies, required permissions or privileged actions outside existing explicit authorization. Do not weaken agreed checks to fit a timebox. Checkpoints add visibility, not approval gates. Final human delivery acceptance remains separate and PENDING until explicitly given; no commit, push, deployment or release is implied.
+With or without timeboxing, stop after **two unsuccessful retries of the same failure**: the original attempt plus two retries is three failed attempts. Record each; do not reset the count or rerun an unchanged failing command without a reason. Do not weaken agreed checks to fit a budget. Final human delivery acceptance remains separate and PENDING until explicitly given; no merge, deployment or release is implied.
 
 ## Zero-friction defaults for small tasks
 
@@ -117,15 +119,13 @@ A plain developer request can serve as the bounded task. A missing `.ai-sdlc-lit
 
 **Context loading (progressive).** At session start load only the project's own instructions, the installed Skill entry, the checkpoint if one exists, and `ai-sdlc status`; load the active `TASK.md` and `RESULT.md` when a task exists. Load on demand: sections of this workflow (reconnaissance, micro-cycles, bounded autonomy), [RESULT_CONTRACT.md](RESULT_CONTRACT.md) when writing `result.json`, [SECURITY.md](SECURITY.md) for permission questions. Treat the roadmap, qualification and decision history, changelog and earlier task records as historical and read them only when the task needs them. The framework files bundled under the Skill are reference material, not required reading. Keep framework methodology, project instructions, active task context and historical evidence separate.
 
-**Checkpoint (optional for small tasks; use it for multi-session or interrupted work).** A replace-in-place Markdown file of at most 50 lines, by default `.ai-sdlc-lite/CHECKPOINT.md` in the project, with these fields: as-of date (do not copy branch or HEAD; run `ai-sdlc status`); pinned baseline SHA; last verified base (the SHA the work was verified against plus the task id, never the hash of the commit that contains the checkpoint); active task (id, revision, `TASK.md` path); gate states copied from the approval evidence; blockers; pending decision IDs; the next authorized action in one sentence; references. It holds pointers only, never decisions, qualification results or history (history lives in Git). Update it at a gate decision, an interruption or hand-off, and when a blocker or pending decision changes. A checkpoint update is a change like any other: list the file in the task's allowed paths and verify it. Do not update it after Gate 2 to avoid verification; use a separate scoped task. On resume read the checkpoint, `TASK.md`, `RESULT.md` and `ai-sdlc status`; if they disagree, Git and the approval evidence win and the checkpoint is rewritten.
+**Checkpoint (optional for small tasks; use it for multi-session or interrupted work).** When work is on a pull-request branch, pushed commits and the pull request description replace this file. A replace-in-place Markdown file of at most 50 lines, by default `.ai-sdlc-lite/CHECKPOINT.md` in the project, with these fields: as-of date (do not copy branch or HEAD; run `ai-sdlc status`); pinned baseline SHA; last verified base (the SHA the work was verified against plus the task id, never the hash of the commit that contains the checkpoint); active task (id, revision, `TASK.md` path); gate states copied from the approval evidence; blockers; pending decision IDs; the next authorized action in one sentence; references. It holds pointers only, never decisions, qualification results or history (history lives in Git). Update it at a gate decision, an interruption or hand-off, and when a blocker or pending decision changes. A checkpoint update is a change like any other: list the file in the task's allowed paths and verify it. Do not update it after Gate 2 to avoid verification; use a separate scoped task. On resume read the checkpoint, `TASK.md`, `RESULT.md` and `ai-sdlc status`; if they disagree, Git and the approval evidence win and the checkpoint is rewritten.
 
 **Evidence dimensions (not gates).** When the plan is approved, declare which apply: IMPLEMENTED (the change exists), VERIFIED (the stated checks ran; say who ran them), INTEGRATED (it works in its real composition, such as the installed package or the merged branch), VALIDATED (real-world behavior confirmed in the intended environment), HUMAN ACCEPTED (the explicit Gate 2 decision). Small tasks default to IMPLEMENTED, VERIFIED and HUMAN ACCEPTED; the others are NOT APPLICABLE with a reason unless the plan says otherwise. Per-dimension outcomes are PASS, FAIL, PARTIAL, BLOCKED, NOT RUN, UNKNOWN or NOT APPLICABLE; the task outcome stays PASS, PARTIAL or BLOCKED. Never upgrade historical evidence retroactively.
 
 ## Bounded autonomy and operational permissions
 
-Three controls are distinct: **BOV authorization** approves the task revision, scope, plan, and checks; **CLI permissions** determine which tool requests can run without another operational prompt; **sandbox enforcement** restricts actual filesystem, network, and command access. A prompt or Skill does not enforce those restrictions.
-
-Within an approved plan, proceed with necessary inspection, allowed edits, agreed checks, diff review, and evidence recording without asking again for BOV approval. Preserve existing work and the stop conditions above. CLI permission prompts may still occur; granting a tool permission does not expand task scope, and blocked access does not authorize a bypass. Delivery acceptance remains the separate human decision below.
+Three controls are distinct: **BOV authorization** approves the task revision, scope, plan, and checks; **CLI permissions** determine which tool requests can run without another operational prompt; **sandbox enforcement** restricts actual filesystem, network, and command access. A prompt or Skill does not enforce those restrictions. Granting a tool permission does not expand task scope, and blocked access does not authorize a bypass.
 
 Use the narrowest supported permissions for the approved work. Operators may choose invocation-scoped options without changing global settings; the framework does not configure permissions automatically.
 
@@ -171,7 +171,7 @@ Incoming session, same or other provider: read `AGENTS.md`, `TASK.md`, the check
 1. Verify, then commit on a topic branch (authorized only by the brief).
 2. Push the identified commit, not a moving name: `git push origin <sha>:refs/heads/<topic>`; confirm with `git ls-remote origin refs/heads/<topic>`.
 3. Open the pull request and wait for required checks on that SHA.
-4. The owner accepts that SHA and merges with `gh pr merge <number> --merge --match-head-commit <sha>`. Any new commit needs renewed verification and acceptance.
+4. After Gate 2 accepts that SHA, confirm the head still equals it and required checks pass; then, unless merge was withheld, run `gh pr ready <number>` and `gh pr merge <number> --merge --match-head-commit <sha>`, confirm the remote trunk contains it and record closure on the pull request. Delete a branch only through an existing repository setting or when Gate 2 says so. Any new commit needs renewed verification and acceptance. Where the trunk cannot be protected, these checks are guards, not enforcement.
 
 Use the provider's native credential handling. Never paste tokens into prompts, files or command lines. Prefer a credential limited to the one repository where one is configured; otherwise treat each push as account-wide authority and keep the protected branch rules on.
 
@@ -244,7 +244,7 @@ Order: authorized task or issue, Gate 1, scoped implementation, verification and
 
 A pull-request checklist is advisory and human-reviewed unless a mechanism enforces it. GitHub's approving-review count (zero for the current one-maintainer model) is separate from the human acceptance recorded at Gate 2. This is the AI-SDLC Lite project's own GitHub practice (see [CONTRIBUTING.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/CONTRIBUTING.md)); the framework contracts do not require GitHub, and any Git platform with equivalent mechanisms satisfies them. Before starting work, verify the authorized baseline and recover context from the canonical records, never from earlier conversations.
 
-Permission to implement does not imply permission to commit, push, or create a PR. The approved brief can explicitly authorize those actions together within scope; do not ask again for authority already granted. Human acceptance and merge permission are distinct decisions that may be stated in one owner message. Repository permissions and required reviews/checks still apply; release authority remains separate. No GitHub CLI, CI, templates, or additional tooling is required by this mapping.
+Permission to implement does not imply permission to commit, push, or create a PR. The approved brief can explicitly authorize those actions together within scope; do not ask again for authority already granted. A Gate 2 acceptance of an exact SHA includes its guarded merge and closure unless the owner withholds merge; release remains separate. Repository permissions and required reviews/checks still apply; release authority remains separate. No GitHub CLI, CI, templates, or additional tooling is required by this mapping.
 
 ## Reuse and optional Skill
 

@@ -23,7 +23,7 @@ def tool():
 
 
 def env():
-    return {'platform': 'linux', 'lite_version': '2.0.0.dev1', 'python': '3.14'}
+    return {'platform': 'linux', 'lite_version': '2.0.0.dev2', 'python': '3.14'}
 
 
 def sample(type_name, **overrides):

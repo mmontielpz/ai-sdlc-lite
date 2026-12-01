@@ -40,7 +40,8 @@ UNTOUCHED = {
     # Updated by DISTRIBUTION-058 (owner-authorized): the "Command-line tool" section; was 0d88536d85d8….
     # Updated by CORRECTNESS-FOUNDATION-001 (owner-authorized): baseline and evidence guidance; was 2d7c56ad6c44.
     # Cross-agent remediation clarifies truncated baseline attribution (previous 5bcde8465812).
-    '.agents/skills/ai-sdlc-lite/SKILL.md': '56152f994ac8e94498c80f8fec3d37c92d5ed18372314ca57ead20ecac423e5e',
+    # Updated by OPERATIONAL-EVOLUTION-001 (owner-authorized): two-gate autonomy and escalation; was 56152f994ac8.
+    '.agents/skills/ai-sdlc-lite/SKILL.md': '2dd2f729e4228aec6ff3121a0f41355295f77b411572f375b2fff65c89da7ada',
     # Added by EXP-01B (develop @ 12164a8): `init --journal` must not need an installer change.
     'scripts/install_skill.py': 'c1d9a145b37b60290aa1aecc69174a4d8e33be75dd8b421f8c14cc37a90f4584',
 }

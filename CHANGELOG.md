@@ -4,6 +4,7 @@ This file records notable project changes. Entries under Unreleased are not rele
 
 ## Unreleased
 
+- Operational evolution, `2.0.0.dev2` (AI-SDLC-LITE-OPERATIONAL-EVOLUTION-001; documentation and Skill text, no verifier, schema or command change): two ordinary human gates with autonomous work between them; an explicit authority block in `TASK.md`; pushed checkpoints where Gate 1 grants them; guarded merge and closure after Gate 2 (also stated in the result template); `CONTRIBUTING.md` no longer carries acceptance across a trunk synchronization, since acceptance binds the exact revision; micro-cycles become optional and are no longer reported as requests; Minimum Sufficient Engineering. The bundled Skill changed, so `init --check` of a `2.0.0.dev1` installation reports a difference until `init --upgrade`. The frozen `2.0.0.dev1` baseline at `9318309` is unchanged.
 - Public repository consolidation: clarify the observed smoke evidence and accepted internal distribution, simplify the public roadmap, and prepare a draft legacy branch retirement notice with a verified commit-qualified Copilot installation reference.
 - Baseline freeze preparation (documentation and records only; no code change, release or qualification): record one agent-operated live smoke and handoff observation for Claude Code and Codex, offline freeze checks and a local encrypted custody package; update the freeze checklist, operating guidance and qualification notes; fix a broken README link in `WORKFLOW.md`.
 - Operational readiness for internal experimental use (OPERATIONAL-READINESS-001; documentation, one template and a rehearsal script; no framework code change, no live agent run or qualification): `WORKFLOW.md` describes setup, exact-commit delivery, handoff and recovery for Claude Code and observational Codex use, including observed Codex sandbox limits; the Experience contract adds a manual observation procedure with `templates/observations.csv`; custody procedure, live smoke plan and freeze checklist are proposed. Decisions, project state, roadmap, findings and evidence index reconciled with PR #55.
@@ -59,7 +60,7 @@ This is candidate documentation, not a published version or release date. Human 
 
 ## Versioning policy
 
-Current development identity is `2.0.0.dev1` (OD-10). Use Unreleased for current changes. OD-39 establishes `main` as the canonical trunk and separate approval for tagging and publication. The first public version and distribution channel remain open under RG-1 to RG-3.
+Current development identity is `2.0.0.dev2` (OD-10 named `2.0.0.dev1`, which stays the frozen experimental baseline). Use Unreleased for current changes. OD-39 establishes `main` as the canonical trunk and separate approval for tagging and publication. The first public version and distribution channel remain open under RG-1 to RG-3.
 
 ### Historical versioning proposal
 
