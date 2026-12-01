@@ -70,7 +70,7 @@ The approved `TASK.md` declares which dimensions apply. Outcomes: PASS, FAIL, PA
 | VERIFIED | UNKNOWN | <verification rows; agent, human or CI> |
 | INTEGRATED | NOT APPLICABLE | <reason, or evidence from the composed form such as the installed package or merged branch> |
 | VALIDATED | NOT APPLICABLE | <reason, or real-world observation in the intended environment> |
-| HUMAN ACCEPTED | UNKNOWN | <decision pending; see Human acceptance below> |
+| HUMAN ACCEPTED | UNKNOWN | <decision pending; see Acceptance below (human Gate 2 by default, or authorized policy where eligible)> |
 
 ## Acceptance — Gate 2 or authorized policy
 

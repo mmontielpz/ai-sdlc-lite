@@ -95,8 +95,81 @@ class Dev3MethodologyAndSkillTests(unittest.TestCase):
         self.assertIn('2.0.0.dev3', rc)
         self.assertIn('self-review', rc.lower())
 
+    def test_policy_acceptance_cannot_authorize_governance_changes(self):
+        expectations = {
+            'AGENTS.md': 'change to governance or acceptance policy can never authorize its own acceptance',
+            'WORKFLOW.md': 'ineligible for policy-based self-acceptance and always require human gate 2',
+            '.agents/skills/ai-sdlc-lite/SKILL.md': 'governance or policy changes cannot self-accept',
+            'TASK.md': 'never for governance/security/release changes',
+            'templates/RESULT.md': 'governance/policy changes cannot self-accept',
+        }
+        for rel, needle in expectations.items():
+            text = (ROOT / rel).read_text(encoding='utf-8').lower()
+            with self.subTest(file=rel):
+                self.assertIn(needle, text)
+
+    def test_next_mission_recorded_as_queued_only(self):
+        roadmap = (ROOT / 'ROADMAP.md').read_text(encoding='utf-8')
+        self.assertIn('AI-SDLC-LITE-REPOSITORY-CONSOLIDATION-001', roadmap)
+        for topic in ('repository audit', 'legacy branch retirement', 'README.md', 'documentation',
+                      'website', 'release readiness', 'autonomous qualification'):
+            self.assertIn(topic, roadmap)
+
 
 class Dev1Dev2BackwardCompatibilityTests(unittest.TestCase):
+    def test_governance_change_without_sensitive_approval_remains_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            repo = base / 'repo'
+            meta = base / 'meta'
+            repo.mkdir()
+            meta.mkdir()
+
+            def git(*args):
+                return subprocess.run(
+                    ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', *args],
+                    cwd=repo,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+
+            git('init', '-q')
+            (repo / 'AGENTS.md').write_text('# Contract\n', encoding='utf-8')
+            git('add', '-A')
+            git('commit', '-q', '-m', 'init')
+            base_sha = git('rev-parse', 'HEAD')
+
+            baseline = meta / 'baseline.json'
+            self.assertEqual(run_cli('baseline', '--repo', str(repo), '--out', str(baseline)).returncode, 0)
+
+            (repo / 'AGENTS.md').write_text('# Contract\nSelf-accept enabled\n', encoding='utf-8')
+            (meta / 'check.txt').write_text('ok\n', encoding='utf-8')
+            result = meta / 'result.json'
+            result.write_text(
+                json.dumps(
+                    {
+                        'schema': 'ai-sdlc-lite-result/1',
+                        'task_id': 'GOV-SELF-ACCEPT-BLOCKED',
+                        'baseline_sha': base_sha,
+                        'baseline_dirty_paths': [],
+                        'allowed_paths': ['AGENTS.md'],
+                        'modified_paths': ['AGENTS.md'],
+                        'verification': [{'command': 'true', 'exit_code': 0, 'evidence': 'check.txt'}],
+                        'claimed_status': 'PASS',
+                        'execution_state': 'complete',
+                    }
+                ),
+                encoding='utf-8',
+            )
+
+            verify = run_cli('verify', '--repo', str(repo), '--result', str(result), '--baseline-record', str(baseline))
+            self.assertEqual(verify.returncode, 2, verify.stdout + verify.stderr)
+            report = json.loads(verify.stdout)
+            self.assertEqual(report['status'], 'BLOCKED')
+            codes = {r['code'] for r in report['failure_reasons']}
+            self.assertIn('governance_path_modified_unapproved', codes)
+
     def test_dev1_dev2_result_contract_verifies_unchanged(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()

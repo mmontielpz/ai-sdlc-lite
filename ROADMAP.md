@@ -84,6 +84,10 @@ Within H2 and H5, `2.0.0.dev3` defines risk-based authorization tiers (`supervis
 
 A staged **KARUSU validation program** is proposed to gather real-world evidence across heterogeneous workloads before granting higher autonomy: (1) local intelligence, (2) UI/UX, (3) JACK, (4) TAKO, (5) existing applied AI products, (6) websites, and (7) self-hosted engineering. All observations reuse existing `RESULT.md` and `docs/MEASUREMENT_CONTRACT.md` (`M1`–`M5`) contracts rather than duplicating metrics. **This program is proposed only:** nothing in KARUSU is modified, no run is authorized here, and each stage requires explicit owner authorization.
 
+### Next queued mission: `AI-SDLC-LITE-REPOSITORY-CONSOLIDATION-001` (NOT YET AUTHORIZED)
+
+Recorded as the next planned mission following Gate 2 closure of `AI-SDLC-LITE-AUTONOMOUS-GOVERNANCE-001`: repository audit, legacy branch retirement, `README.md`, documentation, website, release readiness, and autonomous qualification. **Status: queued only; not authorized and not executed.**
+
 ### Existing stage sequence (accepted 2026-11-21; unchanged) with horizon mapping
 
 1. **Framework Foundation** *(Implemented on `develop`)* — Deterministic `ai-sdlc` CLI, BOV contracts, wheel distribution, worktree `init` & Skill lifecycle.
