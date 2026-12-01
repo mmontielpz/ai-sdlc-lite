@@ -79,6 +79,6 @@ The approved `TASK.md` declares which dimensions apply. Outcomes: PASS, FAIL, PA
 - **Human / date / explicit decision reference:** UNKNOWN
 - **Reason or follow-up:** <human review notes>
 
-Technical PASS cannot fill this decision. Record acceptance or rejection only from an explicit human decision for the reviewed revision. Acceptance does not authorize push, merge, deployment, publication, or paid operations. Stop for owner review unless the active task explicitly authorizes further action.
+Technical PASS cannot fill this decision. Record acceptance or rejection only from an explicit human decision for the reviewed revision. Acceptance of an exact SHA authorizes its guarded merge and closure unless the owner withholds merge. Acceptance does not authorize push of further changes, deployment, publication, release, or paid operations. Stop for owner review unless the active task explicitly authorizes further action.
 
 Default handoff: report evidence and stop with this decision PENDING, without an interactive acceptance prompt. Retain an explicit acceptance checkpoint when requested by the owner or required by project policy for high-risk delivery.

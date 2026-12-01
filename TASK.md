@@ -34,6 +34,14 @@ Criteria must be observable. Add rows as needed. Define checks before implementa
 
 ## Plan approval — human gate before Build
 
+Authority granted by this approval (anything not marked **yes** is not granted):
+
+- In-scope edits, checks and self-correction: yes
+- Commit and ordinary push to `<mission branch>`: <yes / no>
+- Draft pull request: <yes / no>
+- Budget: <time or tokens; say whether each limit is hard or advisory>
+- Separate-context or independent review required: <no, or which and why>
+
 - **Decision:** PENDING
 - **Approved task revision:** <revision covering the design, plan, criteria, and constraints>
 - **Human / date / decision reference:** <name, timestamp with timezone, explicit approval reference>
