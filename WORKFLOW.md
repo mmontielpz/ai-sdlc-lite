@@ -4,29 +4,53 @@ Use one bounded task at a time. This guide helps a human and an agent navigate t
 
 ## Daily workflow at a glance
 
-`Gate 1 (authorize) -> implement, test, self-review, correct, push -> verify -> Gate 2 (accept SHA) -> merge and close`
+Autonomous E2E lifecycle:
 
-Two ordinary human decisions; internal checkpoints are automated controls ([autonomy between the two gates](#autonomy-between-the-two-gates)).
+`Intent -> Plan -> Implement -> Test -> Analyze -> Correct -> Verify -> Commit -> Push -> PR -> CI -> Guarded Merge -> Closure`
 
-1. **Gate 1:** the owner approves the mission, scope, constraints, checks and the authority granted. An explicit brief can be plan and approval together; ask first only when it is materially ambiguous.
+Two ordinary human gates under the default `supervised` tier, or policy-based acceptance under an explicit owner-approved `delegated` or `standing` tier ([risk-based authorization tiers](#risk-based-authorization-tiers)). Internal checkpoints and bounded corrective iterations (`Test -> Analyze -> Correct -> Verify`, and `CI -> Analyze -> Correct -> Verify -> Push` on an authorized PR branch) run autonomously without intermediate approval requests ([autonomy between the two gates](#autonomy-between-the-two-gates)).
+
+1. **Bound (Intent → Plan / Gate 1):** the owner authorizes the mission, scope, exclusions, constraints, objective checks, and authorization tier (`supervised` by default). An explicit brief or qualified standing policy can supply Gate 1; ask first only when it is materially ambiguous.
 2. **Baseline (required for `PASS`):** before edits, capture `ai-sdlc baseline --repo . --out /outside/baseline.json` once: by the operator, or by the agent when delegated (then it is unauthenticated).
-3. **Work:** implement and check inside scope, correcting defects without further approval. Keep evidence outside the repository.
-4. **Verify:** run `ai-sdlc verify --repo . --result /outside/result.json --baseline-record /outside/baseline.json` (add `ai-sdlc seal` + `--evidence-manifest` when hash sealing is required) and the agreed checks on the final revision.
-5. **Gate 2:** report one handoff and stop. The owner accepts or rejects the identified revision.
+3. **Observe (Implement → Test → Analyze → Correct):** work inside scope, analyzing failures and self-correcting within bounded iterations (at most two unsuccessful retries of the same failure, plus any hard budget). Keep evidence outside the repository.
+4. **Verify & preserve (Verify → Commit → Push → PR → CI):** run `ai-sdlc verify --repo . --result /outside/result.json --baseline-record /outside/baseline.json` (add `ai-sdlc seal` + `--evidence-manifest` when hash sealing is required) and the agreed checks on the exact candidate SHA. Commit, push, open/update the PR, and observe CI where authorized.
+5. **Accept, merge, and close (Gate 2 or policy-based acceptance → Guarded Merge → Closure):** under `supervised` (default), report one concise handoff and stop at Gate 2 until the owner accepts or rejects the exact SHA. Under an eligible `delegated` or `standing` authorization, evaluate policy-based acceptance on the exact candidate SHA with required CI green; if every condition holds, execute guarded merge (`--match-head-commit <sha>`) and confirm remote trunk closure; on any exception, stop and escalate to the owner.
 
-- **Lightweight delivery-boundary mode:** For small self-contained changes where full ceremony is unnecessary, use `ai-sdlc baseline` → bounded work → `ai-sdlc result-template` → `ai-sdlc seal` (optional) → `ai-sdlc verify` while keeping Gate 1 approval and Gate 2 human acceptance intact.
+- **Lightweight delivery-boundary mode:** For small self-contained changes where full ceremony is unnecessary, use `ai-sdlc baseline` → bounded work → `ai-sdlc result-template` → `ai-sdlc seal` (optional) → `ai-sdlc verify` while keeping Gate 1 authorization and Gate 2 / policy acceptance intact.
+
+## Risk-based authorization tiers
+
+Governance scales with risk while keeping human ownership, safety invariants, and auditability intact. All tiers are **bounded** (explicit scope, exclusions, constraints, and budget), **revocable** (the owner may revoke or tighten authority at any time, immediately halting unmerged actions), **auditable** (recorded authorization reference, exact candidate SHA, check/CI evidence, and acceptance basis), and **exception-driven** (any ambiguity, boundary breach, or unresolvable failure stops and escalates to human review). When a task or brief omits a tier, it defaults to `supervised` (preserving full `2.0.0.dev1`/`2.0.0.dev2` behavior).
+
+| Tier | Entry authorization | Acceptance & guarded merge | Typical scope | Revocation & escalation |
+| --- | --- | --- | --- | --- |
+| `supervised` (default) | Explicit human Gate 1 per mission | Explicit human Gate 2 acceptance of exact candidate SHA | High-risk, governance, security, architecture, release, or unqualified repos | Owner stops or rejects at Gate 2; any exception escalates immediately |
+| `delegated` | Explicit human Gate 1 per mission naming the acceptance policy | Policy-based acceptance on exact candidate SHA when all objective criteria and required CI pass | Bounded medium/low-risk missions in repos with CI and branch protection | Owner revokes at any time; any policy failure or ambiguity escalates to human Gate 2 |
+| `standing` | Explicit owner-approved standing policy (with scope, budget, expiry/review cadence, and prior qualification) | Policy-based acceptance on exact candidate SHA within the standing policy's narrow class | Narrowly bounded, routine low-risk work in qualified repositories | Immediate owner revocation; any exception or boundary breach reverts to `supervised` |
+
+### Policy-based acceptance (eligible missions only)
+
+Policy-based acceptance is valid **only** when explicitly authorized by the owner under `delegated` or `standing` for an eligible mission, and **all** of the following hold:
+
+1. **Objective criteria met:** every acceptance criterion in the task or standing policy is verifiable and satisfied with recorded evidence.
+2. **Exact candidate SHA:** acceptance binds one exact commit SHA, confirmed unchanged via a head-match guard (`--match-head-commit <sha>`); any subsequent commit invalidates prior acceptance.
+3. **Required CI and verification green:** all required CI checks and deterministic scope verification (`ai-sdlc verify`) pass on that exact SHA.
+4. **No safety or policy bypass:** branch protection, repository rulesets, security policies, and secret screening are never bypassed or weakened.
+5. **Independent review preserved:** where independent review is required by the policy or repository rules, an independent reviewer or independent check must supply it. **Self-review is not independent review.**
+6. **No self-authorization:** changes to governance contracts, acceptance policies, security rules, or framework authorization logic (including `2.0.0.dev3` itself) are ineligible for policy-based self-acceptance and always require human Gate 2.
 
 ## Autonomy between the two gates
 
 | Control | Grants | Never grants |
 | --- | --- | --- |
-| Gate 1 | In-scope edits, checks and self-correction; commit and ordinary push to the named mission branch and a draft pull request, where the brief lists them; the stated budget | Merge, force push, deletion, release, deployment, visibility change, dependency, paid or live use, destructive action, other repositories |
-| Gate 2 | Acceptance of one exact SHA, and its guarded merge and closure unless the owner withholds merge | Release, deployment, or any later commit |
-| Automated controls (CI, scope verification, secret screen, budget warning, push confirmation) | Nothing: they stop or inform | Acceptance |
+| Gate 1 (`supervised`) | In-scope edits, checks, bounded self-correction; commit, ordinary push to the named mission branch, and draft PR where listed; stated budget | Merge, policy-based acceptance, force push, deletion, release, deployment, visibility change, dependency, paid or live use, destructive action, other repositories |
+| Gate 1 (`delegated`) or owner-approved `standing` policy | All of the above within the stated bounds, plus policy-based acceptance and guarded merge/closure for eligible missions when objective criteria, exact SHA, required CI, and independent review rules all hold | Bypassing branch protection, security policies, or independent review; self-acceptance of governance/policy changes; force push, deletion, release, deployment, visibility change, unapproved dependency, paid or live use, destructive action, other repositories |
+| Gate 2 (human acceptance) | Acceptance of one exact SHA, and its guarded merge and closure unless the owner withholds merge | Release, deployment, or any later commit |
+| Automated controls (CI, scope verification, secret screen, budget warning, push confirmation) | Stop or inform; supply required objective evidence for an owner-authorized acceptance policy | Authority on their own, or acceptance without an active owner authorization |
 
-Authority not written in Gate 1 is not granted. Proceed without asking on planning, implementation choices in scope, tests, defects the agent introduced and documentation. Escalate, with the work already preserved, for: a scope or material approach change; authority not granted; a safety invariant or required check that cannot hold; uncertainty that changes the outcome; conflicting instructions; the same failure after two retries; or an exhausted time, token or explicitly hard budget. Size limits only warn unless Gate 1 marks them hard. Never weaken a check.
+Authority not written in Gate 1 or an active standing policy is not granted. Proceed without asking on planning, implementation choices in scope, tests, bounded corrective iterations (`Test -> Analyze -> Correct -> Verify`, and `CI -> Analyze -> Correct -> Verify -> Push` on an authorized PR branch), defects the agent introduced, and documentation. Escalate by exception, with the work already preserved, for: a scope or material approach change; authority not granted; a safety invariant, branch protection, or required check that cannot hold; uncertainty that changes the outcome; conflicting instructions; the same failure after two retries (three failed attempts); or an exhausted time, token, iteration, or explicitly hard budget. Size limits only warn unless the authorization marks them hard. Never weaken a check.
 
-At each meaningful state, and before any stop, screen, commit and push where granted, then confirm the remote SHA with `git ls-remote`. Keep PARTIAL, BLOCKED and rejected work. Before handoff, read the full diff against every criterion, test risky behavior with a negative case, and fix what fails. Self-review is not independent review; require separate review only when Gate 1 names it for the risk. Widen Gate 1 grants only by owner decision for a project, from accepted missions. Git, CI and files carry the state, so any provider or a new session can resume.
+At each meaningful state, and before any stop, screen, commit and push where granted, then confirm the remote SHA with `git ls-remote`. Keep PARTIAL, BLOCKED and rejected work. Before handoff or policy evaluation, read the full diff against every criterion, test risky behavior with a negative case, and fix what fails. Self-review is not independent review; require separate review whenever Gate 1, the standing policy, or repository rules name it for the risk. Widen authorization tiers only by explicit owner decision backed by qualification evidence (see [QUALIFICATION.md](QUALIFICATION.md)). Git, CI and files carry the state, so any provider or a new session can resume.
 
 ## Evidence custody and result artifacts
 
@@ -45,13 +69,16 @@ A technically verified PoC, Prototype, or Pilot is not automatically production-
 
 ## Minimum Sufficient Engineering
 
-Use the least that reliably does the job, without weakening correctness, safety, recoverability or human authority. This extends [Deliver one useful increment](#deliver-one-useful-increment) and adds no phase, record or gate.
+Use the least that reliably does the job, without weakening correctness, safety, recoverability or human authority. This formalizes an 8-point standard extending [Deliver one useful increment](#deliver-one-useful-increment) without adding a phase, record or gate.
 
-- **KISS, YAGNI, DRY; avoid over-engineering:** the simplest design that meets the agreed criteria, one source of truth, and reuse of existing tools. Add framework or project code only after real use shows that plain Git and existing automation are insufficient.
-- **Deterministic first:** where a script, test or tool can decide, run it before spending model reasoning.
-- **Minimum sufficient testing:** choose checks by risk and impact: fast local checks, impact-based regression, full regression in CI, qualification when required. Never remove or silently skip a check to save time; agreed checks still apply.
-- **Minimum sufficient reporting:** state the outcome, evidence links, limits and next decision. Link instead of copying; keep unavailable facts UNKNOWN.
-- **Zero local-only work at checkpoints; preservation is not acceptance:** push each checkpoint where Gate 1 grants it, otherwise say what exists only locally. A pushed branch, draft pull request or passing check grants no merge, release or Gate 2 approval.
+1. **Simplicity and reuse (KISS, YAGNI, DRY):** choose the simplest design that meets agreed criteria, keep one source of truth per concern, and reuse plain Git, CI and existing tools before adding framework or project code.
+2. **Deterministic first:** run deterministic scripts, linters, tests, CI and `ai-sdlc verify` before spending model reasoning or human review effort.
+3. **Risk-proportionate verification (minimum sufficient testing):** match test depth to risk and impact — fast local checks, impact-based regression, full regression in CI, and qualification when required. Never remove or silently skip an agreed check to save time.
+4. **Risk-proportionate governance:** use the lowest-friction owner-authorized tier (`supervised`, `delegated`, `standing`) that preserves safety invariants, branch protection and accountability; escalate by exception rather than routine ceremony.
+5. **Bounded corrective iterations:** diagnose root causes and self-correct autonomously within scope, stopping after two unsuccessful retries of the same failure (three failed attempts) or a hard budget boundary rather than thrashing.
+6. **Minimum sufficient reporting:** report the outcome, exact candidate SHA, evidence links, limits and next decision. Link canonical records instead of copying; keep unavailable facts `UNKNOWN`.
+7. **Zero local-only work at checkpoints (preservation is not acceptance):** screen, commit and push each meaningful checkpoint where authorized, confirming the remote SHA; otherwise state what exists only locally. A pushed branch, draft PR or passing check grants no merge, release or acceptance on its own.
+8. **Reuse existing measurement contracts:** record efficiency and quality (`M1`–`M5`, elapsed time, tokens, billed cost, retries, rework cycles, corrective vs. governance interventions) in the existing [RESULT.md Observations table](templates/RESULT.md#observations) and [measurement contract](docs/MEASUREMENT_CONTRACT.md) (`ai-sdlc-measurement/1`) rather than inventing duplicate metrics.
 
 ## 1. Bound the task
 

@@ -41,7 +41,8 @@ UNTOUCHED = {
     # Updated by CORRECTNESS-FOUNDATION-001 (owner-authorized): baseline and evidence guidance; was 2d7c56ad6c44.
     # Cross-agent remediation clarifies truncated baseline attribution (previous 5bcde8465812).
     # Updated by OPERATIONAL-EVOLUTION-001 (owner-authorized): two-gate autonomy and escalation; was 56152f994ac8.
-    '.agents/skills/ai-sdlc-lite/SKILL.md': '2dd2f729e4228aec6ff3121a0f41355295f77b411572f375b2fff65c89da7ada',
+    # Updated by AI-SDLC-LITE-AUTONOMOUS-GOVERNANCE-001 (owner-authorized): risk-based tiers, policy acceptance, E2E lifecycle and 8-point MSE; was 2dd2f729e422.
+    '.agents/skills/ai-sdlc-lite/SKILL.md': '092a64bd1c7ae581956f7ca0e8a06d90eb251e5e40c3ea0ef0043757d8834e34',
     # Added by EXP-01B (develop @ 12164a8): `init --journal` must not need an installer change.
     'scripts/install_skill.py': 'c1d9a145b37b60290aa1aecc69174a4d8e33be75dd8b421f8c14cc37a90f4584',
 }

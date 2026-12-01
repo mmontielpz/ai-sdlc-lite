@@ -5,7 +5,7 @@ Template: optional human-readable record for one task. For deterministic CLI ver
 ## Identity and changes — Observe
 
 - **Task ID / approved task revision:** <ID, revision, link or brief reference>
-- **Plan approval reference:** <explicit human decision; UNKNOWN if unavailable>
+- **Authorization tier and reference:** <supervised (default) / delegated / standing; explicit owner decision or standing policy reference; UNKNOWN if unavailable>
 - **Baseline revision:** <commit SHA, or NO COMMIT>
 - **Code revision checked:** <commit SHA plus precise uncommitted diff or file snapshot reference; for a new repository, identify the file snapshot>
 - **Environment:** <working environment and relevant tool versions; UNKNOWN where unavailable>
@@ -72,13 +72,15 @@ The approved `TASK.md` declares which dimensions apply. Outcomes: PASS, FAIL, PA
 | VALIDATED | NOT APPLICABLE | <reason, or real-world observation in the intended environment> |
 | HUMAN ACCEPTED | UNKNOWN | <decision pending; see Human acceptance below> |
 
-## Human acceptance — separate gate
+## Acceptance — Gate 2 or authorized policy
 
+- **Acceptance mode:** <human Gate 2 (default / supervised) | policy-based (delegated / standing, eligible missions only)>
 - **Decision:** PENDING
-- **Reviewed code revision / snapshot:** UNKNOWN
-- **Human / date / explicit decision reference:** UNKNOWN
-- **Reason or follow-up:** <human review notes>
+- **Reviewed / accepted candidate SHA:** UNKNOWN
+- **Required CI and independent review status:** <required CI run references on exact SHA; independent reviewer or N/A per policy; self-review is not independent review>
+- **Human / policy / date / explicit decision reference:** UNKNOWN
+- **Reason or follow-up:** <review notes, policy evaluation summary, or escalation reason>
 
-Technical PASS cannot fill this decision. Record acceptance or rejection only from an explicit human decision for the reviewed revision. Acceptance of an exact SHA authorizes its guarded merge and closure unless the owner withholds merge. Acceptance does not authorize push of further changes, deployment, publication, release, or paid operations. Stop for owner review unless the active task explicitly authorizes further action.
+Technical PASS alone cannot fill this decision. Under `supervised` (default) or whenever an exception occurs, record acceptance or rejection only from an explicit human decision for the reviewed revision. Under an explicit owner-approved `delegated` or `standing` policy for an eligible mission, policy-based acceptance requires all objective criteria met, exact candidate SHA pinned, required CI green, and all branch protection, security policy, and independent review requirements satisfied (self-review never counts as independent review; governance/policy changes cannot self-accept). Acceptance of an exact SHA authorizes its guarded merge and closure unless the owner withholds merge. Acceptance does not authorize push of further changes, deployment, publication, release, or paid operations. Stop for owner review unless the active authorization explicitly covers further action.
 
 Default handoff: report evidence and stop with this decision PENDING, without an interactive acceptance prompt. Retain an explicit acceptance checkpoint when requested by the owner or required by project policy for high-risk delivery.

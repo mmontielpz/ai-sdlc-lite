@@ -68,7 +68,7 @@ Symlinks, submodules and file-mode changes (including an executable bit) are BLO
 | **Provenance**: how, by what and on which tree was it produced? | no; declarations are recorded and their consistency checked |
 | **Authenticity**: did the named producer really create it? | no |
 | **Independent verification**: did someone other than the worker run the check? | no |
-| **Acceptance**: should the change be accepted? | no; that is the human decision at Gate 2 |
+| **Acceptance**: should the change be accepted? | no; acceptance is an explicit human decision at Gate 2 (`supervised`, default) or an owner-authorized objective acceptance policy on the exact candidate SHA with required CI and independent review where required (`delegated`/`standing`) — never decided by this verifier alone or by self-review |
 
 **Operator-controlled evidence root.** Keeping the baseline record, manifest and evidence where only the operator can write is the one thing that would make them trustworthy. **The verifier does not enforce or check this.** A worker running as the same operating-system user as the operator can modify any such file, and could create the record itself after the work. Isolation needs a separate user, container, read-only mount or a CI job that the worker cannot edit; none is provided here. `trust.custody` therefore stays `unauthenticated`.
 
@@ -135,6 +135,7 @@ The result contract (`ai-sdlc-lite-result/1`) and verification report (`ai-sdlc-
 - Names used in the uncommitted N03 draft (`--require-independent`, `no_independent_evidence`, evidence `trust: independent`) were never committed or released and were replaced by `--require-sealed`, `evidence_not_sealed` and `integrity: sealed`, because "independent" overstated what a hash proves.
 - **CORRECTNESS-FOUNDATION-001 behaviour changes (essential):** (1) PASS requires `--baseline-record`; (2) more than 50 new ignored files no longer cap a result, and every new name is judged against `protected_paths`; (3) changes are measured from the record's commit, across working tree, index and commits; (4) replace refs, hidden index entries, nested repositories, unmatchable patterns, unknown contract fields and non-live declarations no longer yield PASS. Added report fields: `head_tree`, `evidence[].execution_mode`, optional `evidence[].provenance`, `trust.execution_provenance`; eight failure codes added within `registry_version` 1; `--require-live` added. Schema ids are unchanged. A journal reader built before this change refuses reports carrying the new codes. Expected verdicts are fixed by `tests/verification_study.py`.
 - Golden reports in `tests/golden/` pin the report shape. Regenerate them only deliberately (`UPDATE_GOLDEN=1`), review the diff, and record the change here.
+- **`2.0.0.dev3` (AI-SDLC-LITE-AUTONOMOUS-GOVERNANCE-001):** documentation clarification only. `scripts/verify_scope.py`, contract/report/baseline schemas (`/1`), `registry_version` (`1`), failure codes, CLI flags, and exit codes are unchanged, preserving full `2.0.0.dev1`/`2.0.0.dev2` backward compatibility.
 
 ## Canonical import context
 

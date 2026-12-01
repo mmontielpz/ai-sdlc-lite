@@ -34,19 +34,22 @@ Criteria must be observable. Add rows as needed. Define checks before implementa
 
 ## Plan approval — human gate before Build
 
-Authority granted by this approval (anything not marked **yes** is not granted):
+Authority granted by this approval (anything not marked **yes** is not granted; omitted tier defaults to `supervised`):
 
-- In-scope edits, checks and self-correction: yes
+- Authorization tier: `<supervised (default) / delegated / standing>`
+- Standing policy reference (if `standing`): `<policy ID and revision, or N/A>`
+- In-scope edits, checks and bounded self-correction (max 2 retries per failure): yes
 - Commit and ordinary push to `<mission branch>`: <yes / no>
 - Draft pull request: <yes / no>
-- Budget: <time or tokens; say whether each limit is hard or advisory>
-- Separate-context or independent review required: <no, or which and why>
+- Policy-based acceptance & guarded merge (only if `delegated` or `standing`, never for governance/security/release changes): `<no (human Gate 2 required) / yes — name objective criteria, required CI, independent review rule, and revocation boundary>`
+- Budget: <time, tokens, or corrective iterations; say whether each limit is hard or advisory>
+- Separate-context or independent review required: <no, or which and why; self-review is not independent review>
 
 - **Decision:** PENDING
-- **Approved task revision:** <revision covering the design, plan, criteria, and constraints>
+- **Approved task revision:** <revision covering the design, plan, criteria, tier, and constraints>
 - **Human / date / decision reference:** <name, timestamp with timezone, explicit approval reference>
 
-Scope expansion or material approach changes require a revised task and renewed approval before affected implementation. Record other contract changes; do not silently weaken approved criteria.
+Scope expansion, material approach changes, or tier widening require a revised task and renewed owner approval before affected implementation. Record other contract changes; do not silently weaken approved criteria. All grants are bounded, revocable by the owner at any time, and auditable.
 
 ## Deploy and Maintain
 
