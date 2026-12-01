@@ -16,7 +16,7 @@
 
 AI-SDLC Lite is an experimental open-source methodology and lightweight reference framework for efficient, governed and verifiable agentic software engineering. It includes a workflow with two human decisions, an installable agent Skill, and an offline command-line tool for post-execution scope verification.
 
-> **Experimental** (`2.0.0.dev2`). No release or tag has been published, and the package is not on PyPI or npm. The PyPI project named `ai-sdlc` is unrelated.
+> **Experimental** (`2.0.0.dev3`). No release or tag has been published, and the package is not on PyPI or npm. The PyPI project named `ai-sdlc` is unrelated.
 
 ## Why
 

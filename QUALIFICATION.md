@@ -568,3 +568,34 @@ Executor: Claude Code (Sonnet 5.5). Earlier records unchanged. Method: an intera
 ### What would change the decision
 
 Any one of: (a) GitHub billing settings (owner's account page, not read by the agent) showing a $0 budget/overage limit for Copilot, or a monetary cap of at most $1; (b) GitHub's documented statement that Free-plan usage cannot be billed beyond the plan allowance, supplied by the owner; (c) the owner's explicit written acceptance of a soft credit cap (`--max-ai-credits 30`) with the stated risk. Trials 1–8 remain NOT RUN; human acceptance PENDING; no release readiness claimed.
+
+
+## Delegated autonomy qualification strategy and proposed KARUSU validation program (2.0.0.dev3 — PROPOSED, NOT YET AUTHORIZED)
+
+Date: 2026-12-01. Mission: `AI-SDLC-LITE-AUTONOMOUS-GOVERNANCE-001`. Earlier append-only records above are unchanged. **Status: proposed qualification strategy only; no tier promotion, live run, or KARUSU change is authorized or executed here.**
+
+### Qualification strategy for delegated and standing autonomy
+
+AI-SDLC Lite `2.0.0.dev3` defines three risk-based authorization tiers (`supervised`, `delegated`, `standing`; see [WORKFLOW.md](WORKFLOW.md#risk-based-authorization-tiers)). Higher autonomy is **earned through recorded evidence**, never assumed from framework text:
+
+| Target tier | Qualification prerequisites before owner activation | Permanent exclusions (always `supervised`) |
+| --- | --- | --- |
+| `supervised` (default) | Baseline dev1/dev2/dev3 contract; no prior tier qualification required | N/A (human Gate 1 and human Gate 2 required) |
+| `delegated` | Active branch protection and required CI on the target repository; clean operator-controlled baseline custody; verified exact-SHA guarded merge (`--match-head-commit`); zero escaped safety, scope, or secret violations across supervised pilot runs; recorded observations (`M1`–`M5`, failures and rejections included) in `RESULT.md` or [docs/MEASUREMENT_CONTRACT.md](docs/MEASUREMENT_CONTRACT.md); independent review/verification evidence (self-review never counts); explicit owner decision | Governance/policy/security contract changes, release/tagging/publication, force push, branch deletion, unapproved dependencies, paid/live side effects, destructive operations |
+| `standing` | Demonstrated `delegated` track record on the target repository class with bounded rework and corrective intervention rates; explicit written standing policy naming allowed paths, exclusions, budget, review cadence, expiry, and immediate revocation procedure; verified revocation drill; explicit owner qualification decision | All `delegated` exclusions plus any cross-repository, architectural, or ambiguous scope |
+
+All tiers remain bounded, revocable at any time, auditable by exact candidate SHA and CI/review references, and exception-driven (any policy conflict, ambiguity, or check failure beyond two retries escalates immediately to human Gate 2).
+
+### Proposed KARUSU validation program (before higher autonomy)
+
+Before activating `delegated` or `standing` autonomy broadly, the following staged validation program across KARUSU domains is proposed to exercise AI-SDLC Lite under realistic, heterogeneous engineering conditions. **Nothing in KARUSU is modified by this record, and no stage below is authorized to run without its own owner decision:**
+
+1. **Local intelligence:** validate offline/local model execution, deterministic-first verification, and bounded corrective loops without external API dependency.
+2. **UI/UX:** validate visual and interactive acceptance boundaries, viewport/browser verification evidence, and strict separation of source inspection from runtime visual checks.
+3. **JACK:** validate scoped engineering, integration checks, and exception-driven escalation in a real service/component codebase.
+4. **TAKO:** validate multi-file changes, regression testing, and exact-SHA CI gating under real repository constraints.
+5. **Existing applied AI products:** validate brownfield changes, measurement reuse (`M1`–`M5`), and zero-regression discipline on active applied AI systems.
+6. **Websites:** validate build-artifact handling (`ignorable_paths`), static/render checks, and external evidence custody on web properties.
+7. **Self-hosted engineering:** validate AI-SDLC Lite operating on its own and internal engineering repositories with CI, branch protection, independent review, and revocation controls before any higher-autonomy policy is approved.
+
+Each stage begins under `supervised` (human Gate 1 and Gate 2), records both successful and unsuccessful attempts using existing measurement contracts, and feeds an explicit owner qualification decision. No qualification claim is made until those stages are authorized, executed, and accepted.

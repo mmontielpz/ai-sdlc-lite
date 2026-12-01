@@ -363,12 +363,14 @@ def _status(rest):
 
 
 def _version_line():
-    """Installed distribution version when available, otherwise the source-tree version. Reads no repository."""
+    """Source-tree version in a checkout; installed distribution version in a wheel. Reads no repository."""
+    from ai_sdlc import __version__
+    if (Path(__file__).resolve().parent.parent / 'scripts' / 'verify_scope.py').is_file():
+        return 'ai-sdlc %s (source tree)' % __version__
     try:
         from importlib import metadata
         return 'ai-sdlc %s (installed package ai-sdlc-lite)' % metadata.version('ai-sdlc-lite')
     except Exception:  # not installed (source checkout) or metadata unreadable
-        from ai_sdlc import __version__
         return 'ai-sdlc %s (source tree)' % __version__
 
 
