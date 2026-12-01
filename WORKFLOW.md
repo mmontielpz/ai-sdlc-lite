@@ -41,6 +41,18 @@ Apply Bound → Observe → Verify within each slice, then use user or reviewer 
 
 A technically verified PoC, Prototype, or Pilot is not automatically production-ready. State the maturity and limits of the delivered increment. Production readiness is a separate decision about its intended use; technical PASS and human acceptance of the increment do not establish it or authorize deployment. This distinction adds no mandatory phase or approval gate.
 
+## Minimum Sufficient Engineering
+
+Use the least that reliably does the job, without weakening correctness, safety, recoverability or human authority. This extends [Deliver one useful increment](#deliver-one-useful-increment) and adds no phase, record or gate.
+
+- **KISS, YAGNI, DRY:** the simplest design that meets the agreed criteria; nothing for a need that is not present; one source of truth.
+- **Avoid over-engineering:** reuse existing tools and mechanisms. Add framework or project code only after real use shows that plain Git and existing automation are insufficient.
+- **Deterministic first:** where a script, test or tool can decide, run it before spending model reasoning.
+- **Minimum sufficient testing:** choose checks by risk and impact: fast local checks, impact-based regression, full regression in CI, qualification when required. Never remove or silently skip a check to save time; agreed checks still apply.
+- **Minimum sufficient reporting:** state the outcome, evidence links, limits and next decision. Link instead of copying; keep unavailable facts UNKNOWN.
+- **Zero local-only work at checkpoints:** where commit and push are authorized, push every checkpoint to a non-trunk branch, including PARTIAL, BLOCKED and rejected work, after screening for secrets and confidential material. Without that authority, say what exists only locally.
+- **Preservation is not acceptance:** a pushed branch, draft pull request or passing check grants no merge, release or Gate 2 approval.
+
 ## 1. Bound the task
 
 The human states the objective, scope, exclusions, constraints, and observable acceptance criteria in the active task contract or an explicit mission brief. Identify its revision and the exact task/result paths. Blank template fields grant no authority.
