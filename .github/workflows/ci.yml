@@ -169,6 +169,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
+          git config --global --add safe.directory "$PWD"
           relevant=true
           if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
             changed=$(git diff --name-only --no-renames "$BASE_SHA" HEAD)
