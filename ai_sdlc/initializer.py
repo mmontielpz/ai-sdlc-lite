@@ -294,16 +294,23 @@ def _apply(fd, content, installer, skill):
 
 def _upgrade(fd, skill, installer, content, hashes, owned):
     """Stage and check the new target before moving the old one into exclusive recovery storage."""
-    recovery = skill.with_name(installer.UPGRADE_DIRECTORY)
-    with _directory(fd, skill.parts[:-1]) as parent:
+    _replace(fd, skill, skill, installer, content, hashes, owned)
+
+
+def _replace(fd, source_skill, target_skill, installer, content, hashes, owned):
+    """Stage and check `target_skill` before moving `source_skill` into exclusive recovery storage."""
+    if source_skill.parts[:-1] != target_skill.parts[:-1]:
+        raise Refused('unsafe_path')
+    recovery = target_skill.with_name(installer.UPGRADE_DIRECTORY)
+    with _directory(fd, target_skill.parts[:-1]) as parent:
         os.mkdir(recovery.name, mode=0o700, dir_fd=parent)
         with _directory(parent, (recovery.name,)) as staging:
             _apply(staging, content, installer, Path('next'))
             if not _existing(staging, content, hashes, installer, Path('next')):
                 raise Refused('installation_missing')
-            os.rename(skill.name, 'previous', src_dir_fd=parent, dst_dir_fd=staging)
-            os.rename('next', skill.name, src_dir_fd=staging, dst_dir_fd=parent)
-            if not _existing(fd, content, hashes, installer, skill):
+            os.rename(source_skill.name, 'previous', src_dir_fd=parent, dst_dir_fd=staging)
+            os.rename('next', target_skill.name, src_dir_fd=staging, dst_dir_fd=parent)
+            if not _existing(fd, content, hashes, installer, target_skill):
                 raise Refused('installation_missing')
             _remove_owned(staging, owned, installer, Path('previous'))
         os.rmdir(recovery.name, dir_fd=parent)
@@ -384,6 +391,7 @@ def _execute(repo, mode, target):
         root = _target(repo)
         installer = _installer()
         skill = installer.SKILL_TARGETS[target]
+        legacy = installer.LEGACY_SKILL_TARGETS[target]
         content, hashes = installer.bundle_content()
         anchor = os.open(root.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
@@ -392,6 +400,44 @@ def _execute(repo, mode, target):
                 if _destination_exists(fd, skill.with_name(installer.UPGRADE_DIRECTORY)):
                     print('Upgrade recovery directory present; see docs/QUICKSTART.md.', file=sys.stderr)
                     raise Refused('installation_inventory_conflict')
+                skill_present = _destination_exists(fd, skill)
+                legacy_present = _destination_exists(fd, legacy)
+                if skill_present and legacy_present:
+                    raise Refused('duplicate_skill_installation')
+                if legacy_present and not skill_present:
+                    if mode == 'uninstall':
+                        print('AI-SDLC INIT 1')
+                        print('repository: ' + json.dumps(str(root), ensure_ascii=True))
+                        with _directory(fd, legacy.parts) as destination:
+                            owned = _validate_owned_manifest(destination, installer)
+                        started = True
+                        _remove_owned(fd, owned, installer, legacy)
+                        print('RESULT: UNINSTALLED')
+                        return 0, {'ok': True, 'result': 'UNINSTALLED'}
+                    if mode in ('upgrade', 'upgrade-preview'):
+                        with _directory(fd, legacy.parts) as destination:
+                            owned = _validate_owned_manifest(destination, installer)
+                        for name in sorted(owned):
+                            print('REMOVE ' + json.dumps((legacy / name).as_posix()))
+                        for name in sorted(content):
+                            print('INSTALL ' + json.dumps((skill / name).as_posix()))
+                        if mode == 'upgrade-preview':
+                            print('RESULT: PREVIEW')
+                            return 0, {'ok': True, 'result': 'PREVIEW'}
+                        sys.stdout.flush()
+                        started = True
+                        _replace(fd, legacy, skill, installer, content, hashes, owned)
+                        print('AI-SDLC INIT 1')
+                        print('repository: ' + json.dumps(str(root), ensure_ascii=True))
+                        print('working tree state: UNKNOWN (not inspected)')
+                        for name, data in sorted(content.items()):
+                            rel = (skill / name).as_posix()
+                            print('CREATE %s sha256=%s' % (json.dumps(rel, ensure_ascii=True), installer.digest(data)))
+                        print('Provider discovery, permissions and task approval: UNVERIFIED')
+                        print('RESULT: UPGRADED')
+                        return 0, {'ok': True, 'result': 'UPGRADED', 'file_count': len(content),
+                                   'manifest_sha256': installer.digest(content[installer.MANIFEST])}
+                    raise Refused('legacy_installation_present')
                 if mode == 'uninstall':
                     print('AI-SDLC INIT 1')
                     print('repository: ' + json.dumps(str(root), ensure_ascii=True))
