@@ -18,6 +18,10 @@ Two ordinary human gates under the default `supervised` tier, or policy-based ac
 
 - **Lightweight delivery-boundary mode:** For small self-contained changes where full ceremony is unnecessary, use `ai-sdlc baseline` → bounded work → `ai-sdlc result-template` → `ai-sdlc seal` (optional) → `ai-sdlc verify` while keeping Gate 1 authorization and Gate 2 / policy acceptance intact.
 
+### Adaptive engineering capabilities
+
+`Understand`, `Design`, `Build`, `Verify`, `Deliver`, and `Learn` are **adaptable engineering capabilities**, not mandatory sequential stages or rigid ceremony gates. Scale planning depth, contextual knowledge loading (`references/INDEX.md`), verification rigor, and reporting proportionally to task risk, complexity, and blast radius using grounded Minimum Sufficient Intelligence (MSI) rather than rigid keyword classifiers or one-size-fits-all pipelines. Within authorized scope, perform bounded replanning and corrective iteration when new evidence appears; escalate immediately on scope changes, safety or policy conflicts, or repeated failure (two unsuccessful retries / three failed attempts).
+
 ## Risk-based authorization tiers
 
 Governance scales with risk while keeping human ownership, safety invariants, and auditability intact. All tiers are **bounded** (explicit scope, exclusions, constraints, and budget), **revocable** (the owner may revoke or tighten authority at any time, immediately halting unmerged actions), **auditable** (recorded authorization reference, exact candidate SHA, check/CI evidence, and acceptance basis), and **exception-driven** (any ambiguity, boundary breach, or unresolvable failure stops and escalates to human review). When a task or brief omits a tier, it defaults to `supervised` (preserving full `2.0.0.dev1`/`2.0.0.dev2` behavior).
@@ -27,6 +31,8 @@ Governance scales with risk while keeping human ownership, safety invariants, an
 | `supervised` (default) | Explicit human Gate 1 per mission | Explicit human Gate 2 acceptance of exact candidate SHA | High-risk, governance, security, architecture, release, or unqualified repos | Owner stops or rejects at Gate 2; any exception escalates immediately |
 | `delegated` | Explicit human Gate 1 per mission naming the acceptance policy | Policy-based acceptance on exact candidate SHA when all objective criteria and required CI pass | Bounded medium/low-risk missions in repos with CI and branch protection | Owner revokes at any time; any policy failure or ambiguity escalates to human Gate 2 |
 | `standing` | Explicit owner-approved standing policy (with scope, budget, expiry/review cadence, and prior qualification) | Policy-based acceptance on exact candidate SHA within the standing policy's narrow class | Narrowly bounded, routine low-risk work in qualified repositories | Immediate owner revocation; any exception or boundary breach reverts to `supervised` |
+
+**Four-axis trust model & maturity separation:** Keep four axes distinct when evaluating autonomy: (1) **Methodological Authorization** (`supervised`, `delegated`, `standing`), (2) **Runtime Enforcement** (sandboxes, tool permissions, branch protection), (3) **Environment Capability** (available tools, CI, test harnesses), and (4) **Qualification Evidence** (observed empirical track record). Authorization tiers are separate from internal product maturity levels (`L0`–`L7`, with `L3-A`/`L3-B`/`L3-C` proposed minimum qualification samples used as internal planning benchmarks, never statistical proof or automatic authority). Bounded low-risk read-only audits, documentation corrections, and deterministic verification tasks are eligible for owner-approved `delegated` authorization when objective criteria and required CI hold; governance, security, architecture, and policy changes remain `supervised`.
 
 ### Policy-based acceptance (eligible missions only)
 
@@ -63,7 +69,7 @@ At each meaningful state, and before any stop, screen, commit and push where gra
 
 With an AI Coding Agent, choose the smallest useful vertical slice: one observable outcome carried through the relevant behavior, implementation, and checks. Keep one authoritative task brief and one result record; link them from issues and reviews instead of copying their contents. Reuse relevant context and verification evidence when it still applies to the identified snapshot; recheck affected evidence after changes.
 
-Apply Bound → Observe → Verify within each slice, then use user or reviewer feedback to choose the next slice. Keep checks proportionate to risk and maturity without weakening agreed criteria. Optimize for Outcome first, Time second, Tokens third; avoid infrastructure or documentation that does not help deliver or assess the slice.
+Apply Bound → Observe → Verify within each slice, then use user or reviewer feedback to choose the next slice. Keep checks proportionate to risk and maturity without weakening agreed criteria. Apply refined Minimum Sufficient Engineering: **Required outcomes first. Minimum sufficient total engineering cost.** Balance human intervention, elapsed time, tokens/context, compute, coordination, testing, rework, maintenance, and operational complexity without enforcing a single fixed priority order or making unmeasured efficiency claims; avoid infrastructure or documentation that does not help deliver or assess the slice.
 
 A technically verified PoC, Prototype, or Pilot is not automatically production-ready. State the maturity and limits of the delivered increment. Production readiness is a separate decision about its intended use; technical PASS and human acceptance of the increment do not establish it or authorize deployment. This distinction adds no mandatory phase or approval gate.
 
@@ -79,6 +85,10 @@ Use the least that reliably does the job, without weakening correctness, safety,
 6. **Minimum sufficient reporting:** report the outcome, exact candidate SHA, evidence links, limits and next decision. Link canonical records instead of copying; keep unavailable facts `UNKNOWN`.
 7. **Zero local-only work at checkpoints (preservation is not acceptance):** screen, commit and push each meaningful checkpoint where authorized, confirming the remote SHA; otherwise state what exists only locally. A pushed branch, draft PR or passing check grants no merge, release or acceptance on its own.
 8. **Reuse existing measurement contracts:** record efficiency and quality (`M1`–`M5`, elapsed time, tokens, billed cost, retries, rework cycles, corrective vs. governance interventions) in the existing [RESULT.md Observations table](templates/RESULT.md#observations) and [measurement contract](docs/MEASUREMENT_CONTRACT.md) (`ai-sdlc-measurement/1`) rather than inventing duplicate metrics.
+
+### Experience-driven evolution
+
+Continuous methodology improvement follows the closed loop `Build -> Observe -> Measure -> Learn -> Improve -> Validate`, reusing the existing `/1` experience journal (`ai-sdlc experience`) and `docs/MEASUREMENT_CONTRACT.md` (`ai-sdlc-measurement/1`) without introducing duplicate telemetry or breaking schema changes. Promote methodology or autonomy changes only from observed evidence, never from speculative efficiency claims.
 
 ## 1. Bound the task
 

@@ -43,7 +43,8 @@ UNTOUCHED = {
     # Updated by OPERATIONAL-EVOLUTION-001 (owner-authorized): two-gate autonomy and escalation; was 56152f994ac8.
     # Updated by AI-SDLC-LITE-AUTONOMOUS-GOVERNANCE-001 (owner-authorized): risk-based tiers, policy acceptance, E2E lifecycle and 8-point MSE; was 2dd2f729e422.
     # Updated by FORGI-ENGINEERING-KNOWLEDGE-IMPLEMENTATION-001 (owner-authorized): added adaptive progressive-disclosure section; was 2ba658b91958.
-    '.agents/skills/forgi/SKILL.md': '03af392f3105195db45790022c73d5d2c9a3d3478b4678a9a74b2caf70ab6f88',
+    # Updated by FORGI-ADAPTIVE-METHODOLOGY-EVOLUTION-001 (owner-authorized): adaptable capabilities, refined MSE, and DECLARED/OBSERVED/DERIVED provenance; was 03af392f3105.
+    '.agents/skills/forgi/SKILL.md': '1f3f568afb7f555b7527e723378a8a95eb5d9c964b2dadc52f99de3de6e614b4',
     # Updated by FORGI-ENGINEERING-KNOWLEDGE-IMPLEMENTATION-001 (owner-authorized): native references/ bundle support in payload/manifest_files; was ffd9d76d8911.
     'scripts/install_skill.py': '4b9691cf903c1e8002bbc9c74a51a8b67abdc2d2d62526b504d5ebc9379f9ba4',
 }
