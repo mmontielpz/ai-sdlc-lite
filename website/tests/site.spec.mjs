@@ -299,8 +299,8 @@ test('brand page: every download is served and colours copy', async ({ page, con
   }
   expect(await page.locator('.assets img').evaluateAll((all) => all.filter((i) => !i.complete || !i.naturalWidth).length)).toBe(0);
   const download = page.waitForEvent('download');
-  await page.locator('a[download="forgi-symbol-on-dark.svg"]').click();
-  expect((await download).suggestedFilename()).toBe('forgi-symbol-on-dark.svg');
+  await page.locator('a[download="kuwaken-symbol-on-dark.svg"]').click();
+  expect((await download).suggestedFilename()).toBe('kuwaken-symbol-on-dark.svg');
   const copy = page.getByRole('button', { name: 'Copy Teal #14B8A6' });
   await copy.focus();
   await page.keyboard.press('Enter');
