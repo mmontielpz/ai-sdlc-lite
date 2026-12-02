@@ -14,7 +14,7 @@ const look = (page) => page.evaluate(() => {
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   };
 });
-const backgrounds = { dark: 'rgb(11, 16, 23)', light: 'rgb(248, 250, 252)' };
+const backgrounds = { dark: 'rgb(8, 15, 28)', light: 'rgb(248, 250, 252)' };
 
 async function styled(page, scheme) {
   const found = await look(page);
