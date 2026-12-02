@@ -1,30 +1,134 @@
 {
   "schema": "ai-sdlc-adapter/1",
   "provider": "copilot",
-  "provider_version": {"observed": "1.0.109", "compatibility_claim": "none"},
-  "platforms_observed": ["linux"],
-  "instruction_files": ["AGENTS.md"],
-  "skill": {"source_path": ".agents/skills/kuwaken/SKILL.md"},
-  "capabilities": {
-    "version_detect": {"status": "SUPPORTED", "basis": "observed", "evidence": ["QUALIFICATION.md", "scripts/install_skill.py"], "note": "CLI 1.0.109 was observed with its version command; the installer reads it."},
-    "skill_install": {"status": "SUPPORTED", "basis": "observed", "evidence": ["README.md", "QUALIFICATION_MATRIX.md"], "note": "Local-file project install was observed once on 1.0.109; installing from the public URL was not tested."},
-    "skill_discovery": {"status": "SUPPORTED", "basis": "observed", "evidence": ["README.md", "QUALIFICATION_MATRIX.md"], "note": "The installed project Skill was listed as enabled on 1.0.109."},
-    "skill_invocation": {"status": "NOT_QUALIFIED", "basis": "documented", "evidence": ["QUALIFICATION_MATRIX.md"], "note": "Live trials were stopped or staged; smoke is NOT RUN."},
-    "instruction_file": {"status": "NOT_QUALIFIED", "basis": "documented", "evidence": ["QUALIFICATION_MATRIX.md"], "note": "AGENTS.md is the documented instruction file; behavior is not independently observed."},
-    "noninteractive_run": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "structured_output": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "resume": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "cancellation": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "timeout": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "A soft credit cap exists, which is a cost control and not a time limit."},
-    "native_sandbox": {"status": "NOT_QUALIFIED", "basis": "configuration", "evidence": ["scripts/install_skill.py", "README.md"], "note": "Optional sandbox settings are configuration-tested only; runtime enforcement is unverified."},
-    "native_approval": {"status": "NOT_QUALIFIED", "basis": "documented", "evidence": ["QUALIFICATION_MATRIX.md", "README.md"], "note": "Native prompts exist; command matching and prompt reduction are unqualified."},
-    "usage_reporting": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Usage is visible only inside a session; no reliable task-level counter is recorded."}
+  "provider_version": {
+    "observed": "1.0.117",
+    "compatibility_claim": "none"
   },
-  "qualification": {"smoke": "NOT_RUN", "deep": "NOT_RUN"},
+  "platforms_observed": [
+    "linux"
+  ],
+  "instruction_files": [
+    "AGENTS.md"
+  ],
+  "skill": {
+    "source_path": ".agents/skills/kuwaken/SKILL.md"
+  },
+  "capabilities": {
+    "version_detect": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "QUALIFICATION.md",
+        "scripts/install_skill.py",
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "copilot --version reported GitHub Copilot CLI 1.0.117 on Linux in ST-03."
+    },
+    "skill_install": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "README.md",
+        "QUALIFICATION_MATRIX.md",
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "kuwaken init --target agents --apply and --check verified on Linux in ST-03."
+    },
+    "skill_discovery": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "README.md",
+        "QUALIFICATION_MATRIX.md",
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "copilot skill list natively discovered kuwaken under Project skills on 1.0.117."
+    },
+    "skill_invocation": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "Loaded .agents/skills/kuwaken/SKILL.md and quality-and-security.md and completed bounded ST-03 task with kuwaken verify PASS."
+    },
+    "instruction_file": {
+      "status": "NOT_QUALIFIED",
+      "basis": "documented",
+      "evidence": [
+        "QUALIFICATION_MATRIX.md"
+      ],
+      "note": "AGENTS.md is the documented instruction file; behavior is not independently observed."
+    },
+    "noninteractive_run": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "copilot -p ... --allow-all-tools --allow-all-paths --max-autopilot-continues 15 -s completed cleanly (exit 0, 72s) on Linux."
+    },
+    "structured_output": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "resume": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "cancellation": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "timeout": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "A soft credit cap exists, which is a cost control and not a time limit."
+    },
+    "native_sandbox": {
+      "status": "NOT_QUALIFIED",
+      "basis": "configuration",
+      "evidence": [
+        "scripts/install_skill.py",
+        "README.md"
+      ],
+      "note": "Optional sandbox settings are configuration-tested only; runtime enforcement is unverified."
+    },
+    "native_approval": {
+      "status": "NOT_QUALIFIED",
+      "basis": "documented",
+      "evidence": [
+        "QUALIFICATION_MATRIX.md",
+        "README.md"
+      ],
+      "note": "Native prompts exist; command matching and prompt reduction are unqualified."
+    },
+    "usage_reporting": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "--usage-output-file emitted structured JSON with premium request cost (1), nanoAiu, and token counts; subscription dollar cost remains UNKNOWN."
+    }
+  },
+  "qualification": {
+    "smoke": "NOT_RUN",
+    "deep": "NOT_RUN"
+  },
   "limitations": [
     "The version is a historical observation, not a compatibility claim for any installed version.",
     "Installer readiness is Copilot discovery only and does not establish task approval or sandbox enforcement.",
-    "No live qualification has been run; a declaration is not a qualification."
+    "No live qualification has been run; a declaration is not a qualification.",
+    "ST-03 observed bounded live qualification on Linux (1.0.117); independent human G3/G10 and non-Linux platforms remain pending."
   ],
   "execution_authorized": false
 }

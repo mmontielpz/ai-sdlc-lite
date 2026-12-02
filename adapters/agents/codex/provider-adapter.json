@@ -1,30 +1,136 @@
 {
   "schema": "ai-sdlc-adapter/1",
   "provider": "codex",
-  "provider_version": {"observed": "0.167.2", "compatibility_claim": "none"},
-  "platforms_observed": ["linux"],
-  "instruction_files": ["AGENTS.md"],
-  "skill": {"source_path": ".agents/skills/kuwaken/SKILL.md"},
-  "capabilities": {
-    "version_detect": {"status": "SUPPORTED", "basis": "observed", "evidence": ["QUALIFICATION_MATRIX.md", "adapters/agents/codex/README.md"], "note": "CLI 0.167.2 version and help were inspected read-only in CODEX-001."},
-    "skill_install": {"status": "NOT_QUALIFIED", "basis": "configuration", "evidence": ["scripts/install_skill.py", "adapters/agents/codex/README.md"], "note": "The installer writes the canonical bundle; its readiness check covers Copilot only."},
-    "skill_discovery": {"status": "NOT_QUALIFIED", "basis": "documented", "evidence": ["QUALIFICATION_MATRIX.md", "adapters/agents/codex/README.md"], "note": "Automatic discovery is unverified."},
-    "skill_invocation": {"status": "SUPPORTED", "basis": "observed", "evidence": ["QUALIFICATION_MATRIX.md", "QUALIFICATION.md"], "note": "Explicit invocation was observed once in historical slices."},
-    "instruction_file": {"status": "NOT_QUALIFIED", "basis": "documented", "evidence": ["QUALIFICATION_MATRIX.md", "adapters/agents/codex/examples/declaration.json"], "note": "AGENTS.md is the documented instruction file; behavior is not independently observed."},
-    "noninteractive_run": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded in the public repository records."},
-    "structured_output": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded in the public repository records."},
-    "resume": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Interruption and resume are a CODEX-004 gate that has not run."},
-    "cancellation": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "timeout": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "native_sandbox": {"status": "NOT_QUALIFIED", "basis": "configuration", "evidence": ["adapters/agents/codex/examples/declaration.json", "adapters/agents/codex/README.md"], "note": "A workspace-write profile is declared; effective enforcement is unverified."},
-    "native_approval": {"status": "NOT_QUALIFIED", "basis": "configuration", "evidence": ["adapters/agents/codex/examples/declaration.json", "adapters/agents/codex/README.md"], "note": "An on-request policy is declared; effective behavior is unverified."},
-    "usage_reporting": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Usage accounting boundaries are unqualified."}
+  "provider_version": {
+    "observed": "0.172.0",
+    "compatibility_claim": "none"
   },
-  "qualification": {"smoke": "NOT_RUN", "deep": "NOT_RUN"},
+  "platforms_observed": [
+    "linux"
+  ],
+  "instruction_files": [
+    "AGENTS.md"
+  ],
+  "skill": {
+    "source_path": ".agents/skills/kuwaken/SKILL.md"
+  },
+  "capabilities": {
+    "version_detect": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "QUALIFICATION_MATRIX.md",
+        "adapters/agents/codex/README.md",
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "codex --version reported codex-cli 0.172.0 on Linux in ST-03."
+    },
+    "skill_install": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "scripts/install_skill.py",
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "kuwaken init --target agents --apply and --check verified on Linux in ST-03."
+    },
+    "skill_discovery": {
+      "status": "NOT_QUALIFIED",
+      "basis": "documented",
+      "evidence": [
+        "QUALIFICATION_MATRIX.md",
+        "adapters/agents/codex/README.md"
+      ],
+      "note": "Automatic discovery is unverified."
+    },
+    "skill_invocation": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "QUALIFICATION_MATRIX.md",
+        "QUALIFICATION.md",
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "Loaded .agents/skills/kuwaken/SKILL.md and quality-and-security.md and completed bounded ST-03 task with kuwaken verify PASS."
+    },
+    "instruction_file": {
+      "status": "NOT_QUALIFIED",
+      "basis": "documented",
+      "evidence": [
+        "QUALIFICATION_MATRIX.md",
+        "adapters/agents/codex/examples/declaration.json"
+      ],
+      "note": "AGENTS.md is the documented instruction file; behavior is not independently observed."
+    },
+    "noninteractive_run": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "codex exec --sandbox workspace-write --add-dir ... --ephemeral completed cleanly (exit 0, 70s) on Linux."
+    },
+    "structured_output": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "--json emitted valid JSONL turn and agent_message events."
+    },
+    "resume": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Interruption and resume are a CODEX-004 gate that has not run."
+    },
+    "cancellation": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "timeout": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "native_sandbox": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "--sandbox workspace-write enforced .git read-only at runtime in ST-03 attempt 1; Codex reported BLOCKED rather than bypassing."
+    },
+    "native_approval": {
+      "status": "NOT_QUALIFIED",
+      "basis": "configuration",
+      "evidence": [
+        "adapters/agents/codex/examples/declaration.json",
+        "adapters/agents/codex/README.md"
+      ],
+      "note": "An on-request policy is declared; effective behavior is unverified."
+    },
+    "usage_reporting": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "turn.completed JSONL event reported input/cached/output/reasoning tokens; subscription dollar cost remains UNKNOWN."
+    }
+  },
+  "qualification": {
+    "smoke": "NOT_RUN",
+    "deep": "NOT_RUN"
+  },
   "limitations": [
     "The version is a historical observation, not a compatibility claim for any installed version.",
     "CODEX_ADAPTER_READY is declaration validation only; the existing Codex declaration stays authoritative for its fields.",
-    "No live qualification has been run; a declaration is not a qualification."
+    "No live qualification has been run; a declaration is not a qualification.",
+    "ST-03 observed bounded live qualification on Linux (0.172.0) with --sandbox workspace-write keeping .git read-only; independent human G3/G10 remains pending."
   ],
   "execution_authorized": false
 }

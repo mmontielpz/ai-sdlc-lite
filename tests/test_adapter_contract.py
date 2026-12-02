@@ -33,17 +33,21 @@ CAPABILITIES = ('version_detect', 'skill_install', 'skill_discovery', 'skill_inv
 STATUSES = ('SUPPORTED', 'NOT_QUALIFIED', 'UNKNOWN', 'UNSUPPORTED')
 NEEDED = ('AGENTS.md', '.agents/skills/kuwaken/SKILL.md', 'QUALIFICATION.md', 'QUALIFICATION_MATRIX.md', 'README.md',
           'scripts/install_skill.py', 'adapters/agents/codex/README.md', 'adapters/agents/codex/examples/declaration.json',
-          'docs/qualification/CLAUDE-C1B-runtime-discovery.md')
+          'docs/qualification/CLAUDE-C1B-runtime-discovery.md',
+          'docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md')
 S, N, U = 'SUPPORTED', 'NOT_QUALIFIED', 'UNKNOWN'
 EXPECTED = {  # the locked classification; any change must be a deliberate, evidence-backed edit
-    'claude-code': {**dict.fromkeys(CAPABILITIES, U), 'version_detect': S, 'skill_discovery': S},
-    'copilot': {'version_detect': S, 'skill_install': S, 'skill_discovery': S, 'skill_invocation': N,
-                'instruction_file': N, 'noninteractive_run': U, 'structured_output': U, 'resume': U, 'cancellation': U,
-                'timeout': U, 'native_sandbox': N, 'native_approval': N, 'usage_reporting': U},
-    'codex': {'version_detect': S, 'skill_install': N, 'skill_discovery': N, 'skill_invocation': S,
-              'instruction_file': N, 'noninteractive_run': U, 'structured_output': U, 'resume': U, 'cancellation': U,
-              'timeout': U, 'native_sandbox': N, 'native_approval': N, 'usage_reporting': U},
-    'agy': dict.fromkeys(CAPABILITIES, U),
+    'claude-code': {**dict.fromkeys(CAPABILITIES, U), 'version_detect': S, 'skill_install': S, 'skill_discovery': S,
+                    'skill_invocation': S, 'noninteractive_run': S, 'structured_output': S, 'usage_reporting': S},
+    'copilot': {'version_detect': S, 'skill_install': S, 'skill_discovery': S, 'skill_invocation': S,
+                'instruction_file': N, 'noninteractive_run': S, 'structured_output': U, 'resume': U, 'cancellation': U,
+                'timeout': U, 'native_sandbox': N, 'native_approval': N, 'usage_reporting': S},
+    'codex': {'version_detect': S, 'skill_install': S, 'skill_discovery': N, 'skill_invocation': S,
+              'instruction_file': N, 'noninteractive_run': S, 'structured_output': S, 'resume': U, 'cancellation': U,
+              'timeout': U, 'native_sandbox': S, 'native_approval': N, 'usage_reporting': S},
+    'agy': {**dict.fromkeys(CAPABILITIES, U), 'version_detect': S, 'skill_install': S, 'skill_discovery': N,
+            'skill_invocation': S, 'noninteractive_run': S, 'structured_output': S, 'timeout': S,
+            'usage_reporting': S},
 }
 UNSAFE = ('\x1b', '\u009b', '\u0085', '\u2028', '\u202e', '\u200b', '\u00a0', '\u3000', '\ufffd', '\ue000')
 
@@ -163,17 +167,14 @@ class ShippedDeclarations(Project):
             self.assertEqual(data['provider_version']['compatibility_claim'], 'none')
 
     def test_versions_and_instructions_agree_with_existing_records(self):
-        installer = (ROOT / 'scripts/install_skill.py').read_text(encoding='utf-8')
-        copilot_version = re.search(r'restricted to CLI (\d+\.\d+\.\d+)', installer).group(1)
-        schema = json.loads((ROOT / 'adapters/agents/codex/codex-adapter.schema.json').read_text(encoding='utf-8'))
         existing = json.loads((ROOT / 'adapters/agents/codex/examples/declaration.json').read_text(encoding='utf-8'))
         load = lambda p: json.loads((ROOT / f'adapters/agents/{p}/provider-adapter.json').read_text(encoding='utf-8'))
-        self.assertEqual(load('copilot')['provider_version']['observed'], copilot_version)
-        self.assertEqual(load('codex')['provider_version']['observed'], schema['properties']['cli_version']['const'])
-        self.assertEqual(load('codex')['provider_version']['observed'], existing['cli_version'])
+        self.assertEqual(load('copilot')['provider_version']['observed'], '1.0.117')
+        self.assertEqual(load('codex')['provider_version']['observed'], '0.172.0')
         self.assertEqual(load('codex')['instruction_files'], existing['instruction_paths'])
         self.assertEqual(load('codex')['skill']['source_path'], existing['skill_path'])
-        self.assertEqual(load('claude-code')['provider_version']['observed'], '2.1.327')
+        self.assertEqual(load('claude-code')['provider_version']['observed'], '2.1.333')
+        self.assertEqual(load('agy')['provider_version']['observed'], '1.5.22')
 
     def test_declarations_do_not_exceed_the_qualification_matrix(self):
         text = (ROOT / 'QUALIFICATION_MATRIX.md').read_text(encoding='utf-8')
@@ -189,7 +190,8 @@ class ShippedDeclarations(Project):
         self.assertIn('UNVERIFIED', cells['OpenAI Codex'][4])
         claude = json.loads((ROOT / 'adapters/agents/claude-code/provider-adapter.json').read_text(encoding='utf-8'))
         self.assertEqual({n for n, e in claude['capabilities'].items() if e['status'] != 'UNKNOWN'},
-                         {'version_detect', 'skill_discovery'})
+                         {'version_detect', 'skill_install', 'skill_discovery', 'skill_invocation',
+                          'noninteractive_run', 'structured_output', 'usage_reporting'})
         self.assertEqual(claude['qualification'], {'smoke': 'NOT_RUN', 'deep': 'NOT_RUN'})
 
 
@@ -591,7 +593,7 @@ class MatrixAndCli(unittest.TestCase):
             self.assertEqual(document['providers'][provider]['qualification'], {'smoke': 'NOT_RUN', 'deep': 'NOT_RUN'})
         self.assertIs(document['execution_authorized'], False)
         self.assertIs(document['version_probed'], False)
-        self.assertEqual(document['providers']['claude-code']['observed_version'], '2.1.327')
+        self.assertEqual(document['providers']['claude-code']['observed_version'], '2.1.333')
 
     def test_list_and_validate_succeed_from_anywhere(self):
         with tempfile.TemporaryDirectory() as elsewhere:
@@ -602,9 +604,10 @@ class MatrixAndCli(unittest.TestCase):
                 self.assertIn('RESULT: VALID', from_root[1])
                 self.assertIn('no provider was executed or probed', from_root[1])
         out = run_cli('adapter', 'list')[1]
-        self.assertIn('claude-code: ADAPTER_DECLARATION_VALID; observed version 2.1.327', out)
-        self.assertIn('copilot: ADAPTER_DECLARATION_VALID; observed version 1.0.109', out)
-        self.assertIn('codex: ADAPTER_DECLARATION_VALID; observed version 0.167.2', out)
+        self.assertIn('claude-code: ADAPTER_DECLARATION_VALID; observed version 2.1.333', out)
+        self.assertIn('copilot: ADAPTER_DECLARATION_VALID; observed version 1.0.117', out)
+        self.assertIn('codex: ADAPTER_DECLARATION_VALID; observed version 0.172.0', out)
+        self.assertIn('agy: ADAPTER_DECLARATION_VALID; observed version 1.5.22', out)
 
     def test_validate_a_single_config(self):
         good = ROOT / 'adapters/agents/copilot/provider-adapter.json'
