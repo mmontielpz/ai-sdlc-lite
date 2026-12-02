@@ -16,8 +16,34 @@ const marks = [
   { id: 'symbol', title: 'Primary symbol', size: '512 px', height: 96 },
   { id: 'wordmark', title: 'Horizontal wordmark', size: '256 px high', height: 40 },
 ];
+const mascotStates = [
+  { id: 'idle', label: 'Idle (canonical)', state: 'idle' },
+  { id: 'working', label: 'Working', state: 'working' },
+  { id: 'verifying', label: 'Verifying', state: 'verifying' },
+  { id: 'success', label: 'Success', state: 'success' },
+  { id: 'attention', label: 'Attention', state: 'attention' },
+];
 ---
 <div class="assets not-content">
+  <section aria-labelledby="mascot">
+    <h2 id="mascot">Engineering mascot (name-independent pixel art)</h2>
+    <p>48×48 pixel-grid engineering mascot kept separate from wordmarks. Motion cues respect <code>prefers-reduced-motion</code> and are purely decorative.</p>
+    <ul class="grid">
+      {mascotStates.map((m) => (
+        <li>
+          <div class="plate" style="background:#0B1017">
+            <img class="pixel" data-mascot-state={m.state} src={file(`mascot/mascot-${m.id}.svg`)} alt={`AI-SDLC Lite mascot, ${m.label.toLowerCase()}`} width="96" height="96" />
+          </div>
+          <p>{m.label}</p>
+          <p class="links">
+            <a {...download(`mascot/mascot-${m.id}.svg`)}>SVG<span class="sr-only"> of mascot {m.label.toLowerCase()}</span></a>
+            <a {...download(`mascot/mascot-${m.id}-96.png`)}>PNG 96 px<span class="sr-only"> of mascot {m.label.toLowerCase()}</span></a>
+          </p>
+        </li>
+      ))}
+    </ul>
+  </section>
+
   {marks.map((mark) => (
     <section aria-labelledby={mark.id}>
       <h2 id={mark.id}>{mark.title}</h2>
@@ -96,6 +122,7 @@ const marks = [
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 2rem 1.5rem; }
   .plate { display: grid; place-items: center; height: 9rem; padding: 1rem; border: 1px solid var(--sl-color-hairline); border-radius: 8px; }
   .plate img { max-width: 100%; width: auto; object-fit: contain; }
+  .plate img.pixel { image-rendering: pixelated; }
   .links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1.25rem; margin-top: 0.25rem; }
   .links a, .favicons a { display: inline-block; padding-block: 0.25rem; }
   small { color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }

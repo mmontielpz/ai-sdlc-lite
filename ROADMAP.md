@@ -88,6 +88,25 @@ A staged **KARUSU validation program** is proposed to gather real-world evidence
 
 Recorded as the next planned mission following Gate 2 closure of `AI-SDLC-LITE-AUTONOMOUS-GOVERNANCE-001`: repository audit, legacy branch retirement, `README.md`, documentation, website, release readiness, and autonomous qualification. **Status: queued only; not authorized and not executed.**
 
+### Product-driven evolution and preliminary competitive research agenda (2026-12-01 — PRELIMINARY, NOT AUTHORIZED)
+
+AI-SDLC Lite will evolve through real-world software engineering projects — including KARUSU, JACK, TAKO, and future open-source or commercial products — using an experience-driven loop:
+
+`Build → Observe → Measure → Learn → Improve → Validate`
+
+Real product delivery and empirical evidence come **before** competitive claims or speculative framework expansion. Once sufficient real-world project experience exists, future comparative research should evaluate comparable workflows against:
+
+- Native coding agents without a framework
+- AWS AI-DLC
+- AI-SDLC Framework
+- Spec Kit
+- BMAD Method
+- OpenSpec
+- AI-SDLC Lite
+- KARUSU-assisted engineering
+
+**Status:** Preliminary research agenda only; **not** an authorized benchmark campaign, and no competitive superiority claim is made.
+
 ### Existing stage sequence (accepted 2026-11-21; unchanged) with horizon mapping
 
 1. **Framework Foundation** *(Implemented on `develop`)* — Deterministic `ai-sdlc` CLI, BOV contracts, wheel distribution, worktree `init` & Skill lifecycle.
