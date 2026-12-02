@@ -253,8 +253,17 @@ test('brand downloads are complete, self-contained and the only published brand'
 });
 
 test('brand colours shown are the colours in use', () => {
-  const used = [readFileSync('src/styles/theme.css', 'utf8'), ...['symbol-on-light', 'wordmark-on-light'].map((n) => readFileSync(`public/brand/${n}.svg`, 'utf8'))].join(' ').toUpperCase();
+  const used = [
+    readFileSync('src/styles/tokens.css', 'utf8'),
+    readFileSync('src/styles/theme.css', 'utf8'),
+    ...['symbol-on-dark', 'wordmark-on-dark', 'symbol-on-light', 'wordmark-on-light'].map((n) => readFileSync(`public/brand/${n}.svg`, 'utf8')),
+  ].join(' ').toUpperCase();
   for (const { hex } of JSON.parse(JSON.stringify(brandColors))) assert.ok(used.includes(hex), hex);
+  // Regression guard (VIS-03): legacy Teal accent must not appear in active theme CSS.
+  assert.doesNotMatch(readFileSync('src/styles/theme.css', 'utf8'), /#14b8a6/i);
+  // Regression guard (VIS-02): brand page must not reference legacy FORGI robot mascot sprites.
+  const brandHtml = readFileSync(join(dist, 'brand/index.html'), 'utf8');
+  assert.doesNotMatch(brandHtml, /mascot-idle\.svg|FORGI mascot/i);
 });
 
 const routeOf = (file) => `${basePath}/${file.slice(dist.length + 1).replace(/index\.html$/, '')}`;

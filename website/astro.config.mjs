@@ -28,7 +28,7 @@ export default defineConfig({
         ].map(([key, name, content]) => ({ tag: 'meta', attrs: { [key]: name, content } })),
       ],
       customCss: [
-        '@fontsource-variable/inter', '@fontsource-variable/jetbrains-mono', './src/styles/theme.css', './src/styles/motion.css',
+        '@fontsource-variable/inter', '@fontsource-variable/jetbrains-mono', './src/styles/tokens.css', './src/styles/theme.css', './src/styles/motion.css',
       ],
       components: {
         Head: './src/components/Head.astro',
