@@ -5,9 +5,9 @@ import { colors } from '../lib/brand.mjs';
 import { basePath, doc } from '../lib/links.mjs';
 
 const file = (name) => `${basePath}/brand/${name}`;
-const download = (name) => ({ href: file(name), download: `forgi-${name.split('/').pop()}` });
+const download = (name) => ({ href: file(name), download: `kuwaken-${name.split('/').pop()}` });
 const variants = [
-  { id: 'on-dark', name: 'For dark backgrounds', plate: '#0B1017' },
+  { id: 'on-dark', name: 'For dark backgrounds', plate: '#080F1C' },
   { id: 'on-light', name: 'For light backgrounds', plate: '#F8FAFC' },
   { id: 'black', name: 'One color, black', plate: '#FFFFFF' },
   { id: 'white', name: 'One color, white', plate: '#000000' },
@@ -16,28 +16,27 @@ const marks = [
   { id: 'symbol', title: 'Primary symbol', size: '512 px', height: 96 },
   { id: 'wordmark', title: 'Horizontal wordmark', size: '256 px high', height: 40 },
 ];
-const mascotStates = [
-  { id: 'idle', label: 'Idle (canonical)', state: 'idle' },
-  { id: 'working', label: 'Working', state: 'working' },
-  { id: 'verifying', label: 'Verifying', state: 'verifying' },
-  { id: 'success', label: 'Success', state: 'success' },
-  { id: 'attention', label: 'Attention', state: 'attention' },
+const kuwaSprites = [
+  { size: 16, label: '16×16 native' },
+  { size: 24, label: '24×24 native (terminal)' },
+  { size: 32, label: '32×32 native' },
+  { size: 64, label: '64×64 native' },
 ];
 ---
 <div class="assets not-content">
   <section aria-labelledby="mascot">
-    <h2 id="mascot">Engineering mascot (name-independent pixel art)</h2>
-    <p>48×48 pixel-grid engineering mascot kept separate from wordmarks. Motion cues respect <code>prefers-reduced-motion</code> and are purely decorative.</p>
+    <h2 id="mascot">Kuwa mascot (native pixel-art sprites)</h2>
+    <p>Original symmetrical robotic stag beetle ("Kuwa") authored from scratch on native pixel grids with transparent backgrounds and nearest-neighbor scaling.</p>
     <ul class="grid">
-      {mascotStates.map((m) => (
+      {kuwaSprites.map((s) => (
         <li>
-          <div class="plate" style="background:#0B1017">
-            <img class="pixel" data-mascot-state={m.state} src={file(`mascot/mascot-${m.id}.svg`)} alt={`FORGI mascot, ${m.label.toLowerCase()}`} width="96" height="96" />
+          <div class="plate" style="background:#080F1C">
+            <img class="pixel" src={file(`mascot/kuwa-${s.size}.png`)} alt={`Kuwa mascot sprite, ${s.label}`} width={Math.max(s.size, 64)} height={Math.max(s.size, 64)} />
           </div>
-          <p>{m.label}</p>
+          <p>{s.label}</p>
           <p class="links">
-            <a {...download(`mascot/mascot-${m.id}.svg`)}>SVG<span class="sr-only"> of mascot {m.label.toLowerCase()}</span></a>
-            <a {...download(`mascot/mascot-${m.id}-96.png`)}>PNG 96 px<span class="sr-only"> of mascot {m.label.toLowerCase()}</span></a>
+            <a {...download(`mascot/kuwa-${s.size}.svg`)}>SVG<span class="sr-only"> of Kuwa sprite {s.label}</span></a>
+            <a {...download(`mascot/kuwa-${s.size}.png`)}>PNG {s.size} px<span class="sr-only"> of Kuwa sprite {s.label}</span></a>
           </p>
         </li>
       ))}

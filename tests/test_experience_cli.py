@@ -44,9 +44,9 @@ UNTOUCHED = {
     # Updated by AI-SDLC-LITE-AUTONOMOUS-GOVERNANCE-001 (owner-authorized): risk-based tiers, policy acceptance, E2E lifecycle and 8-point MSE; was 2dd2f729e422.
     # Updated by FORGI-ENGINEERING-KNOWLEDGE-IMPLEMENTATION-001 (owner-authorized): added adaptive progressive-disclosure section; was 2ba658b91958.
     # Updated by FORGI-ADAPTIVE-METHODOLOGY-EVOLUTION-001 (owner-authorized): adaptable capabilities, refined MSE, and DECLARED/OBSERVED/DERIVED provenance; was 03af392f3105.
-    '.agents/skills/forgi/SKILL.md': '1f3f568afb7f555b7527e723378a8a95eb5d9c964b2dadc52f99de3de6e614b4',
+    '.agents/skills/kuwaken/SKILL.md': '5be5bb4e9feeecdb60e1482f89dc4e6a04d1294f1d54fdced9938fc52885f3ba',
     # Updated by FORGI-ENGINEERING-KNOWLEDGE-IMPLEMENTATION-001 (owner-authorized): native references/ bundle support in payload/manifest_files; was ffd9d76d8911.
-    'scripts/install_skill.py': '4b9691cf903c1e8002bbc9c74a51a8b67abdc2d2d62526b504d5ebc9379f9ba4',
+    'scripts/install_skill.py': '680d893c7d668e5dfbf6ff5251865399a5291d80b786090bdfba585a0e913cc5',
 }
 
 

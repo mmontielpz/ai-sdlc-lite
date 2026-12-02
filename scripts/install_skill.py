@@ -16,12 +16,16 @@ import shlex
 
 
 SOURCE = Path(__file__).resolve().parents[1]
-SKILL = Path('.agents/skills/forgi')
+SKILL = Path('.agents/skills/kuwaken')
 # Explicit, additive Skill destinations. The default stays SKILL; the bundle bytes are identical for both.
-SKILL_TARGETS = {'agents': SKILL, 'claude-code': Path('.claude/skills/forgi')}
+SKILL_TARGETS = {'agents': SKILL, 'claude-code': Path('.claude/skills/kuwaken')}
 LEGACY_SKILL_TARGETS = {
-    'agents': Path('.agents/skills/ai-sdlc-lite'),
-    'claude-code': Path('.claude/skills/ai-sdlc-lite'),
+    'agents': Path('.agents/skills/forgi'),
+    'claude-code': Path('.claude/skills/forgi'),
+}
+ALL_LEGACY_SKILL_TARGETS = {
+    'agents': (Path('.agents/skills/forgi'), Path('.agents/skills/ai-sdlc-lite')),
+    'claude-code': (Path('.claude/skills/forgi'), Path('.claude/skills/ai-sdlc-lite')),
 }
 MANIFEST = '.install-manifest.json'
 CONTEXT = Path('.ai-sdlc-lite/task-context.json')
@@ -315,7 +319,7 @@ def local_path(root, value):
         raise Blocked('Task context must remain inside the target repository.')
     path = root / relative
     no_symlinks(root, path)
-    all_targets = (*SKILL_TARGETS.values(), *LEGACY_SKILL_TARGETS.values())
+    all_targets = (*SKILL_TARGETS.values(), *(p for paths in ALL_LEGACY_SKILL_TARGETS.values() for p in paths))
     if any(path == root / skill or path.is_relative_to(root / skill) for skill in all_targets):
         raise Blocked('Bundled references cannot be active task records.')
     return path
@@ -354,7 +358,7 @@ def installed_skill(root):
     the legacy default target is used so the result is deterministic and existing behaviour is unchanged.
     """
     intact = []
-    for relative in (*SKILL_TARGETS.values(), *LEGACY_SKILL_TARGETS.values()):
+    for relative in (*SKILL_TARGETS.values(), *(p for paths in ALL_LEGACY_SKILL_TARGETS.values() for p in paths)):
         destination = root / relative
         no_symlinks(root, destination)
         ensure_no_upgrade(destination)
@@ -654,7 +658,7 @@ def readiness(root, destination):
     skills = json.loads(run([copilot, '--no-auto-update', 'skill', 'list', '--json'], root))
     if not isinstance(skills, list) or any(not isinstance(item, dict) for item in skills):
         raise Blocked('Installation complete; unexpected Copilot Skill listing format.')
-    matches = [item for item in skills if item.get('name') in ('forgi', 'ai-sdlc-lite')]
+    matches = [item for item in skills if item.get('name') in ('kuwaken', 'forgi', 'ai-sdlc-lite')]
     if (len(matches) != 1 or matches[0].get('source') != 'project'
             or not matches[0].get('enabled')
             or Path(matches[0].get('path', '')).resolve() != destination):

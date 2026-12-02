@@ -275,19 +275,19 @@ test('brand page: every download is served and colours copy', async ({ page, con
   await page.getByRole('link', { name: 'Brand assets' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Brand assets');
   const expectedDownloads = [
-    ...['idle', 'working', 'verifying', 'success', 'attention'].flatMap((state) => [
-      `forgi-mascot-${state}.svg`,
-      `forgi-mascot-${state}-96.png`,
+    ...[16, 24, 32, 64].flatMap((size) => [
+      `kuwaken-kuwa-${size}.svg`,
+      `kuwaken-kuwa-${size}.png`,
     ]),
     ...['symbol', 'wordmark'].flatMap((kind) =>
       ['on-dark', 'on-light', 'black', 'white'].flatMap((v) => [
-        `forgi-${kind}-${v}.svg`,
-        `forgi-${kind}-${v}.png`,
+        `kuwaken-${kind}-${v}.svg`,
+        `kuwaken-${kind}-${v}.png`,
       ])),
-    'forgi-favicon-16.png',
-    'forgi-favicon-32.png',
-    'forgi-favicon-180.png',
-    'forgi-favicon.svg',
+    'kuwaken-favicon-16.png',
+    'kuwaken-favicon-32.png',
+    'kuwaken-favicon-180.png',
+    'kuwaken-favicon.svg',
   ];
   const links = await page.locator('a[download]').evaluateAll((all) => all.map((a) => [a.getAttribute('href'), a.getAttribute('download')]));
   expect(links.length).toBe(expectedDownloads.length);
@@ -298,13 +298,16 @@ test('brand page: every download is served and colours copy', async ({ page, con
     expect(response.headers()['content-type'], href).toContain(href.endsWith('.png') ? 'image/png' : 'image/svg+xml');
   }
   expect(await page.locator('.assets img').evaluateAll((all) => all.filter((i) => !i.complete || !i.naturalWidth).length)).toBe(0);
+  // Regression guard (VIS-01): header wordmark uses theme-aware CSS variables so KUWA/KEN contrast in both dark & light themes.
+  const themedRects = await page.locator('.home-link svg rect[style*="--sl-color-white"], .home-link svg rect[style*="--site-accent"]').count();
+  expect(themedRects).toBeGreaterThan(10);
   const download = page.waitForEvent('download');
-  await page.locator('a[download="forgi-symbol-on-dark.svg"]').click();
-  expect((await download).suggestedFilename()).toBe('forgi-symbol-on-dark.svg');
-  const copy = page.getByRole('button', { name: 'Copy Teal #14B8A6' });
+  await page.locator('a[download="kuwaken-symbol-on-dark.svg"]').click();
+  expect((await download).suggestedFilename()).toBe('kuwaken-symbol-on-dark.svg');
+  const copy = page.getByRole('button', { name: 'Copy Ice Cyan #18D4FF' });
   await copy.focus();
   await page.keyboard.press('Enter');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('#14B8A6');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('#18D4FF');
 });
 
 // A slow phone can paint the demonstration before its script has run. It must already have its final shape.

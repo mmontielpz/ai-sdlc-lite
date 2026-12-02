@@ -47,7 +47,7 @@ class AdaptiveMethodologyContractTests(unittest.TestCase):
         self.assertIn('ai-sdlc result-template', rc)
 
     def test_skill_reflects_adaptive_methodology_within_compact_footprint(self):
-        skill_path = ROOT / '.agents/skills/forgi/SKILL.md'
+        skill_path = ROOT / '.agents/skills/kuwaken/SKILL.md'
         skill = skill_path.read_text(encoding='utf-8')
         self.assertLessEqual(skill_path.stat().st_size, 7000)
         self.assertIn('adaptable engineering capabilities', skill)
@@ -74,8 +74,8 @@ class AdaptiveMethodologyContractTests(unittest.TestCase):
         self.assertLessEqual(len(state_lines), 50)
         state = '\n'.join(state_lines)
         self.assertIn('Master Roadmap V3', state)
-        self.assertIn('PR #67', state)
-        self.assertIn('FORGI-ADAPTIVE-METHODOLOGY-EVOLUTION-001', state)
+        self.assertIn('PR #69', state)
+        self.assertIn('KUWAKEN-MIGRATION-AND-CONSOLIDATION-001', state)
 
     def test_me03_result_template_enforces_fail_closed_defaults(self):
         with tempfile.TemporaryDirectory(prefix='forgi-me03-') as tmp:
@@ -177,7 +177,7 @@ class EightScenarioOfflineValidationTests(unittest.TestCase):
     )
 
     def test_all_eight_scenarios_map_proportionately_to_methodology_and_knowledge(self):
-        skill_dir = ROOT / '.agents/skills/forgi'
+        skill_dir = ROOT / '.agents/skills/kuwaken'
         index_text = (skill_dir / 'references/INDEX.md').read_text(encoding='utf-8')
         workflow = (ROOT / 'WORKFLOW.md').read_text(encoding='utf-8')
         valid_caps = {'Understand', 'Design', 'Build', 'Verify', 'Deliver', 'Learn'}

@@ -4,7 +4,7 @@ import { siteOrigin, basePath } from './src/lib/links.mjs';
 
 // GitHub Pages project site. Publishing is manual (.github/workflows/pages.yml) and needs the owner to enable Pages.
 const card = `${siteOrigin}${basePath}/social-card.png`;
-const cardAlt = 'FORGI — The Adaptive AI-SDLC. Less overhead. More engineering. Experimental.';
+const cardAlt = 'KUWAKEN — Agentic Engineering Framework. Engineering the agentic era. Experimental.';
 export default defineConfig({
   site: siteOrigin,
   base: basePath,
@@ -15,9 +15,9 @@ export default defineConfig({
   vite: { build: { cssTarget: ['chrome90', 'safari14', 'firefox90'] } },
   integrations: [
     starlight({
-      title: 'FORGI',
+      title: 'KUWAKEN',
       description:
-        'FORGI (The Adaptive AI-SDLC; formerly AI-SDLC Lite) — an experimental open methodology and lightweight reference framework for reliable autonomous software engineering.',
+        'KUWAKEN — Agentic Engineering Framework (formerly FORGI / AI-SDLC Lite): open-source, provider-agnostic framework for disciplined, verifiable engineering with AI coding agents.',
       favicon: '/brand/favicon.svg',
       head: [
         { tag: 'link', attrs: { rel: 'icon', type: 'image/png', sizes: '32x32', href: `${basePath}/brand/favicon-32.png` } },
@@ -28,7 +28,7 @@ export default defineConfig({
         ].map(([key, name, content]) => ({ tag: 'meta', attrs: { [key]: name, content } })),
       ],
       customCss: [
-        '@fontsource-variable/inter', '@fontsource-variable/jetbrains-mono', './src/styles/theme.css', './src/styles/motion.css',
+        '@fontsource-variable/inter', '@fontsource-variable/jetbrains-mono', './src/styles/tokens.css', './src/styles/theme.css', './src/styles/motion.css',
       ],
       components: {
         Head: './src/components/Head.astro',

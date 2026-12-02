@@ -31,7 +31,7 @@ EXPECTED_REFERENCES = (
 
 class KnowledgeReferenceIntegrityTests(unittest.TestCase):
     def test_all_references_exist_nonempty_and_links_resolve(self):
-        skill_dir = ROOT / '.agents/skills/forgi'
+        skill_dir = ROOT / '.agents/skills/kuwaken'
         for rel in EXPECTED_REFERENCES:
             path = skill_dir / rel
             self.assertTrue(path.is_file(), f'missing reference: {rel}')
@@ -44,7 +44,7 @@ class KnowledgeReferenceIntegrityTests(unittest.TestCase):
                 self.assertTrue((skill_dir / resolved).is_file(), f'broken link {link} in {rel}')
 
     def test_skill_declares_adaptive_progressive_disclosure(self):
-        skill = (ROOT / '.agents/skills/forgi/SKILL.md').read_text(encoding='utf-8')
+        skill = (ROOT / '.agents/skills/kuwaken/SKILL.md').read_text(encoding='utf-8')
         self.assertIn('references/INDEX.md', skill)
         self.assertIn('default efficiency target', skill.lower())
         self.assertIn('llm-guided', skill.lower())
@@ -52,7 +52,7 @@ class KnowledgeReferenceIntegrityTests(unittest.TestCase):
 
     def test_offline_scenario_selection_coverage(self):
         """Offline check that INDEX.md maps the 3 prioritized scenarios to appropriate modules."""
-        index = (ROOT / '.agents/skills/forgi/references/INDEX.md').read_text(encoding='utf-8')
+        index = (ROOT / '.agents/skills/kuwaken/references/INDEX.md').read_text(encoding='utf-8')
         scenarios = {
             'audit': ('use-cases/repository-audit.md', 'practices/quality-and-security.md'),
             'migration': ('use-cases/repository-migration.md', 'practices/reliability-and-devops.md'),
@@ -81,7 +81,7 @@ class KnowledgeDistributionAndLifecycleTests(unittest.TestCase):
         )
 
     def test_install_check_and_uninstall_with_references(self):
-        for target, base in (('agents', '.agents/skills/forgi'), ('claude-code', '.claude/skills/forgi')):
+        for target, base in (('agents', '.agents/skills/kuwaken'), ('claude-code', '.claude/skills/kuwaken')):
             with self.subTest(target=target):
                 res = self.run_init('--target', target, '--apply')
                 self.assertEqual(res.returncode, 0, res.stderr)
@@ -97,10 +97,10 @@ class KnowledgeDistributionAndLifecycleTests(unittest.TestCase):
                 self.assertFalse((self.repo / base).exists())
 
     def test_upgrade_from_prior_three_file_bundle_installs_references(self):
-        dest = self.repo / '.agents/skills/forgi'
+        dest = self.repo / '.agents/skills/kuwaken'
         (dest / 'framework').mkdir(parents=True)
         core_files = {
-            'SKILL.md': b'---\nname: forgi\n---\n# old\n',
+            'SKILL.md': b'---\nname: kuwaken\n---\n# old\n',
             'framework/README.md': b'# old readme\n',
             'framework/LICENSE': b'MIT\n',
         }
@@ -118,7 +118,7 @@ class KnowledgeDistributionAndLifecycleTests(unittest.TestCase):
 
     def test_user_edited_reference_fails_closed_and_is_preserved(self):
         self.assertEqual(self.run_init('--apply').returncode, 0)
-        ref = self.repo / '.agents/skills/forgi/references/INDEX.md'
+        ref = self.repo / '.agents/skills/kuwaken/references/INDEX.md'
         ref.write_text('# user customized index\n', encoding='utf-8')
         for flag in ('--check', '--upgrade', '--uninstall'):
             res = self.run_init(flag)

@@ -1,5 +1,5 @@
 export const siteOrigin = 'https://mmontielpz.github.io';
-export const basePath = '/ai-sdlc-lite';
+export const basePath = process.env.SITE_BASE_PATH || '/ai-sdlc-lite';
 export const repoUrl = 'https://github.com/mmontielpz/ai-sdlc-lite';
 /** Canonical document on the default branch. The static check requires the file and anchor to exist. */
 export const doc = (path) => `${repoUrl}/blob/main/${path}`;

@@ -17,8 +17,8 @@ from ._root import framework_root
 
 ROOT = framework_root()
 USAGE = ('usage: python3 -B -m ai_sdlc init --repo PATH [--target agents|claude-code] [--dry-run | --apply | --check | --upgrade [--dry-run] | --uninstall]\n'
-         'Default: read-only preview of the agents target (.agents/skills/forgi).\n'
-         '--target claude-code selects .claude/skills/forgi; the bundle is identical.\n'
+         'Default: read-only preview of the agents target (.agents/skills/kuwaken).\n'
+         '--target claude-code selects .claude/skills/kuwaken; the bundle is identical.\n'
          '--apply creates only the offline Skill bundle; --upgrade replaces an intact older managed bundle; add --dry-run to preview.\n'
          '--uninstall removes only an intact manifest-verified bundle.\n'
          '--check verifies local files only; no provider is probed or authorized.\n'
@@ -391,7 +391,7 @@ def _execute(repo, mode, target):
         root = _target(repo)
         installer = _installer()
         skill = installer.SKILL_TARGETS[target]
-        legacy = installer.LEGACY_SKILL_TARGETS[target]
+        legacy_candidates = getattr(installer, 'ALL_LEGACY_SKILL_TARGETS', {target: (installer.LEGACY_SKILL_TARGETS[target],)})[target]
         content, hashes = installer.bundle_content()
         anchor = os.open(root.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
@@ -401,9 +401,11 @@ def _execute(repo, mode, target):
                     print('Upgrade recovery directory present; see docs/QUICKSTART.md.', file=sys.stderr)
                     raise Refused('installation_inventory_conflict')
                 skill_present = _destination_exists(fd, skill)
-                legacy_present = _destination_exists(fd, legacy)
-                if skill_present and legacy_present:
+                present_legacies = [cand for cand in legacy_candidates if _destination_exists(fd, cand)]
+                if len(present_legacies) > 1 or (skill_present and present_legacies):
                     raise Refused('duplicate_skill_installation')
+                legacy = present_legacies[0] if present_legacies else legacy_candidates[0]
+                legacy_present = bool(present_legacies)
                 if legacy_present and not skill_present:
                     if mode == 'uninstall':
                         print('AI-SDLC INIT 1')

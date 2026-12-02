@@ -1,19 +1,19 @@
 <p>
-  <img src="website/public/brand/mascot/mascot-idle.svg" alt="FORGI pixel-art engineering mascot" width="64" height="64">
+  <img src="website/public/brand/mascot/kuwa-64.svg" alt="KUWAKEN Kuwa robotic stag beetle mascot" width="64" height="64">
 </p>
 
-# FORGI
+# KUWAKEN
 
-**The Adaptive AI-SDLC — Less overhead. More engineering.**
+**Agentic Engineering Framework — Engineering the agentic era.**
 
 [![CI](https://github.com/mmontielpz/ai-sdlc-lite/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mmontielpz/ai-sdlc-lite/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **[Website](https://mmontielpz.github.io/ai-sdlc-lite/)** · **[Quickstart](docs/QUICKSTART.md)** · **[Roadmap](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/PUBLIC_ROADMAP.md)** · **[Research](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/RESEARCH_AGENDA.md)** · **[Contributing](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/CONTRIBUTING.md)**
 
-FORGI (formerly AI-SDLC Lite; distribution `forgi-sdlc`, CLI `forgi` with legacy alias `ai-sdlc`) is an experimental open-source methodology and lightweight, provider-agnostic reference framework for reliable autonomous software engineering. It combines Bound–Observe–Verify (BOV), risk-based authorization tiers, an installable agent Skill, and an offline CLI for deterministic post-execution scope verification — without acting as another coding agent or runtime.
+KUWAKEN (formerly FORGI / AI-SDLC Lite; distribution `kuwaken`, primary CLI `kuwaken` with legacy aliases `forgi` and `ai-sdlc`) is an experimental open-source Agentic Engineering Framework for disciplined, verifiable, and evolutionary engineering with AI coding agents. It combines Bound–Observe–Verify (BOV), risk-based authorization tiers, a canonical Agent Skill (`.agents/skills/kuwaken/`), native provider adapters (Claude Code, Codex, Antigravity/AGY, GitHub Copilot), and an offline stdlib-only CLI for deterministic post-execution scope verification.
 
-> **Experimental** (`2.0.0.dev3`). No release or tag has been published, and `forgi-sdlc` is not yet on PyPI or npm. The PyPI packages named `forgi` and `ai-sdlc` are unrelated.
+> **Experimental Alpha** (`2.0.0a1`). No public release or tag has been published yet, and `kuwaken` is not yet on PyPI or npm. Remote repository rename (`mmontielpz/ai-sdlc-lite` → `mmontielpz/kuwaken`) is scheduled for ST-05 release preparation.
 
 ## Why
 
@@ -73,7 +73,7 @@ forgi init --repo /path/to/repo --target claude-code --upgrade
 forgi init --repo /path/to/repo --target claude-code --uninstall  # rollback before reinstalling prior wheel
 ```
 
-This writes exactly four files under `.claude/skills/forgi/`:
+This writes exactly four files under `.claude/skills/kuwaken/`:
 
 | File | Purpose |
 |---|---|
@@ -82,7 +82,7 @@ This writes exactly four files under `.claude/skills/forgi/`:
 | `framework/LICENSE` | MIT license |
 | `.install-manifest.json` | digests used by `--check`, `--upgrade` and `--uninstall` |
 
-Without `--target claude-code`, the same files go to `.agents/skills/forgi/`. Contracts, templates and the verifier stay in the installed package; `forgi doctor` (or `ai-sdlc doctor`) shows where. Installing files does not show that an agent loads or follows them.
+Without `--target claude-code`, the same files go to `.agents/skills/kuwaken/`. Contracts, templates and the verifier stay in the installed package; `forgi doctor` (or `ai-sdlc doctor`) shows where. Installing files does not show that an agent loads or follows them.
 
 ## A task, end to end
 
