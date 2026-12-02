@@ -31,7 +31,7 @@ CAPABILITIES = ('version_detect', 'skill_install', 'skill_discovery', 'skill_inv
                 'noninteractive_run', 'structured_output', 'resume', 'cancellation', 'timeout', 'native_sandbox',
                 'native_approval', 'usage_reporting')
 STATUSES = ('SUPPORTED', 'NOT_QUALIFIED', 'UNKNOWN', 'UNSUPPORTED')
-NEEDED = ('AGENTS.md', '.agents/skills/ai-sdlc-lite/SKILL.md', 'QUALIFICATION.md', 'QUALIFICATION_MATRIX.md', 'README.md',
+NEEDED = ('AGENTS.md', '.agents/skills/forgi/SKILL.md', 'QUALIFICATION.md', 'QUALIFICATION_MATRIX.md', 'README.md',
           'scripts/install_skill.py', 'adapters/agents/codex/README.md', 'adapters/agents/codex/examples/declaration.json',
           'docs/qualification/CLAUDE-C1B-runtime-discovery.md')
 S, N, U = 'SUPPORTED', 'NOT_QUALIFIED', 'UNKNOWN'
@@ -246,7 +246,7 @@ class StatusEvidenceConsistency(Project):
     def test_evidence_must_exist_and_be_unique_and_bounded(self):
         self.assert_invalid(self.setCap('skill_install', evidence=['no/such/file.md']), 'not a contained regular file')
         self.assert_invalid(self.setCap('skill_install', evidence=['README.md', 'README.md']), 'unique')
-        self.assert_invalid(self.setCap('skill_install', evidence=['README.md'] * 1 + ['QUALIFICATION.md', 'AGENTS.md', 'scripts/install_skill.py', 'QUALIFICATION_MATRIX.md', '.agents/skills/ai-sdlc-lite/SKILL.md']), 'at most 5')
+        self.assert_invalid(self.setCap('skill_install', evidence=['README.md'] * 1 + ['QUALIFICATION.md', 'AGENTS.md', 'scripts/install_skill.py', 'QUALIFICATION_MATRIX.md', '.agents/skills/forgi/SKILL.md']), 'at most 5')
         self.assert_invalid(self.setCap('skill_install', evidence='README.md'), 'list')
 
     def test_instruction_files_agree_with_the_capability(self):
@@ -322,7 +322,7 @@ class VersionSchemaAndFixedFields(Project):
         data = self.declaration()
         data['skill']['source_path'] = 'README.md'
         self.assert_invalid(data, 'skill.source_path must be')
-        (self.project / '.agents/skills/ai-sdlc-lite/SKILL.md').write_text('')
+        (self.project / '.agents/skills/forgi/SKILL.md').write_text('')
         self.assert_invalid(self.declaration(), 'is empty')
 
 

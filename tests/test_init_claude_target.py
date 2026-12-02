@@ -17,8 +17,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from ai_sdlc import initializer as init
 
-LEGACY = '.agents/skills/ai-sdlc-lite'
-CLAUDE = '.claude/skills/ai-sdlc-lite'
+LEGACY = '.agents/skills/forgi'
+CLAUDE = '.claude/skills/forgi'
 
 
 def tree(root):
@@ -160,7 +160,7 @@ class ClaudeTargetTests(unittest.TestCase):
             out = io.StringIO()
             with redirect_stdout(out), redirect_stderr(out):
                 code = mod.main(['--target', str(self.repo), '--init-task', 'T1', '--task-contract',
-                                 base + '/skills/ai-sdlc-lite/framework/TASK.md'])
+                                 base + '/skills/forgi/framework/TASK.md'])
             self.assertEqual(code, 1, base)
             self.assertIn('Bundled references cannot be active task records', out.getvalue(), base)
         self.assertFalse((self.repo / '.ai-sdlc-lite').exists())

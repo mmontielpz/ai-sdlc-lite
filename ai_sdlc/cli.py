@@ -44,7 +44,7 @@ REQUIRED_FILES = (
     'AGENTS.md',
     'WORKFLOW.md',
     'templates/RESULT.md',
-    '.agents/skills/ai-sdlc-lite/SKILL.md',
+    '.agents/skills/forgi/SKILL.md',
 )
 MIN_PYTHON = (3, 9)
 USAGE = (
@@ -366,12 +366,17 @@ def _version_line():
     """Source-tree version in a checkout; installed distribution version in a wheel. Reads no repository."""
     from ai_sdlc import __version__
     if (Path(__file__).resolve().parent.parent / 'scripts' / 'verify_scope.py').is_file():
-        return 'ai-sdlc %s (source tree)' % __version__
+        return 'forgi %s (source tree)' % __version__
     try:
         from importlib import metadata
-        return 'ai-sdlc %s (installed package ai-sdlc-lite)' % metadata.version('ai-sdlc-lite')
+        for dist_name in ('forgi-sdlc', 'ai-sdlc-lite'):
+            try:
+                return 'forgi %s (installed package %s)' % (metadata.version(dist_name), dist_name)
+            except metadata.PackageNotFoundError:
+                continue
     except Exception:  # not installed (source checkout) or metadata unreadable
-        return 'ai-sdlc %s (source tree)' % __version__
+        pass
+    return 'forgi %s (source tree)' % __version__
 
 
 def main(argv=None):

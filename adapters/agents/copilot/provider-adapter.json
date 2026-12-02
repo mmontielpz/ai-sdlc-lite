@@ -4,7 +4,7 @@
   "provider_version": {"observed": "1.0.109", "compatibility_claim": "none"},
   "platforms_observed": ["linux"],
   "instruction_files": ["AGENTS.md"],
-  "skill": {"source_path": ".agents/skills/ai-sdlc-lite/SKILL.md"},
+  "skill": {"source_path": ".agents/skills/forgi/SKILL.md"},
   "capabilities": {
     "version_detect": {"status": "SUPPORTED", "basis": "observed", "evidence": ["QUALIFICATION.md", "scripts/install_skill.py"], "note": "CLI 1.0.109 was observed with its version command; the installer reads it."},
     "skill_install": {"status": "SUPPORTED", "basis": "observed", "evidence": ["README.md", "QUALIFICATION_MATRIX.md"], "note": "Local-file project install was observed once on 1.0.109; installing from the public URL was not tested."},

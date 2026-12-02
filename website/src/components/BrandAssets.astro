@@ -5,7 +5,7 @@ import { colors } from '../lib/brand.mjs';
 import { basePath, doc } from '../lib/links.mjs';
 
 const file = (name) => `${basePath}/brand/${name}`;
-const download = (name) => ({ href: file(name), download: `ai-sdlc-lite-${name.split('/').pop()}` });
+const download = (name) => ({ href: file(name), download: `forgi-${name.split('/').pop()}` });
 const variants = [
   { id: 'on-dark', name: 'For dark backgrounds', plate: '#0B1017' },
   { id: 'on-light', name: 'For light backgrounds', plate: '#F8FAFC' },
@@ -32,7 +32,7 @@ const mascotStates = [
       {mascotStates.map((m) => (
         <li>
           <div class="plate" style="background:#0B1017">
-            <img class="pixel" data-mascot-state={m.state} src={file(`mascot/mascot-${m.id}.svg`)} alt={`AI-SDLC Lite mascot, ${m.label.toLowerCase()}`} width="96" height="96" />
+            <img class="pixel" data-mascot-state={m.state} src={file(`mascot/mascot-${m.id}.svg`)} alt={`FORGI mascot, ${m.label.toLowerCase()}`} width="96" height="96" />
           </div>
           <p>{m.label}</p>
           <p class="links">

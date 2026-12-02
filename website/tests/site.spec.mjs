@@ -276,18 +276,18 @@ test('brand page: every download is served and colours copy', async ({ page, con
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Brand assets');
   const expectedDownloads = [
     ...['idle', 'working', 'verifying', 'success', 'attention'].flatMap((state) => [
-      `ai-sdlc-lite-mascot-${state}.svg`,
-      `ai-sdlc-lite-mascot-${state}-96.png`,
+      `forgi-mascot-${state}.svg`,
+      `forgi-mascot-${state}-96.png`,
     ]),
     ...['symbol', 'wordmark'].flatMap((kind) =>
       ['on-dark', 'on-light', 'black', 'white'].flatMap((v) => [
-        `ai-sdlc-lite-${kind}-${v}.svg`,
-        `ai-sdlc-lite-${kind}-${v}.png`,
+        `forgi-${kind}-${v}.svg`,
+        `forgi-${kind}-${v}.png`,
       ])),
-    'ai-sdlc-lite-favicon-16.png',
-    'ai-sdlc-lite-favicon-32.png',
-    'ai-sdlc-lite-favicon-180.png',
-    'ai-sdlc-lite-favicon.svg',
+    'forgi-favicon-16.png',
+    'forgi-favicon-32.png',
+    'forgi-favicon-180.png',
+    'forgi-favicon.svg',
   ];
   const links = await page.locator('a[download]').evaluateAll((all) => all.map((a) => [a.getAttribute('href'), a.getAttribute('download')]));
   expect(links.length).toBe(expectedDownloads.length);
@@ -299,8 +299,8 @@ test('brand page: every download is served and colours copy', async ({ page, con
   }
   expect(await page.locator('.assets img').evaluateAll((all) => all.filter((i) => !i.complete || !i.naturalWidth).length)).toBe(0);
   const download = page.waitForEvent('download');
-  await page.locator('a[download="ai-sdlc-lite-symbol-on-dark.svg"]').click();
-  expect((await download).suggestedFilename()).toBe('ai-sdlc-lite-symbol-on-dark.svg');
+  await page.locator('a[download="forgi-symbol-on-dark.svg"]').click();
+  expect((await download).suggestedFilename()).toBe('forgi-symbol-on-dark.svg');
   const copy = page.getByRole('button', { name: 'Copy Teal #14B8A6' });
   await copy.focus();
   await page.keyboard.press('Enter');

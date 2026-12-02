@@ -1,19 +1,19 @@
 <p>
-  <img src="website/public/brand/mascot/mascot-idle.svg" alt="AI-SDLC Lite pixel-art engineering mascot" width="64" height="64">
+  <img src="website/public/brand/mascot/mascot-idle.svg" alt="FORGI pixel-art engineering mascot" width="64" height="64">
 </p>
 
-# AI-SDLC Lite
+# FORGI
 
-**Engineer with agents. Delegate with confidence.**
+**The Adaptive AI-SDLC — Less overhead. More engineering.**
 
 [![CI](https://github.com/mmontielpz/ai-sdlc-lite/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mmontielpz/ai-sdlc-lite/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **[Website](https://mmontielpz.github.io/ai-sdlc-lite/)** · **[Quickstart](docs/QUICKSTART.md)** · **[Roadmap](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/PUBLIC_ROADMAP.md)** · **[Research](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/RESEARCH_AGENDA.md)** · **[Contributing](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/CONTRIBUTING.md)**
 
-AI-SDLC Lite is an experimental open-source methodology and lightweight, provider-agnostic reference framework for efficient, governed and verifiable agentic software engineering. It combines Bound–Observe–Verify (BOV), risk-based authorization tiers, an installable agent Skill, and an offline CLI for deterministic post-execution scope verification — without acting as another coding agent or runtime.
+FORGI (formerly AI-SDLC Lite; distribution `forgi-sdlc`, CLI `forgi` with legacy alias `ai-sdlc`) is an experimental open-source methodology and lightweight, provider-agnostic reference framework for reliable autonomous software engineering. It combines Bound–Observe–Verify (BOV), risk-based authorization tiers, an installable agent Skill, and an offline CLI for deterministic post-execution scope verification — without acting as another coding agent or runtime.
 
-> **Experimental** (`2.0.0.dev3`). No release or tag has been published, and the package is not on PyPI or npm. The PyPI project named `ai-sdlc` is unrelated.
+> **Experimental** (`2.0.0.dev3`). No release or tag has been published, and `forgi-sdlc` is not yet on PyPI or npm. The PyPI packages named `forgi` and `ai-sdlc` are unrelated.
 
 ## Why
 
@@ -58,22 +58,22 @@ Install it in a virtual environment:
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-pip install --no-index --no-deps /path/to/ai_sdlc_lite-*.whl
-ai-sdlc doctor
+pip install --no-index --no-deps /path/to/forgi_sdlc-*.whl
+forgi doctor
 ```
 
-Add, check, upgrade, or roll back the Skill in a repository:
+Add, check, upgrade, or roll back the Skill in a repository (`ai-sdlc` remains available as a legacy CLI alias):
 
 ```bash
-ai-sdlc init --repo /path/to/repo --target claude-code          # preview (no writes)
-ai-sdlc init --repo /path/to/repo --target claude-code --apply  # install
-ai-sdlc init --repo /path/to/repo --target claude-code --check  # verify digests
-ai-sdlc init --repo /path/to/repo --target claude-code --upgrade --dry-run
-ai-sdlc init --repo /path/to/repo --target claude-code --upgrade
-ai-sdlc init --repo /path/to/repo --target claude-code --uninstall  # rollback before reinstalling prior wheel
+forgi init --repo /path/to/repo --target claude-code          # preview (no writes)
+forgi init --repo /path/to/repo --target claude-code --apply  # install
+forgi init --repo /path/to/repo --target claude-code --check  # verify digests
+forgi init --repo /path/to/repo --target claude-code --upgrade --dry-run
+forgi init --repo /path/to/repo --target claude-code --upgrade
+forgi init --repo /path/to/repo --target claude-code --uninstall  # rollback before reinstalling prior wheel
 ```
 
-This writes exactly four files under `.claude/skills/ai-sdlc-lite/`:
+This writes exactly four files under `.claude/skills/forgi/`:
 
 | File | Purpose |
 |---|---|
@@ -82,7 +82,7 @@ This writes exactly four files under `.claude/skills/ai-sdlc-lite/`:
 | `framework/LICENSE` | MIT license |
 | `.install-manifest.json` | digests used by `--check`, `--upgrade` and `--uninstall` |
 
-Without `--target claude-code`, the same files go to `.agents/skills/ai-sdlc-lite/`. Contracts, templates and the verifier stay in the installed package; `ai-sdlc doctor` shows where. Installing files does not show that an agent loads or follows them.
+Without `--target claude-code`, the same files go to `.agents/skills/forgi/`. Contracts, templates and the verifier stay in the installed package; `forgi doctor` (or `ai-sdlc doctor`) shows where. Installing files does not show that an agent loads or follows them.
 
 ## A task, end to end
 

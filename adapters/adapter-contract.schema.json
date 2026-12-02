@@ -35,7 +35,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["source_path"],
-      "properties": {"source_path": {"const": ".agents/skills/ai-sdlc-lite/SKILL.md"}}
+      "properties": {"source_path": {"const": ".agents/skills/forgi/SKILL.md"}}
     },
     "capabilities": {"type": "object", "description": "Exactly the capability ids in x-vocabulary.capabilities; each has status, basis, evidence and note."},
     "qualification": {

@@ -1,11 +1,11 @@
 {
   "project": {
-    "SKILL.md": ".agents/skills/ai-sdlc-lite/SKILL.md",
+    "SKILL.md": ".agents/skills/forgi/SKILL.md",
     "framework/LICENSE": "LICENSE",
     "framework/README.md": "templates/skill-outcomes-link.md"
   },
   "wheel_framework": [
-    ".agents/skills/ai-sdlc-lite/SKILL.md",
+    ".agents/skills/forgi/SKILL.md",
     "AGENTS.md",
     "CHECKLIST.md",
     "LICENSE",

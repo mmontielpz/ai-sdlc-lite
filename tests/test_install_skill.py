@@ -271,7 +271,7 @@ class InstallerTests(unittest.TestCase):
     def test_context_conflicts_and_unsafe_paths(self):
         self.assertEqual(self.invoke()[0], 0)
         for task_id, contract in [('../escape', None), ('DEMO', '../outside.md'),
-                                  ('DEMO', '.agents/skills/ai-sdlc-lite/framework/TASK.md'),
+                                  ('DEMO', '.agents/skills/forgi/framework/TASK.md'),
                                   ('DEMO', 'missing.md')]:
             args = ['--init-task', task_id]
             if contract:

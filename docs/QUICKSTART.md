@@ -63,7 +63,7 @@ Preview what `init` will install (no files are written):
 ai-sdlc init --repo /path/to/repo
 ```
 
-Apply the Skill bundle (`.agents/skills/ai-sdlc-lite/SKILL.md` and `framework/`, or `--target claude-code` for `.claude/skills/ai-sdlc-lite/`), verify integrity, upgrade an intact older bundle, or uninstall cleanly (standard repositories and linked Git worktrees supported):
+Apply the Skill bundle (`.agents/skills/forgi/SKILL.md` and `framework/`, or `--target claude-code` for `.claude/skills/forgi/`), verify integrity, upgrade an intact older bundle (including migrating a legacy `ai-sdlc-lite` Skill bundle without creating duplicate active Skills), or uninstall cleanly (standard repositories and linked Git worktrees supported). When migrating from the legacy `ai-sdlc-lite` Python distribution to `forgi-sdlc` in an existing virtual environment, uninstall `ai-sdlc-lite` before installing `forgi-sdlc` (or use a fresh virtual environment) so both distributions do not share file ownership of `ai_sdlc/` and `bin/ai-sdlc`:
 
 ```bash
 ai-sdlc init --repo /path/to/repo --target claude-code --apply
