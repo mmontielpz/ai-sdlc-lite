@@ -90,11 +90,15 @@ def run_embedded_host(argv):
     proc = subprocess.Popen([sys.executable, '-B', '-c', EMBEDDED_HOST, json.dumps(argv)], cwd=str(ROOT),
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             env=dict(os.environ, PYTHONPATH=str(ROOT)))
-    proc.stdout.close()
-    proc.stdin.write('go\n')
-    proc.stdin.close()
-    err = proc.stderr.read()
-    proc.wait(timeout=60)
+    try:
+        proc.stdout.close()
+        proc.stdin.write('go\n')
+        proc.stdin.close()
+        err = proc.stderr.read()
+        proc.wait(timeout=60)
+    finally:
+        if proc.stderr is not None:
+            proc.stderr.close()
     info = json.loads(err.split('INFO ', 1)[1].splitlines()[0])
     return proc.returncode, err, info
 
