@@ -164,6 +164,7 @@ jobs:
       # file it reads or links to changed. An unknown base runs everything; a failing diff fails the job.
       - name: Detect website-relevant changes
         id: changes
+        shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
