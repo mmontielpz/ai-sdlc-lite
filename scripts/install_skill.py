@@ -509,8 +509,14 @@ def payload():
     """Read only the project resources selected by the reviewed distribution manifest."""
     manifest = json.loads(reference_bytes('distribution-manifest.json'))
     mapping = manifest['project']
-    if set(mapping) != {'SKILL.md', 'framework/README.md', 'framework/LICENSE'}:
+    core = {'SKILL.md', 'framework/README.md', 'framework/LICENSE'}
+    if not isinstance(mapping, dict) or not (core <= set(mapping)):
         raise Blocked('Invalid distribution inventory.')
+    for target in set(mapping) - core:
+        rel = PurePosixPath(target)
+        if (not target or '\x00' in target or '\\' in target or rel.is_absolute()
+                or '..' in rel.parts or rel.as_posix() != target or not target.startswith('references/')):
+            raise Blocked('Invalid distribution inventory.')
     content = {}
     for target, source in mapping.items():
         if (source not in manifest['wheel_framework'] or Path(source).is_absolute()
@@ -541,14 +547,15 @@ def manifest_files(record):
     if record['format'] == 1:
         valid = core.union(f'framework/{name}' for name in V1_DOCUMENTS) <= files.keys()
     else:
-        valid = record['format'] == 2 and core == files.keys()
+        valid = (record['format'] == 2 and core <= files.keys()
+                 and all(name.startswith('references/') for name in set(files) - core))
     if not valid:
         raise Blocked('Invalid installer manifest.')
     for name, sha in files.items():
         relative = PurePosixPath(name)
         if (not name or '\x00' in name or relative.is_absolute() or '..' in relative.parts or '\\' in name
                 or relative.as_posix() != name
-                or not (name == 'SKILL.md' or name.startswith('framework/'))
+                or not (name == 'SKILL.md' or name.startswith(('framework/', 'references/')))
                 or not isinstance(sha, str) or not re.fullmatch('[0-9a-f]{64}', sha)):
             raise Blocked('Unsafe installer manifest entry.')
     for name in files:

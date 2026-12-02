@@ -42,10 +42,10 @@ UNTOUCHED = {
     # Cross-agent remediation clarifies truncated baseline attribution (previous 5bcde8465812).
     # Updated by OPERATIONAL-EVOLUTION-001 (owner-authorized): two-gate autonomy and escalation; was 56152f994ac8.
     # Updated by AI-SDLC-LITE-AUTONOMOUS-GOVERNANCE-001 (owner-authorized): risk-based tiers, policy acceptance, E2E lifecycle and 8-point MSE; was 2dd2f729e422.
-    # Updated by FORGI-IDENTITY-MIGRATION-001 (owner-authorized): canonical FORGI Skill path & identity; was .agents/skills/ai-sdlc-lite/SKILL.md (092a64bd1c7a).
-    '.agents/skills/forgi/SKILL.md': '2ba658b91958eb7aa3cfa4658f0db2c3d84689d60876b65d0303e23e450ae089',
-    # Updated by FORGI-IDENTITY-MIGRATION-001 (owner-authorized): canonical forgi Skill target + legacy ai-sdlc-lite compatibility; was c1d9a145b37b.
-    'scripts/install_skill.py': 'ffd9d76d8911f0ed675f14bb9d60056b37bc47e905c31c20f0fe14ac92401f4c',
+    # Updated by FORGI-ENGINEERING-KNOWLEDGE-IMPLEMENTATION-001 (owner-authorized): added adaptive progressive-disclosure section; was 2ba658b91958.
+    '.agents/skills/forgi/SKILL.md': '03af392f3105195db45790022c73d5d2c9a3d3478b4678a9a74b2caf70ab6f88',
+    # Updated by FORGI-ENGINEERING-KNOWLEDGE-IMPLEMENTATION-001 (owner-authorized): native references/ bundle support in payload/manifest_files; was ffd9d76d8911.
+    'scripts/install_skill.py': '4b9691cf903c1e8002bbc9c74a51a8b67abdc2d2d62526b504d5ebc9379f9ba4',
 }
 
 

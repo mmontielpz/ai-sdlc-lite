@@ -26,8 +26,17 @@ def inventory():
 class PackageDataTests(unittest.TestCase):
     def test_exact_default_and_explicit_sources(self):
         content, _ = installer.bundle_content()
+        expected_refs = {
+            'references/INDEX.md',
+            'references/practices/architecture-and-design.md',
+            'references/practices/quality-and-security.md',
+            'references/practices/reliability-and-devops.md',
+            'references/use-cases/repository-audit.md',
+            'references/use-cases/repository-migration.md',
+            'references/use-cases/website-engineering.md',
+        }
         self.assertEqual(set(content), {'SKILL.md', 'framework/README.md', 'framework/LICENSE',
-                                        '.install-manifest.json'})
+                                        '.install-manifest.json', *expected_refs})
         manifest = inventory()
         self.assertEqual(set(manifest['project']), set(content) - {installer.MANIFEST})
         for target, source in manifest['project'].items():
@@ -143,6 +152,8 @@ class BuiltWheelTests(unittest.TestCase):
                                       capture_output=True, text=True)
                 self.assertEqual(done.returncode, 0, ' '.join(command) + done.stdout + done.stderr)
             self.assertTrue((repo / '.claude' / 'skills' / 'forgi' / 'SKILL.md').is_file())
+            self.assertTrue((repo / '.claude' / 'skills' / 'forgi' / 'references' / 'INDEX.md').is_file())
+            self.assertTrue((repo / '.claude' / 'skills' / 'forgi' / 'references' / 'use-cases' / 'repository-migration.md').is_file())
 
 
 if __name__ == '__main__':
