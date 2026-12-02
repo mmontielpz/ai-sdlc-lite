@@ -191,6 +191,9 @@ jobs:
       - name: Build, links, claims, HTML, accessibility and responsive checks
         if: steps.changes.outputs.relevant == 'true'
         working-directory: website
+        env:
+          # Official Playwright container workaround so Firefox launches when $HOME is mounted from the host runner.
+          HOME: /root
         run: npm run check
 
   ci-gate:
