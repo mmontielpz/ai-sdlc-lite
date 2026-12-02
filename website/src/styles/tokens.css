@@ -1,0 +1,13 @@
+:root {
+  --kuwa-bg: #080F1C;
+  --kuwa-surface: #0D1D36;
+  --kuwa-primary: #0E4FD1;
+  --kuwa-accent: #008CFF;
+  --kuwa-cyan: #18D4FF;
+  --kuwa-text: #E6F4FF;
+  --kuwa-muted: #8CA3BF;
+  --kuwa-border: #263B55;
+  --kuwa-success: #3DD68C;
+  --kuwa-warning: #F2BE55;
+  --kuwa-error: #F87171;
+}
