@@ -167,7 +167,7 @@ jobs:
           relevant=true
           if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
             changed=$(git diff --name-only --no-renames "$BASE_SHA" HEAD)
-            if ! grep -qE '^(website/|docs/(QUICKSTART|PUBLIC_ROADMAP)\.md$|docs/research/|examples/|adapters/|scripts/verify_scope\.py$|(README|WORKFLOW|VISION|ARCHITECTURE|RESULT_CONTRACT|SECURITY|QUALIFICATION|QUALIFICATION_MATRIX|CONTRIBUTING)\.md$|LICENSE$|pyproject\.toml$|\.github/workflows/(ci|pages)\.yml$)' <<<"$changed"; then
+            if ! grep -qE '^(website/|\.agents/skills/forgi/references/|docs/(QUICKSTART|PUBLIC_ROADMAP)\.md$|docs/research/|examples/|adapters/|scripts/verify_scope\.py$|(README|WORKFLOW|VISION|ARCHITECTURE|RESULT_CONTRACT|SECURITY|QUALIFICATION|QUALIFICATION_MATRIX|CONTRIBUTING)\.md$|LICENSE$|pyproject\.toml$|\.github/workflows/(ci|pages)\.yml$)' <<<"$changed"; then
               relevant=false
             fi
           fi

@@ -26,8 +26,17 @@ def inventory():
 class PackageDataTests(unittest.TestCase):
     def test_exact_default_and_explicit_sources(self):
         content, _ = installer.bundle_content()
+        expected_refs = {
+            'references/INDEX.md',
+            'references/practices/architecture-and-design.md',
+            'references/practices/quality-and-security.md',
+            'references/practices/reliability-and-devops.md',
+            'references/use-cases/repository-audit.md',
+            'references/use-cases/repository-migration.md',
+            'references/use-cases/website-engineering.md',
+        }
         self.assertEqual(set(content), {'SKILL.md', 'framework/README.md', 'framework/LICENSE',
-                                        '.install-manifest.json'})
+                                        '.install-manifest.json', *expected_refs})
         manifest = inventory()
         self.assertEqual(set(manifest['project']), set(content) - {installer.MANIFEST})
         for target, source in manifest['project'].items():
@@ -122,7 +131,7 @@ class BuiltWheelTests(unittest.TestCase):
             wheel = next((tmp / 'dist').glob('*.whl'))
             site = tmp / 'site'
             with zipfile.ZipFile(wheel) as archive:
-                self.assertEqual([n for n in archive.namelist() if 'website' in n or 'node_modules' in n], [])
+                self.assertEqual([n for n in archive.namelist() if 'website' in Path(n).parts or 'node_modules' in Path(n).parts], [])
                 prefix = 'ai_sdlc/_framework/'
                 members = {n[len(prefix):] for n in archive.namelist() if n.startswith(prefix)}
                 self.assertEqual(members, set(inventory()['wheel_framework']))
@@ -143,6 +152,8 @@ class BuiltWheelTests(unittest.TestCase):
                                       capture_output=True, text=True)
                 self.assertEqual(done.returncode, 0, ' '.join(command) + done.stdout + done.stderr)
             self.assertTrue((repo / '.claude' / 'skills' / 'forgi' / 'SKILL.md').is_file())
+            self.assertTrue((repo / '.claude' / 'skills' / 'forgi' / 'references' / 'INDEX.md').is_file())
+            self.assertTrue((repo / '.claude' / 'skills' / 'forgi' / 'references' / 'use-cases' / 'repository-migration.md').is_file())
 
 
 if __name__ == '__main__':

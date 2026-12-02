@@ -2,10 +2,24 @@
   "project": {
     "SKILL.md": ".agents/skills/forgi/SKILL.md",
     "framework/LICENSE": "LICENSE",
-    "framework/README.md": "templates/skill-outcomes-link.md"
+    "framework/README.md": "templates/skill-outcomes-link.md",
+    "references/INDEX.md": ".agents/skills/forgi/references/INDEX.md",
+    "references/practices/architecture-and-design.md": ".agents/skills/forgi/references/practices/architecture-and-design.md",
+    "references/practices/quality-and-security.md": ".agents/skills/forgi/references/practices/quality-and-security.md",
+    "references/practices/reliability-and-devops.md": ".agents/skills/forgi/references/practices/reliability-and-devops.md",
+    "references/use-cases/repository-audit.md": ".agents/skills/forgi/references/use-cases/repository-audit.md",
+    "references/use-cases/repository-migration.md": ".agents/skills/forgi/references/use-cases/repository-migration.md",
+    "references/use-cases/website-engineering.md": ".agents/skills/forgi/references/use-cases/website-engineering.md"
   },
   "wheel_framework": [
     ".agents/skills/forgi/SKILL.md",
+    ".agents/skills/forgi/references/INDEX.md",
+    ".agents/skills/forgi/references/practices/architecture-and-design.md",
+    ".agents/skills/forgi/references/practices/quality-and-security.md",
+    ".agents/skills/forgi/references/practices/reliability-and-devops.md",
+    ".agents/skills/forgi/references/use-cases/repository-audit.md",
+    ".agents/skills/forgi/references/use-cases/repository-migration.md",
+    ".agents/skills/forgi/references/use-cases/website-engineering.md",
     "AGENTS.md",
     "CHECKLIST.md",
     "LICENSE",
