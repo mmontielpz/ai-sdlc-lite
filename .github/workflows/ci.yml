@@ -150,6 +150,10 @@ jobs:
   website:
     name: website
     runs-on: ubuntu-24.04
+    container:
+      # Official Playwright 1.65.1 Ubuntu 24.04 image with preinstalled Chromium, Firefox, WebKit, and OS deps.
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      options: --ipc=host
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -181,7 +185,7 @@ jobs:
       - name: Locked install
         if: steps.changes.outputs.relevant == 'true'
         working-directory: website
-        run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium firefox webkit
+        run: npm ci --no-audit --no-fund
       - name: Build, links, claims, HTML, accessibility and responsive checks
         if: steps.changes.outputs.relevant == 'true'
         working-directory: website
