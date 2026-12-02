@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540" width="900" height="540" role="img" aria-label="Plumb SVG Brand Design Proposals">
+  <defs>
+    <style>
+      .bg { fill: #0B1017; }
+      .panel { fill: #141C26; stroke: #1E2835; stroke-width: 1; }
+      .tile-dark { fill: #0B1017; stroke: #263241; stroke-width: 1; }
+      .tile-light { fill: #F8FAFC; stroke: #CBD5E1; stroke-width: 1; }
+      .h-eyebrow { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #14B8A6; letter-spacing: 0.08em; }
+      .h-sub { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; fill: #94A3B8; }
+      .card-title { font: 600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; fill: #F1F5F9; }
+      .card-desc { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; fill: #94A3B8; }
+      .badge-rec { font: 600 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #14B8A6; letter-spacing: 0.06em; }
+      .badge-alt { font: 600 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #64748B; letter-spacing: 0.06em; }
+      .tiny-lbl { font: 500 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #64748B; }
+      .wm-dark { font: 600 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; fill: #F1F5F9; letter-spacing: -0.03em; }
+      .wm-light { font: 600 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; fill: #0F172A; letter-spacing: -0.03em; }
+    </style>
+
+    <!-- Option 1: Bounded Plumb (Dark & Light & Mono) -->
+    <g id="opt1-dark">
+      <path d="M2 2h7v4H6v20h3v4H2z" fill="#F1F5F9"/>
+      <path d="M30 2h-7v4h3v20h-3v4h7z" fill="#F1F5F9"/>
+      <rect x="14" y="2" width="4" height="4" fill="#F1F5F9"/>
+      <path d="M16 6v6" fill="none" stroke="#14B8A6" stroke-width="2"/>
+      <path d="M13 12h6l3 4-6 14-6-14z" fill="#14B8A6"/>
+    </g>
+    <g id="opt1-light">
+      <path d="M2 2h7v4H6v20h3v4H2z" fill="#0F172A"/>
+      <path d="M30 2h-7v4h3v20h-3v4h7z" fill="#0F172A"/>
+      <rect x="14" y="2" width="4" height="4" fill="#0F172A"/>
+      <path d="M16 6v6" fill="none" stroke="#0F766E" stroke-width="2"/>
+      <path d="M13 12h6l3 4-6 14-6-14z" fill="#0F766E"/>
+    </g>
+    <g id="opt1-white">
+      <path d="M2 2h7v4H6v20h3v4H2z" fill="#FFFFFF"/>
+      <path d="M30 2h-7v4h3v20h-3v4h7z" fill="#FFFFFF"/>
+      <rect x="14" y="2" width="4" height="4" fill="#FFFFFF"/>
+      <path d="M16 6v6" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+      <path d="M13 12h6l3 4-6 14-6-14z" fill="#FFFFFF"/>
+    </g>
+    <g id="opt1-black">
+      <path d="M2 2h7v4H6v20h3v4H2z" fill="#0F172A"/>
+      <path d="M30 2h-7v4h3v20h-3v4h7z" fill="#0F172A"/>
+      <rect x="14" y="2" width="4" height="4" fill="#0F172A"/>
+      <path d="M16 6v6" fill="none" stroke="#0F172A" stroke-width="2"/>
+      <path d="M13 12h6l3 4-6 14-6-14z" fill="#0F172A"/>
+    </g>
+
+    <!-- Option 2: Two-Gate Plumb (Dark & Light) -->
+    <g id="opt2-dark">
+      <path d="M4 3h24v3H4z" fill="#F1F5F9"/>
+      <path d="M4 26h8v3H4zM20 26h8v3h-8z" fill="#F1F5F9"/>
+      <path d="M16 6v5" fill="none" stroke="#14B8A6" stroke-width="2"/>
+      <path d="M12 11h8l3 4-7 13-7-13z" fill="#14B8A6"/>
+    </g>
+    <g id="opt2-light">
+      <path d="M4 3h24v3H4z" fill="#0F172A"/>
+      <path d="M4 26h8v3H4zM20 26h8v3h-8z" fill="#0F172A"/>
+      <path d="M16 6v5" fill="none" stroke="#0F766E" stroke-width="2"/>
+      <path d="M12 11h8l3 4-7 13-7-13z" fill="#0F766E"/>
+    </g>
+
+    <!-- Option 3: Split-Facet Plumb (Dark & Light) -->
+    <g id="opt3-dark">
+      <rect x="11" y="2" width="10" height="3" fill="#F1F5F9"/>
+      <rect x="15" y="5" width="2" height="5" fill="#F1F5F9"/>
+      <path d="M16 10h-5l-4 5 9 15z" fill="#F1F5F9"/>
+      <path d="M16 10h5l4 5-9 15z" fill="#14B8A6"/>
+    </g>
+    <g id="opt3-light">
+      <rect x="11" y="2" width="10" height="3" fill="#0F172A"/>
+      <rect x="15" y="5" width="2" height="5" fill="#0F172A"/>
+      <path d="M16 10h-5l-4 5 9 15z" fill="#0F172A"/>
+      <path d="M16 10h5l4 5-9 15z" fill="#0F766E"/>
+    </g>
+  </defs>
+
+  <!-- Canvas -->
+  <rect class="bg" width="900" height="540" rx="14"/>
+  <rect x="0.5" y="0.5" width="899" height="539" rx="14" fill="none" stroke="#1E2835"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="h-eyebrow">PLUMB — SVG IDENTITY PROPOSALS</text>
+  <text x="28" y="54" class="h-sub">32×32 integer pixel grid · Matches existing theme tokens (#0B1017 / #F8FAFC / #14B8A6 / #0F766E)</text>
+
+  <!-- Card 1: Option 1 -->
+  <rect x="28" y="74" width="268" height="248" rx="10" class="panel" stroke="#14B8A6" stroke-opacity="0.55"/>
+  <text x="44" y="98" class="badge-rec">OPTION 1 · RECOMMENDED</text>
+  <rect x="44" y="110" width="112" height="112" rx="8" class="tile-dark"/>
+  <use href="#opt1-dark" transform="translate(68 134) scale(2)"/>
+  <rect x="168" y="110" width="112" height="112" rx="8" class="tile-light"/>
+  <use href="#opt1-light" transform="translate(192 134) scale(2)"/>
+  <text x="44" y="248" class="card-title">Bounded Plumb</text>
+  <text x="44" y="268" class="card-desc">Scope brackets + Gate 1 pin + teal bob.</text>
+  <text x="44" y="286" class="card-desc">Directly evolves your existing [✓] mark</text>
+  <text x="44" y="304" class="card-desc">and CSS .bl / .br entrance motion.</text>
+
+  <!-- Card 2: Option 2 -->
+  <rect x="316" y="74" width="268" height="248" rx="10" class="panel"/>
+  <text x="332" y="98" class="badge-alt">OPTION 2 · GATE-FIRST</text>
+  <rect x="332" y="110" width="112" height="112" rx="8" class="tile-dark"/>
+  <use href="#opt2-dark" transform="translate(356 134) scale(2)"/>
+  <rect x="456" y="110" width="112" height="112" rx="8" class="tile-light"/>
+  <use href="#opt2-light" transform="translate(480 134) scale(2)"/>
+  <text x="332" y="248" class="card-title">Two-Gate Plumb</text>
+  <text x="332" y="268" class="card-desc">Top Gate 1 datum → Gate 2 target notch.</text>
+  <text x="332" y="286" class="card-desc">Apex aligns dead-center to acceptance</text>
+  <text x="332" y="304" class="card-desc">plane for exact-SHA storytelling.</text>
+
+  <!-- Card 3: Option 3 -->
+  <rect x="604" y="74" width="268" height="248" rx="10" class="panel"/>
+  <text x="620" y="98" class="badge-alt">OPTION 3 · MONOLITH</text>
+  <rect x="620" y="110" width="112" height="112" rx="8" class="tile-dark"/>
+  <use href="#opt3-dark" transform="translate(644 134) scale(2)"/>
+  <rect x="744" y="110" width="112" height="112" rx="8" class="tile-light"/>
+  <use href="#opt3-light" transform="translate(768 134) scale(2)"/>
+  <text x="620" y="248" class="card-title">Split-Facet Plumb</text>
+  <text x="620" y="268" class="card-desc">Standalone faceted bob split along the</text>
+  <text x="620" y="286" class="card-desc">true vertical axis (baseline / verified).</text>
+  <text x="620" y="304" class="card-desc">Boldest unframed app-icon silhouette.</text>
+
+  <!-- Row 2 Left: Wordmark Lockup Preview -->
+  <rect x="28" y="342" width="452" height="172" rx="10" class="panel"/>
+  <text x="44" y="366" class="badge-alt">WORDMARK LOCKUP PREVIEW (OPTION 1)</text>
+  <rect x="44" y="378" width="420" height="54" rx="8" class="tile-dark"/>
+  <use href="#opt1-dark" transform="translate(60 389)"/>
+  <text x="104" y="413" class="wm-dark">Plumb</text>
+  <text x="202" y="410" class="tiny-lbl">BOUND · OBSERVE · VERIFY</text>
+
+  <rect x="44" y="444" width="420" height="54" rx="8" class="tile-light"/>
+  <use href="#opt1-light" transform="translate(60 455)"/>
+  <text x="104" y="479" class="wm-light">Plumb</text>
+  <text x="202" y="476" class="tiny-lbl">BOUND · OBSERVE · VERIFY</text>
+
+  <!-- Row 2 Right: Scale & Monochrome Test -->
+  <rect x="500" y="342" width="372" height="172" rx="10" class="panel"/>
+  <text x="516" y="366" class="badge-alt">SCALE &amp; MONOCHROME CHECK (OPTION 1)</text>
+
+  <!-- 16px favicon -->
+  <rect x="516" y="384" width="48" height="48" rx="8" class="tile-dark"/>
+  <use href="#opt1-dark" transform="translate(532 400) scale(0.5)"/>
+  <text x="528" y="450" class="tiny-lbl">16px</text>
+
+  <!-- 32px standard -->
+  <rect x="576" y="384" width="56" height="48" rx="8" class="tile-dark"/>
+  <use href="#opt1-dark" transform="translate(588 392)"/>
+  <text x="592" y="450" class="tiny-lbl">32px</text>
+
+  <!-- 48px header -->
+  <rect x="644" y="384" width="68" height="68" rx="8" class="tile-dark"/>
+  <use href="#opt1-dark" transform="translate(654 394) scale(1.5)"/>
+  <text x="665" y="468" class="tiny-lbl">48px</text>
+
+  <!-- Mono white -->
+  <rect x="724" y="384" width="60" height="68" rx="8" class="tile-dark"/>
+  <use href="#opt1-white" transform="translate(738 402)"/>
+  <text x="739" y="468" class="tiny-lbl">white</text>
+
+  <!-- Mono black -->
+  <rect x="796" y="384" width="60" height="68" rx="8" class="tile-light"/>
+  <use href="#opt1-black" transform="translate(810 402)"/>
+  <text x="811" y="468" class="tiny-lbl">black</text>
+
+  <text x="516" y="498" class="card-desc">All strokes snap cleanly to 2px/4px multiples on 32×32.</text>
+</svg>
