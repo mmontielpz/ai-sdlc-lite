@@ -17,8 +17,8 @@ from ._root import framework_root
 
 ROOT = framework_root()
 USAGE = ('usage: python3 -B -m ai_sdlc init --repo PATH [--target agents|claude-code] [--dry-run | --apply | --check | --upgrade [--dry-run] | --uninstall]\n'
-         'Default: read-only preview of the agents target (.agents/skills/ai-sdlc-lite).\n'
-         '--target claude-code selects .claude/skills/ai-sdlc-lite; the bundle is identical.\n'
+         'Default: read-only preview of the agents target (.agents/skills/forgi).\n'
+         '--target claude-code selects .claude/skills/forgi; the bundle is identical.\n'
          '--apply creates only the offline Skill bundle; --upgrade replaces an intact older managed bundle; add --dry-run to preview.\n'
          '--uninstall removes only an intact manifest-verified bundle.\n'
          '--check verifies local files only; no provider is probed or authorized.\n'

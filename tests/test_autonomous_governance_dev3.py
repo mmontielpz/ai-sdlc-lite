@@ -39,12 +39,12 @@ class Dev3VersionAndMetadataTests(unittest.TestCase):
 
         res = run_cli('--version')
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertTrue(res.stdout.startswith('ai-sdlc 2.0.0.dev3 '), res.stdout)
+        self.assertTrue(res.stdout.startswith('forgi 2.0.0.dev3 '), res.stdout)
 
 
 class Dev3MethodologyAndSkillTests(unittest.TestCase):
     def test_risk_based_tiers_and_policy_acceptance_in_contracts(self):
-        for rel in ('AGENTS.md', 'WORKFLOW.md', '.agents/skills/ai-sdlc-lite/SKILL.md', 'TASK.md', 'templates/RESULT.md'):
+        for rel in ('AGENTS.md', 'WORKFLOW.md', '.agents/skills/forgi/SKILL.md', 'TASK.md', 'templates/RESULT.md'):
             text = (ROOT / rel).read_text(encoding='utf-8')
             with self.subTest(file=rel):
                 for tier in ('supervised', 'delegated', 'standing'):
@@ -99,7 +99,7 @@ class Dev3MethodologyAndSkillTests(unittest.TestCase):
         expectations = {
             'AGENTS.md': 'change to governance or acceptance policy can never authorize its own acceptance',
             'WORKFLOW.md': 'ineligible for policy-based self-acceptance and always require human gate 2',
-            '.agents/skills/ai-sdlc-lite/SKILL.md': 'governance or policy changes cannot self-accept',
+            '.agents/skills/forgi/SKILL.md': 'governance or policy changes cannot self-accept',
             'TASK.md': 'never for governance/security/release changes',
             'templates/RESULT.md': 'governance/policy changes cannot self-accept',
         }

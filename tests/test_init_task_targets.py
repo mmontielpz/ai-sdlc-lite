@@ -21,8 +21,8 @@ spec = importlib.util.spec_from_file_location('install_skill_f1', ROOT / 'script
 installer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(installer)
 
-LEGACY = '.agents/skills/ai-sdlc-lite'
-CLAUDE = '.claude/skills/ai-sdlc-lite'
+LEGACY = '.agents/skills/forgi'
+CLAUDE = '.claude/skills/forgi'
 
 
 def snapshot(root):
@@ -134,7 +134,7 @@ class InitTaskTargetTests(unittest.TestCase):
     def test_bundled_task_contracts_rejected_for_both_targets(self):
         self.install('agents', 'claude-code')
         for base in ('.agents', '.claude'):
-            self.assert_refused_without_writes('--task-contract', base + '/skills/ai-sdlc-lite/framework/TASK.md',
+            self.assert_refused_without_writes('--task-contract', base + '/skills/forgi/framework/TASK.md',
                                                text='Bundled references cannot be active task records')
 
     def test_bundled_task_contract_rejected_with_claude_only(self):

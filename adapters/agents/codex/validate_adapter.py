@@ -8,7 +8,7 @@ from pathlib import Path
 
 SCHEMA_FILE = Path(__file__).with_name('codex-adapter.schema.json')
 MAX_BYTES = 65536
-SKILL_PATH = '.agents/skills/ai-sdlc-lite/SKILL.md'
+SKILL_PATH = '.agents/skills/forgi/SKILL.md'
 
 
 def unique_object(pairs):
@@ -102,8 +102,8 @@ def validate(config_path, project_dir):
         skill = root / SKILL_PATH
         if regular_file(skill) and skill.stat().st_size <= MAX_BYTES:
             text = skill.read_text('utf-8')
-            if not text.startswith('---\n') or not re.search(r'^name: ["\']?ai-sdlc-lite["\']?\s*$', text, re.M):
-                errors.append('canonical ai-sdlc-lite skill identity missing')
+            if not text.startswith('---\n') or not re.search(r'^name: ["\']?(?:forgi|ai-sdlc-lite)["\']?\s*$', text, re.M):
+                errors.append('canonical forgi skill identity missing')
         scope = config['scope']
         for patterns in scope.values():
             if len(patterns) != len(set(patterns)) or any(not safe_pattern(p) for p in patterns):

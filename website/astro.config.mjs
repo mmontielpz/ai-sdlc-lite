@@ -4,7 +4,7 @@ import { siteOrigin, basePath } from './src/lib/links.mjs';
 
 // GitHub Pages project site. Publishing is manual (.github/workflows/pages.yml) and needs the owner to enable Pages.
 const card = `${siteOrigin}${basePath}/social-card.png`;
-const cardAlt = 'AI-SDLC Lite: Engineer with agents. Delegate with confidence. Experimental.';
+const cardAlt = 'FORGI — The Adaptive AI-SDLC. Less overhead. More engineering. Experimental.';
 export default defineConfig({
   site: siteOrigin,
   base: basePath,
@@ -15,9 +15,9 @@ export default defineConfig({
   vite: { build: { cssTarget: ['chrome90', 'safari14', 'firefox90'] } },
   integrations: [
     starlight({
-      title: 'AI-SDLC Lite',
+      title: 'FORGI',
       description:
-        'An experimental open methodology and lightweight reference framework for governed, verifiable agentic software engineering.',
+        'FORGI (The Adaptive AI-SDLC; formerly AI-SDLC Lite) — an experimental open methodology and lightweight reference framework for reliable autonomous software engineering.',
       favicon: '/brand/favicon.svg',
       head: [
         { tag: 'link', attrs: { rel: 'icon', type: 'image/png', sizes: '32x32', href: `${basePath}/brand/favicon-32.png` } },

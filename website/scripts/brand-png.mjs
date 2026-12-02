@@ -9,7 +9,7 @@ const brand = `${root}/public/brand`;
 const dataUri = (path, type) => `data:${type};base64,${readFileSync(path).toString('base64')}`;
 const svg = (name) => dataUri(`${brand}/${name}.svg`, 'image/svg+xml');
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH } : {});
 const page = await browser.newPage({ colorScheme: 'dark' });
 async function render(file, width, height, body, transparent = true) {
   await page.setViewportSize({ width, height });
@@ -33,7 +33,7 @@ const font = dataUri(`${root}/node_modules/@fontsource-variable/inter/files/inte
 await render(`${root}/public/social-card.png`, 1200, 630, `<style>@font-face{font-family:I;src:url(${font});font-weight:100 900}
   main{width:1200px;height:630px;box-sizing:border-box;padding:80px;display:flex;flex-direction:column;justify-content:space-between;background:#0B1017;font-family:I;color:#94A3B8}
   h1{margin:0;font-size:80px;line-height:1.08;letter-spacing:-.045em;font-weight:600;color:#F1F5F9}h1 span{display:block;color:#94A3B8}p{margin:0;font-size:28px}</style>
-  <main><img src="${svg('wordmark-on-dark')}" height="56" style="align-self:flex-start"><h1>Engineer with agents.<span>Delegate with confidence.</span></h1>
-  <p>Experimental open methodology and reference framework</p></main>`, false);
+  <main><img src="${svg('wordmark-on-dark')}" height="56" style="align-self:flex-start"><h1>FORGI — The Adaptive AI-SDLC.<span>Less overhead. More engineering.</span></h1>
+  <p>The lightweight framework for reliable autonomous software engineering</p></main>`, false);
 await browser.close();
 console.log('rendered');

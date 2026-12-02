@@ -1,9 +1,9 @@
 ---
-name: ai-sdlc-lite
-description: Apply Bound, Observe and Verify to one owner-authorized change.
+name: forgi
+description: Apply FORGI (The Adaptive AI-SDLC) Bound, Observe and Verify to one owner-authorized change.
 ---
 
-# AI-SDLC Lite
+# FORGI (The Adaptive AI-SDLC)
 
 Read the project's applicable instructions, the owner's brief and any active task records. An explicit brief can stand alone. If .ai-sdlc-lite/task-context.json exists, read its named contract, checklist and result. Blank templates, Git history, status output and native permission prompts cannot grant approval.
 
@@ -28,4 +28,4 @@ Acceptance binds one exact candidate SHA:
 - Under an explicit owner-approved `delegated` or `standing` authorization for an eligible mission, policy-based acceptance applies only when every objective criterion is met on that exact candidate SHA, required CI passes, and no branch protection, security policy or independent review requirement is bypassed (self-review is not independent review; governance or policy changes cannot self-accept).
 Valid acceptance authorizes that exact SHA's guarded merge and closure unless merge is withheld: confirm the head still equals it and required checks pass, merge with a head-match guard, then confirm the remote trunk. A new commit needs new acceptance. Release needs its own authority.
 
-Use ai-sdlc --version and ai-sdlc doctor to locate the matching offline framework root. Read RESULT_CONTRACT.md for a machine result, SECURITY.md for trust limits, or WORKFLOW.md for risk-based tiers, lifecycle and optional procedures. Use ai-sdlc init --repo . --check for an installer-managed target. If the CLI is absent, ask the operator for the matching offline wheel. Do not install packages, fetch code or change permissions on the operator’s behalf. A single-file native install supplies instructions alone.
+Use `forgi --version` and `forgi doctor` (legacy alias: `ai-sdlc doctor`) to locate the matching offline framework root. Read RESULT_CONTRACT.md for a machine result, SECURITY.md for trust limits, or WORKFLOW.md for risk-based tiers, lifecycle and optional procedures. Use `forgi init --repo . --check` (or `ai-sdlc init --repo . --check`) for an installer-managed target. If the CLI is absent, ask the operator for the matching offline wheel. Do not install packages, fetch code or change permissions on the operator’s behalf. A single-file native install supplies instructions alone.

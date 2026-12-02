@@ -1,7 +1,7 @@
 {
   "schema": "ai-sdlc-codex-adapter/1",
   "cli_version": "0.167.2",
-  "skill_path": ".agents/skills/ai-sdlc-lite/SKILL.md",
+  "skill_path": ".agents/skills/forgi/SKILL.md",
   "instruction_paths": [
     "AGENTS.md"
   ],
@@ -20,7 +20,7 @@
     "allowed_sensitive_paths": [],
     "protected_paths": [
       "AGENTS.md",
-      ".agents/skills/ai-sdlc-lite/SKILL.md"
+      ".agents/skills/forgi/SKILL.md"
     ]
   },
   "evidence": {

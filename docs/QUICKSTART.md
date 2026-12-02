@@ -63,7 +63,7 @@ Preview what `init` will install (no files are written):
 ai-sdlc init --repo /path/to/repo
 ```
 
-Apply the Skill bundle (`.agents/skills/ai-sdlc-lite/SKILL.md` and `framework/`, or `--target claude-code` for `.claude/skills/ai-sdlc-lite/`), verify integrity, upgrade an intact older bundle, or uninstall cleanly (standard repositories and linked Git worktrees supported):
+Apply the Skill bundle (`.agents/skills/forgi/SKILL.md` and `framework/`, or `--target claude-code` for `.claude/skills/forgi/`), verify integrity, upgrade an intact older bundle, or uninstall cleanly (standard repositories and linked Git worktrees supported):
 
 ```bash
 ai-sdlc init --repo /path/to/repo --target claude-code --apply

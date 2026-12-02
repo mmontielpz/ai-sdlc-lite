@@ -21,7 +21,7 @@
       "const": "0.167.2"
     },
     "skill_path": {
-      "const": ".agents/skills/ai-sdlc-lite/SKILL.md"
+      "const": ".agents/skills/forgi/SKILL.md"
     },
     "instruction_paths": {
       "type": "array",
