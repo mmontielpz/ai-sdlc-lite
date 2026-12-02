@@ -274,9 +274,24 @@ test('brand page: every download is served and colours copy', async ({ page, con
   await page.goto('./', { waitUntil: 'networkidle' });
   await page.getByRole('link', { name: 'Brand assets' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Brand assets');
+  const expectedDownloads = [
+    ...['idle', 'working', 'verifying', 'success', 'attention'].flatMap((state) => [
+      `ai-sdlc-lite-mascot-${state}.svg`,
+      `ai-sdlc-lite-mascot-${state}-96.png`,
+    ]),
+    ...['symbol', 'wordmark'].flatMap((kind) =>
+      ['on-dark', 'on-light', 'black', 'white'].flatMap((v) => [
+        `ai-sdlc-lite-${kind}-${v}.svg`,
+        `ai-sdlc-lite-${kind}-${v}.png`,
+      ])),
+    'ai-sdlc-lite-favicon-16.png',
+    'ai-sdlc-lite-favicon-32.png',
+    'ai-sdlc-lite-favicon-180.png',
+    'ai-sdlc-lite-favicon.svg',
+  ];
   const links = await page.locator('a[download]').evaluateAll((all) => all.map((a) => [a.getAttribute('href'), a.getAttribute('download')]));
-  expect(links.length).toBe(20);
-  expect(new Set(links.map(([, name]) => name)).size).toBe(20);
+  expect(links.length).toBe(expectedDownloads.length);
+  expect(new Set(links.map(([, name]) => name))).toEqual(new Set(expectedDownloads));
   for (const [href] of links) {
     const response = await page.request.get(href);
     expect(response.status(), href).toBe(200);
