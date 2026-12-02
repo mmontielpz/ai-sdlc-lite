@@ -1,14 +1,15 @@
 cff-version: 1.2.0
 message: "If you refer to this software, cite it with this record and name the commit you used. There is no release, DOI or publication yet."
-title: "FORGI (AI-SDLC Lite)"
-abstract: "Experimental open-source Adaptive AI-SDLC workflow, agent Skill and offline command-line tool for bounded software changes made with AI coding agents. Verification detects scope violations after execution; it does not confine an agent."
+title: "KUWAKEN"
+abstract: "Experimental open-source Agentic Engineering Framework (formerly FORGI / AI-SDLC Lite) providing a universal coding agent Skill, risk-based governance, and offline deterministic post-execution scope verification."
 type: software
 authors:
-  - name: "FORGI contributors"
+  - name: "KUWAKEN contributors"
 repository-code: "https://github.com/mmontielpz/ai-sdlc-lite"
 url: "https://mmontielpz.github.io/ai-sdlc-lite/"
 license: MIT
 keywords:
+  - "agentic engineering"
   - "AI coding agents"
   - "software engineering"
   - "verification"
