@@ -54,7 +54,8 @@ jobs:
           # Deleting or renaming a test module must be a reviewed change to this list.
           # New modules need not be listed; they are reported below and must still pass.
           expected_modules = {
-              'test_adapter_contract', 'test_cli', 'test_codex_adapter', 'test_controlled_autonomy',
+              'test_adapter_contract', 'test_autonomous_governance_dev3', 'test_cli', 'test_codex_adapter',
+              'test_controlled_autonomy',
               'test_delivery', 'test_delivery_execute_cli', 'test_delivery_executor',
               'test_delivery_native_integration', 'test_delivery_recover_cli', 'test_delivery_reporting',
               'test_distribution', 'test_experience_cli', 'test_experience_events',

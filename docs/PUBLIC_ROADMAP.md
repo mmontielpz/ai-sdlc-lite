@@ -2,18 +2,19 @@
 
 AI-SDLC Lite is an experimental open-source methodology and lightweight reference framework for efficient, governed and verifiable agentic software engineering. The [project roadmap](../ROADMAP.md) holds the canonical horizons, decisions and sequence.
 
-**Status:** `2.0.0.dev1`, experimental. No release has been published.
+**Status:** `2.0.0.dev3`, experimental (frozen `2.0.0.dev1` internal baseline preserved at `9318309`). No public release has been published.
 
 ## Available today
 
-- The Bound, Observe, Verify workflow, with two human gates.
-- A deterministic offline CLI for Git baselines, post-execution scope verification and controlled local Git delivery.
-- An installable Skill, experimental experience and measurement records, and a deterministic test suite run on Linux in CI.
+- The Bound, Observe, Verify workflow with risk-based authorization tiers (`supervised` default, `delegated`, `standing`), policy-based acceptance guardrails, and the 8-point Minimum Sufficient Engineering standard.
+- The autonomous E2E lifecycle (`Intent -> Plan -> Implement -> Test -> Analyze -> Correct -> Verify -> Commit -> Push -> PR -> CI -> Guarded Merge -> Closure`) with bounded corrective iterations and resumable host-side closure.
+- A deterministic offline CLI for Git baselines, post-execution scope verification (`ai-sdlc-lite-result/1`, preserving `dev1`/`dev2` compatibility) and controlled local Git delivery.
+- An installable Skill, experimental experience and measurement records (`ai-sdlc-measurement/1`), and a deterministic test suite run on Linux in CI.
 - The [quickstart](QUICKSTART.md) and a disposable example with PASS and BLOCKED outcomes.
 
 ## Internal experimental adoption
 
-Commit `9318309` and its exact distribution were accepted for bounded internal experimental use. The next adoption evidence comes from approved real projects. Claude Code is the primary experimental agent, and Codex is observational.
+Commit `9318309` (`2.0.0.dev1`) and its exact distribution were accepted for bounded internal experimental use; `2.0.0.dev3` (`b04e3d0`) evolved the governance methodology while preserving `dev1`/`dev2` verifier compatibility. Higher autonomy tiers (`delegated`, `standing`) remain unqualified until evidence is gathered through separately authorized real projects (including the proposed, unauthorized KARUSU validation program). Claude Code, Codex and Antigravity are the primary evaluation targets.
 
 W01 remains on hold and PARTIAL. The [freeze checklist](../tasks/AI-SDLC-LITE-OPERATIONAL-READINESS-001/FREEZE_CHECKLIST.md) records the OD-51 identity and limits.
 

@@ -7,7 +7,7 @@
 | 1 | `develop` | [`d1cdf851bac17d84147e7509a63cb0bbe6581cef`](https://github.com/mmontielpz/ai-sdlc-lite/commit/d1cdf851bac17d84147e7509a63cb0bbe6581cef) | 0 |
 | 2 | `master` | [`7f925cd0c45b6501d743d09ebd8c9569edced40e`](https://github.com/mmontielpz/ai-sdlc-lite/commit/7f925cd0c45b6501d743d09ebd8c9569edced40e) | 0 |
 
-Hosted tip reads matched these SHAs. Both are ancestors of audited `main` at `e49d4fffeeaf750623d86e4a5df61a9640ab0ac8` (`git merge-base --is-ancestor` returned 0 for each). The [M-01 recovery record](../ROADMAP.md#m-01-closure-criteria-od-29-od-30-recorded-2026-11-27) reports a clean same-machine restore from remote essential custody. OD-36 restricted-copy and owner key-recovery obligations still apply.
+Hosted tip reads matched these SHAs. Both are ancestors of audited `main` at `e49d4fffeeaf750623d86e4a5df61a9640ab0ac8` and re-confirmed at `b04e3d0c120c1221af7a943eedae3e2a9aae8167` (`git rev-list --left-right --count` returned `174/0` for `master` and `81/0` for `develop`, i.e., `0` unique commits each). The [M-01 recovery record](../ROADMAP.md#m-01-closure-criteria-od-29-od-30-recorded-2026-11-27) reports a clean same-machine restore from remote essential custody. OD-36 restricted-copy and owner key-recovery obligations still apply.
 
 ## Replacement installation
 

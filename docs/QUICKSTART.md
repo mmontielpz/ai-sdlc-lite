@@ -95,7 +95,7 @@ See [examples/first-five-minutes/README.md](https://github.com/mmontielpz/ai-sdl
 
 ## 5. Deterministic Verification
 
-Daily workflow: `Task -> Gate 1 -> Implementation -> External Evidence -> Verify -> Gate 2` (see [WORKFLOW.md](../WORKFLOW.md) and [RESULT_CONTRACT.md](../RESULT_CONTRACT.md)).
+Autonomous E2E lifecycle: `Intent -> Plan -> Implement -> Test -> Analyze -> Correct -> Verify -> Commit -> Push -> PR -> CI -> Guarded Merge -> Closure`, operating under the default `supervised` tier (human Gate 1 and Gate 2) or an explicit owner-authorized `delegated`/`standing` tier (see [WORKFLOW.md](../WORKFLOW.md) and [RESULT_CONTRACT.md](../RESULT_CONTRACT.md)).
 
 Store `baseline.json`, `result.json`, and test output (`out.txt`) outside the repository so they do not pollute workspace diffs:
 

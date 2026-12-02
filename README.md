@@ -14,27 +14,35 @@
 
 **[Website](https://mmontielpz.github.io/ai-sdlc-lite/)** · **[Quickstart](docs/QUICKSTART.md)** · **[Roadmap](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/PUBLIC_ROADMAP.md)** · **[Research](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/docs/research/RESEARCH_AGENDA.md)** · **[Contributing](https://github.com/mmontielpz/ai-sdlc-lite/blob/main/CONTRIBUTING.md)**
 
-AI-SDLC Lite is an experimental open-source methodology and lightweight reference framework for efficient, governed and verifiable agentic software engineering. It includes a workflow with two human decisions, an installable agent Skill, and an offline command-line tool for post-execution scope verification.
+AI-SDLC Lite is an experimental open-source methodology and lightweight, provider-agnostic reference framework for efficient, governed and verifiable agentic software engineering. It combines Bound–Observe–Verify (BOV), risk-based authorization tiers, an installable agent Skill, and an offline CLI for deterministic post-execution scope verification — without acting as another coding agent or runtime.
 
 > **Experimental** (`2.0.0.dev3`). No release or tag has been published, and the package is not on PyPI or npm. The PyPI project named `ai-sdlc` is unrelated.
 
 ## Why
 
-AI coding agents can drift out of scope, edit tests or governance files silently, or report success without verifiable evidence. AI-SDLC Lite makes the agreed scope explicit, keeps evidence outside the repository, and leaves acceptance to a person. It needs Python 3.9+ and Git, with no daemon, database, service or model call of its own.
+AI coding agents can drift out of scope, edit tests or governance files silently, or report success without verifiable evidence. AI-SDLC Lite makes agreed scope explicit, keeps evidence outside the repository, scales governance by risk, and preserves human accountability. It needs Python 3.9+ and Git, with no daemon, database, service or model call of its own.
 
-## How it works: Bound, Observe, Verify
+## Core Methodology
 
-Bound, Observe, Verify (BOV) takes one scoped task from plan approval to review of its evidence.
+- **Bound → Observe → Verify (BOV):** Bound scope, criteria, checks and authorization tier before edits; Observe changes and bounded self-correction inside scope; Verify Git state and external evidence against the exact candidate SHA before acceptance.
+- **Minimum Sufficient Intelligence (MSI):** Use the least complex and least resource-intensive combination of deterministic tools, models, specialized agents and human judgment sufficient for the outcome. Verification uses no model.
+- **Minimum Sufficient Engineering (MSE — 8-point):** Simplicity/reuse (KISS, YAGNI, DRY), deterministic checks first, risk-proportionate testing, risk-proportionate governance, bounded corrective loops (max 2 retries per failure), minimum sufficient reporting, zero local-only checkpoints where authorized, and reuse of existing measurement contracts ([WORKFLOW.md](WORKFLOW.md#minimum-sufficient-engineering)).
+- **Progressive Autonomy & Risk-based Authorization Tiers:** All authority is bounded, revocable, auditable and exception-driven ([WORKFLOW.md](WORKFLOW.md#risk-based-authorization-tiers)):
+  - `supervised` (default): explicit human Gate 1 (plan) and human Gate 2 (acceptance of exact SHA).
+  - `delegated`: explicit owner Gate 1 pre-authorizes policy-based acceptance for an eligible mission when objective criteria, exact candidate SHA, and required CI all hold.
+  - `standing`: explicit owner-approved recurring policy for narrowly bounded low-risk work in qualified repositories (not yet qualified or active by default).
+- **Policy-based Acceptance Guardrails:** Never bypasses branch protection, security policies, or required independent review. **Self-review is not independent review**, and changes to governance or acceptance policies can never self-accept.
+- **Autonomous E2E Lifecycle:** `Intent -> Plan -> Implement -> Test -> Analyze -> Correct -> Verify -> Commit -> Push -> PR -> CI -> Guarded Merge -> Closure`, with bounded corrective iterations and resumable host-side closure for exact SHAs.
+- **Provider-agnostic & Evidence-driven:** Core contracts, verifier, and measurement records (`ai-sdlc-measurement/1`) are independent of any single agent vendor. Whether the approach saves time, tokens or cost has not been measured.
 
 ```mermaid
 flowchart TD
-  B["Bound: task, scope, checks"] --> G1(["Gate 1: you approve the plan"])
-  G1 --> O["Observe: agent works in scope"]
-  O --> V["Verify: Git state and evidence"]
-  V --> G2(["Gate 2: you accept the revision"])
+  B["Bound: scope, checks, tier"] --> G1(["Gate 1: owner authorization"])
+  G1 --> O["Observe: implement, test, diagnose, correct"]
+  O --> V["Verify: Git state, CI, external evidence"]
+  V --> G2(["Gate 2 / Policy acceptance: exact SHA"])
+  G2 --> M["Guarded merge & remote closure"]
 ```
-
-The design principle is **Minimum Sufficient Intelligence (MSI)**. Use the least complex and least resource-intensive combination of deterministic tools, models, specialized agents and human judgment sufficient for the outcome. The CLI captures a Git baseline, verifies scope and evidence, supports controlled local Git delivery, and validates experimental experience and measurement records. Verification uses no model. Whether the approach saves time, tokens or cost has not been measured.
 
 ## Install
 
@@ -57,12 +65,15 @@ pip install --no-index --no-deps /path/to/ai_sdlc_lite-*.whl
 ai-sdlc doctor
 ```
 
-Add the Skill to a repository: preview, apply, then check.
+Add, check, upgrade, or roll back the Skill in a repository:
 
 ```bash
-ai-sdlc init --repo /path/to/repo --target claude-code
-ai-sdlc init --repo /path/to/repo --target claude-code --apply
-ai-sdlc init --repo /path/to/repo --target claude-code --check
+ai-sdlc init --repo /path/to/repo --target claude-code          # preview (no writes)
+ai-sdlc init --repo /path/to/repo --target claude-code --apply  # install
+ai-sdlc init --repo /path/to/repo --target claude-code --check  # verify digests
+ai-sdlc init --repo /path/to/repo --target claude-code --upgrade --dry-run
+ai-sdlc init --repo /path/to/repo --target claude-code --upgrade
+ai-sdlc init --repo /path/to/repo --target claude-code --uninstall  # rollback before reinstalling prior wheel
 ```
 
 This writes exactly four files under `.claude/skills/ai-sdlc-lite/`:

@@ -1,31 +1,41 @@
 ---
 title: Methodology
-description: "Bound, Observe, Verify: two human gates and the principles behind AI-SDLC Lite."
+description: "Bound, Observe, Verify: risk-based authorization tiers, Minimum Sufficient Engineering, and evidence-driven governance."
 ---
 
 import { autonomy } from '../../../lib/canonical.mjs';
 import { doc } from '../../../lib/links.mjs';
 
-The method works without the tool. It is written to be independent of any agent or vendor.
+The method works without the tool. It is written to be independent of any agent or vendor — a lightweight engineering methodology, not another coding agent.
 
 ## Bound, Observe, Verify
 
 | Phase | Question | You keep |
 | --- | --- | --- |
-| Bound | What may change, and how will it be checked? | Task, plan, checks, baseline |
-| Observe | What actually happened? | Changes, check output, failures |
-| Verify | Is the result acceptable? | Verification report, diff, decision |
+| Bound | What may change, under which tier, and how will it be checked? | Task, plan, checks, tier, baseline |
+| Observe | What actually happened, including bounded self-correction? | Changes, check output, failures |
+| Verify | Does the exact candidate SHA satisfy objective criteria and CI? | Verification report, diff, decision |
 
-## Two human gates
+## Risk-based authorization tiers
 
-- **Gate 1** approves the task, scope and plan before any edit.
-- **Gate 2** accepts the verified result and authorizes integration.
+All authority is **bounded**, **revocable**, **auditable**, and **exception-driven**. When unspecified, work defaults to `supervised`.
 
-A technical `PASS` is never acceptance, and acceptance does not authorize a release.
+- **`supervised` (default):** Explicit human Gate 1 (plan/scope) and human Gate 2 (acceptance of exact candidate SHA).
+- **`delegated`:** Explicit owner Gate 1 pre-authorizes policy-based acceptance for an eligible mission when every objective criterion, exact candidate SHA (`--match-head-commit`), and required CI check pass.
+- **`standing`:** Explicit owner-approved recurring policy for narrowly bounded low-risk work in qualified repositories (not qualified or active by default).
 
-## Principles
+Policy-based acceptance never bypasses branch protection, security policies, or required independent review. **Self-review is not independent review**, and governance or acceptance-policy changes can never self-accept. A technical `PASS` alone is never acceptance, and acceptance does not authorize a release.
 
-- **Minimum sufficient intelligence.** Use the simplest mix of deterministic code, models, agents and people that meets the outcome. Automatic routing between model tiers is a research question and is not implemented.
+## Autonomous E2E lifecycle
+
+`Intent → Plan → Implement → Test → Analyze → Correct → Verify → Commit → Push → PR → CI → Guarded Merge → Closure`
+
+Within approved scope, the agent runs bounded corrective loops (at most two unsuccessful retries of the same failure) and escalates by exception. Host-side remote custody and resumable CI recovery keep model sessions sandboxed without GitHub credentials.
+
+## Principles & Minimum Sufficient Engineering
+
+- **Minimum sufficient intelligence (MSI).** Use the simplest mix of deterministic code, models, agents and people that meets the outcome. Automatic routing between model tiers is a research question and is not implemented.
+- **Minimum sufficient engineering (MSE — 8-point).** Simplicity/reuse (KISS, YAGNI, DRY), deterministic checks first, risk-proportionate testing, risk-proportionate governance, bounded corrective loops, minimum sufficient reporting, zero local-only checkpoints where authorized, and reuse of existing measurement contracts.
 - **Evidence over assertion.** “It passed” is a claim until someone checks it.
 - **Progressive autonomy.** Delegate more only as evidence accumulates. Today, work is human-supervised.
 - **Provider independence.** The core contracts are provider-neutral. That is a design property, not verified support for an agent.
