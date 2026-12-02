@@ -621,24 +621,37 @@ class CliUnicodeDisplay(base_tests.Fixture):
         record.update(values)
         (folder / 'task-context.json').write_text(json.dumps(record))
 
+    def run_status_inprocess(self, repo=None):
+        import contextlib, io
+        from ai_sdlc import cli as cli_mod
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli_mod.main(['status', '--repo', str(repo or self.target)])
+        self.assertEqual((code, err.getvalue()), (0, ''))
+        return out.getvalue()
+
     def test_unsafe_characters_in_branch_names_are_never_printed(self):
         self.set_head('refs/heads/main')
+        first = True
         for label, char in UNSAFE_CHARS.items():
             for template in ('refs/heads/a{c}b', 'refs/heads/{c}lead', 'refs/heads/trail{c}', 'refs/heads/dir/{c}/leaf'):
                 with self.subTest(char=label, template=template):
                     self.set_head(template.format(c=char))
-                    text = self.run_status()
+                    text = self.run_status() if first else self.run_status_inprocess()
+                    first = False
                     self.assertNotIn(char, text)
                     self.assertIn('branch: UNKNOWN', text)
                     self.assertIn('head: UNKNOWN', text)
 
     def test_unsafe_characters_in_task_context_are_never_printed(self):
         self.set_head('refs/heads/main')
+        first = True
         for label, char in UNSAFE_CHARS.items():
             for key in ('contract', 'checklist', 'result'):
                 with self.subTest(char=label, key=key):
                     self.set_context(**{key: f'tasks/a{char}b.md'})
-                    text = self.run_status()
+                    text = self.run_status() if first else self.run_status_inprocess()
+                    first = False
                     self.assertNotIn(char, text)
                     self.assertIn(f'active task {key}: UNKNOWN', text)
 

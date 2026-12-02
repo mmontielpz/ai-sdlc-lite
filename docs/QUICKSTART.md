@@ -44,6 +44,17 @@ From a checkout you can still install in place with `pip install --no-build-isol
 python3 -B -m ai_sdlc --help
 ```
 
+### Native `uv` tool lifecycle (optional)
+
+Where `uv` is installed, you can install, upgrade, or remove `ai-sdlc` directly from an exact reviewed Git commit (or local wheel) without custom wrapper scripts:
+
+```bash
+uv tool install "git+https://github.com/mmontielpz/ai-sdlc-lite.git@<reviewed-commit>"
+ai-sdlc --version && ai-sdlc doctor
+uv tool install --reinstall "git+https://github.com/mmontielpz/ai-sdlc-lite.git@<next-reviewed-commit>"
+uv tool uninstall ai-sdlc-lite
+```
+
 ## 2. Initialize a Target Repository
 
 Preview what `init` will install (no files are written):

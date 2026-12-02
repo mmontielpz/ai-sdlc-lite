@@ -188,28 +188,49 @@ class WebsiteGeneratedArtifactTests(unittest.TestCase):
 
     PKG_FILES = 1500
 
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        base = Path(self._tmp.name).resolve()
-        self.repo, self.meta = base / 'repo', base / 'meta'
-        self.repo.mkdir()
-        self.meta.mkdir()
-        git(self.repo, 'init', '-q')
-        (self.repo / '.gitignore').write_text('node_modules/\ndist/\n*.env\n', encoding='utf-8')
-        (self.repo / 'web' / 'src').mkdir(parents=True)
-        (self.repo / 'web' / 'src' / 'app.js').write_text('v1\n', encoding='utf-8')
-        git(self.repo, 'add', '-A')
-        git(self.repo, 'commit', '-q', '-m', 'base')
-        for index in range(self.PKG_FILES):  # a dependency folder: thousands of ignored files
-            package = self.repo / 'web' / 'node_modules' / ('pkg%d' % index)
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        base = Path(cls._tmp.name).resolve()
+        cls.repo, cls.meta = base / 'repo', base / 'meta'
+        cls.repo.mkdir()
+        cls.meta.mkdir()
+        git(cls.repo, 'init', '-q')
+        (cls.repo / '.gitignore').write_text('node_modules/\ndist/\n*.env\n', encoding='utf-8')
+        (cls.repo / 'web' / 'src').mkdir(parents=True)
+        (cls.repo / 'web' / 'src' / 'app.js').write_text('v1\n', encoding='utf-8')
+        git(cls.repo, 'add', '-A')
+        git(cls.repo, 'commit', '-q', '-m', 'base')
+        for index in range(cls.PKG_FILES):  # a dependency folder: thousands of ignored files
+            package = cls.repo / 'web' / 'node_modules' / ('pkg%d' % index)
             package.mkdir(parents=True)
             (package / 'index.js').write_text('x\n', encoding='utf-8')
-        (self.repo / 'web' / 'dist').mkdir()
-        (self.repo / 'web' / 'dist' / 'old.js').write_text('old\n', encoding='utf-8')
-        (self.meta / 'out.txt').write_text('ok\n', encoding='utf-8')
-        self.record = self.meta / 'baseline.json'
-        self.assertEqual(run_cli('baseline', '--repo', str(self.repo), '--out', str(self.record)).returncode, 0)
+        (cls.repo / 'web' / 'dist').mkdir()
+        (cls.repo / 'web' / 'dist' / 'old.js').write_text('old\n', encoding='utf-8')
+        (cls.meta / 'out.txt').write_text('ok\n', encoding='utf-8')
+        cls.record = cls.meta / 'baseline.json'
+        res = run_cli('baseline', '--repo', str(cls.repo), '--out', str(cls.record))
+        if res.returncode != 0:
+            cls._tmp.cleanup()
+            raise RuntimeError(res.stderr)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def setUp(self):
+        # Reset only the mutable files while preserving the immutable 1,500-package fixture and baseline record.
+        (self.repo / 'web' / 'src' / 'app.js').write_text('v1\n', encoding='utf-8')
+        for p in (self.repo / 'web' / 'dist').iterdir():
+            if p.name != 'old.js':
+                p.unlink()
+        env_file = self.repo / 'web' / 'local.env'
+        if env_file.exists():
+            env_file.unlink()
+        for name in ('result.json', 'norecord.json', 'completed.json'):
+            p = self.meta / name
+            if p.exists():
+                p.unlink()
 
     def template(self, name='result.json', record=True):
         out = self.meta / name
