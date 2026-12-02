@@ -15,6 +15,9 @@ Aim for one useful vertical slice with observable value, then use feedback to ch
 Linux, Python 3.9+ and Git; no network or model calls. From the repository root:
 
 ```bash
+# Fast local feedback while iterating (target the changed domain, ~1–5s):
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests/test_<module>.py
+# Full local verification before handoff / PR:
 PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests
 git diff --check
 ```

@@ -628,7 +628,9 @@ class CliUnicodeDisplay(base_tests.Fixture):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli_mod.main(['status', '--repo', str(repo or self.target)])
         self.assertEqual((code, err.getvalue()), (0, ''))
-        return out.getvalue()
+        text = out.getvalue()
+        text.encode('utf-8', errors='strict')
+        return text
 
     def test_unsafe_characters_in_branch_names_are_never_printed(self):
         self.set_head('refs/heads/main')
