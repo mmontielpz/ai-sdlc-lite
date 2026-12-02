@@ -32,7 +32,7 @@ class Dev3VersionAndMetadataTests(unittest.TestCase):
         pyproject = (ROOT / 'pyproject.toml').read_text(encoding='utf-8')
         self.assertIn('version = "2.0.0a1"', pyproject)
         readme = (ROOT / 'README.md').read_text(encoding='utf-8')
-        self.assertIn('`2.0.0.dev3`', readme)
+        self.assertIn('`2.0.0a1`', readme)
         changelog = (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8')
         self.assertIn('`2.0.0.dev3`', changelog)
         self.assertIn('Current development identity is `2.0.0.dev3`', changelog)

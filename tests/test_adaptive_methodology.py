@@ -74,8 +74,8 @@ class AdaptiveMethodologyContractTests(unittest.TestCase):
         self.assertLessEqual(len(state_lines), 50)
         state = '\n'.join(state_lines)
         self.assertIn('Master Roadmap V3', state)
-        self.assertIn('PR #67', state)
-        self.assertIn('FORGI-ADAPTIVE-METHODOLOGY-EVOLUTION-001', state)
+        self.assertIn('PR #69', state)
+        self.assertIn('KUWAKEN-MIGRATION-AND-CONSOLIDATION-001', state)
 
     def test_me03_result_template_enforces_fail_closed_defaults(self):
         with tempfile.TemporaryDirectory(prefix='forgi-me03-') as tmp:
