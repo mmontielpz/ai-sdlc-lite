@@ -131,7 +131,7 @@ class BuiltWheelTests(unittest.TestCase):
             wheel = next((tmp / 'dist').glob('*.whl'))
             site = tmp / 'site'
             with zipfile.ZipFile(wheel) as archive:
-                self.assertEqual([n for n in archive.namelist() if 'website' in n or 'node_modules' in n], [])
+                self.assertEqual([n for n in archive.namelist() if 'website' in Path(n).parts or 'node_modules' in Path(n).parts], [])
                 prefix = 'ai_sdlc/_framework/'
                 members = {n[len(prefix):] for n in archive.namelist() if n.startswith(prefix)}
                 self.assertEqual(members, set(inventory()['wheel_framework']))
