@@ -17,8 +17,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from ai_sdlc import initializer as init
 
-LEGACY = '.agents/skills/forgi'
-CLAUDE = '.claude/skills/forgi'
+LEGACY = '.agents/skills/kuwaken'
+CLAUDE = '.claude/skills/kuwaken'
 
 
 def tree(root):

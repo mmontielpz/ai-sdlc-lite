@@ -4,7 +4,7 @@
   "provider_version": {"observed": "2.1.327", "compatibility_claim": "none"},
   "platforms_observed": ["linux"],
   "instruction_files": [],
-  "skill": {"source_path": ".agents/skills/forgi/SKILL.md"},
+  "skill": {"source_path": ".agents/skills/kuwaken/SKILL.md"},
   "capabilities": {
     "version_detect": {"status": "SUPPORTED", "basis": "observed", "evidence": ["docs/qualification/CLAUDE-C1B-runtime-discovery.md"], "note": "claude --version reported 2.1.327 on Linux; this records an observed string only."},
     "skill_install": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "No evidence file is cited. QUALIFICATION_MATRIX.md records installs in the 2026-11-21 smoke and a 2026-11-29 observation; this status is unchanged."},

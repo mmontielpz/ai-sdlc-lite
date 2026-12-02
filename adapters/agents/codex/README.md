@@ -2,7 +2,7 @@
 
 **CODEX_ADAPTER_READY means declaration validation only. Codex is not qualified.**
 This is a thin, read-only standard-library adapter for **Codex CLI 0.167.2 on Linux**.
-It reuses the canonical [Skill](../../../.agents/skills/forgi/SKILL.md),
+It reuses the canonical [Skill](../../../.agents/skills/kuwaken/SKILL.md),
 [BOV workflow](../../../WORKFLOW.md), [result contract](../../../RESULT_CONTRACT.md)
 and [verifier](../../../scripts/verify_scope.py). It never runs Codex, Git, a shell,
 Godot, project commands, or a second execution engine, and writes no files.
@@ -33,7 +33,7 @@ Exit 0: CODEX_ADAPTER_READY. Exit 2: NOT_READY. Valid reports emit existing
 allowed/protected/sensitive result-contract fields; declarations grant no scope.
 
 `instruction_paths` must include root AGENTS.md. `skill_path` is fixed to
-`.agents/skills/forgi/SKILL.md`. Both must exist as nonempty regular files
+`.agents/skills/kuwaken/SKILL.md`. Both must exist as nonempty regular files
 and be explicitly protected. Sensitive allowances must also appear verbatim in
 allowed_paths. Repository-wide wildcard allowances are refused; overlap checks
 use conservative literal prefixes and may reject otherwise valid scopes.

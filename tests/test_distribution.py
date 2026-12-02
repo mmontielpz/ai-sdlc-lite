@@ -74,7 +74,7 @@ class VersionAndSkillTests(unittest.TestCase):
         for flag in ('--version', '-V', 'version'):
             done = self.run_cli(flag)
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertRegex(done.stdout, r'^forgi \S+ \((source tree|installed package (?:forgi-sdlc|ai-sdlc-lite))\)\n$')
+            self.assertRegex(done.stdout, r'^kuwaken \S+ \((source tree|installed package (?:kuwaken|forgi-sdlc|ai-sdlc-lite))\)\n$')
             self.assertEqual(done.stderr, '')
         self.assertEqual(self.run_cli('--version', 'extra').returncode, 2)
         self.assertIn('--version', self.run_cli('--help').stdout)
@@ -87,11 +87,11 @@ class VersionAndSkillTests(unittest.TestCase):
         self.assertEqual(match.group(1), ai_sdlc.__version__)
         done = self.run_cli('--version')
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertTrue(done.stdout.startswith(f'forgi {ai_sdlc.__version__} '), done.stdout)
+        self.assertTrue(done.stdout.startswith(f'kuwaken {ai_sdlc.__version__} '), done.stdout)
 
     def test_forgi_distribution_and_dual_cli_entrypoints(self):
         pyproject = (ROOT / 'pyproject.toml').read_text(encoding='utf-8')
-        self.assertIn('name = "forgi-sdlc"', pyproject)
+        self.assertIn('name = "kuwaken"', pyproject)
         self.assertIn('forgi = "ai_sdlc.cli:main"', pyproject)
         self.assertIn('ai-sdlc = "ai_sdlc.cli:main"', pyproject)
 

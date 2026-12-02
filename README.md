@@ -73,7 +73,7 @@ forgi init --repo /path/to/repo --target claude-code --upgrade
 forgi init --repo /path/to/repo --target claude-code --uninstall  # rollback before reinstalling prior wheel
 ```
 
-This writes exactly four files under `.claude/skills/forgi/`:
+This writes exactly four files under `.claude/skills/kuwaken/`:
 
 | File | Purpose |
 |---|---|
@@ -82,7 +82,7 @@ This writes exactly four files under `.claude/skills/forgi/`:
 | `framework/LICENSE` | MIT license |
 | `.install-manifest.json` | digests used by `--check`, `--upgrade` and `--uninstall` |
 
-Without `--target claude-code`, the same files go to `.agents/skills/forgi/`. Contracts, templates and the verifier stay in the installed package; `forgi doctor` (or `ai-sdlc doctor`) shows where. Installing files does not show that an agent loads or follows them.
+Without `--target claude-code`, the same files go to `.agents/skills/kuwaken/`. Contracts, templates and the verifier stay in the installed package; `forgi doctor` (or `ai-sdlc doctor`) shows where. Installing files does not show that an agent loads or follows them.
 
 ## A task, end to end
 

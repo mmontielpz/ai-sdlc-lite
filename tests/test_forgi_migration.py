@@ -49,12 +49,12 @@ class ForgiLegacySkillMigrationTests(unittest.TestCase):
             self.assertEqual(res.returncode, 2, (flag, res.stdout, res.stderr))
             self.assertIn('reason=legacy_installation_present', res.stderr)
         self.assertTrue(legacy.is_dir())
-        self.assertFalse((self.repo / '.agents/skills/forgi').exists())
+        self.assertFalse((self.repo / '.agents/skills/kuwaken').exists())
 
     def test_legacy_upgrade_migrates_cleanly_without_duplicates_and_is_idempotent(self):
         for target, canon_rel, legacy_rel in (
-            ('agents', '.agents/skills/forgi', '.agents/skills/ai-sdlc-lite'),
-            ('claude-code', '.claude/skills/forgi', '.claude/skills/ai-sdlc-lite'),
+            ('agents', '.agents/skills/kuwaken', '.agents/skills/forgi'),
+            ('claude-code', '.claude/skills/kuwaken', '.claude/skills/forgi'),
         ):
             with self.subTest(target=target):
                 _make_legacy_bundle(self.repo, target)
@@ -86,11 +86,11 @@ class ForgiLegacySkillMigrationTests(unittest.TestCase):
         self.assertEqual(upg.returncode, 2, upg.stdout + upg.stderr)
         self.assertIn('reason=installation_content_conflict', upg.stderr)
         self.assertEqual((legacy / 'SKILL.md').read_text(encoding='utf-8'), before)
-        self.assertFalse((self.repo / '.agents/skills/forgi').exists())
+        self.assertFalse((self.repo / '.agents/skills/kuwaken').exists())
 
     def test_duplicate_active_skills_fail_closed(self):
         _make_legacy_bundle(self.repo, 'agents')
-        canon = self.repo / '.agents/skills/forgi'
+        canon = self.repo / '.agents/skills/kuwaken'
         canon.mkdir(parents=True)
         for flag in ('--check', '--apply', '--upgrade'):
             res = self.run_init(flag)

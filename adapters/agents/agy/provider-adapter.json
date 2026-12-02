@@ -1,0 +1,31 @@
+{
+  "schema": "ai-sdlc-adapter/1",
+  "provider": "agy",
+  "provider_version": {"observed": "1.5.22", "compatibility_claim": "none"},
+  "platforms_observed": ["linux"],
+  "instruction_files": [],
+  "skill": {"source_path": ".agents/skills/kuwaken/SKILL.md"},
+  "capabilities": {
+    "version_detect": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Observed host CLI version 1.5.22 recorded during ST-01 launch readiness; no dedicated qualification evidence file yet."},
+    "skill_install": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Uses .agents/skills/kuwaken/ via kuwaken init --target agents; live ST-03 qualification pending."},
+    "skill_discovery": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Live ST-03 qualification pending."},
+    "skill_invocation": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Live ST-03 qualification pending."},
+    "instruction_file": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "AGENTS.md is protected as a governance path; live ST-03 qualification pending."},
+    "noninteractive_run": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
+    "structured_output": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
+    "resume": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
+    "cancellation": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
+    "timeout": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
+    "native_sandbox": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
+    "native_approval": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
+    "usage_reporting": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."}
+  },
+  "qualification": {"smoke": "NOT_RUN", "deep": "NOT_RUN"},
+  "limitations": [
+    "Mandatory P0 experimental alpha provider (Antigravity / AGY); no live qualification is recorded yet.",
+    "qualification.smoke is always NOT_RUN in a declaration: it cannot record or grant qualification.",
+    "Active internal dogfooding is not a formal qualification; ST-03 will execute the shared live qualification protocol.",
+    "No compatibility with any version is claimed; 1.5.22 is an observed host CLI version string only."
+  ],
+  "execution_authorized": false
+}

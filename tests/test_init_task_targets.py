@@ -21,8 +21,8 @@ spec = importlib.util.spec_from_file_location('install_skill_f1', ROOT / 'script
 installer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(installer)
 
-LEGACY = '.agents/skills/forgi'
-CLAUDE = '.claude/skills/forgi'
+LEGACY = '.agents/skills/kuwaken'
+CLAUDE = '.claude/skills/kuwaken'
 
 
 def snapshot(root):

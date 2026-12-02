@@ -47,7 +47,7 @@ class AdaptiveMethodologyContractTests(unittest.TestCase):
         self.assertIn('ai-sdlc result-template', rc)
 
     def test_skill_reflects_adaptive_methodology_within_compact_footprint(self):
-        skill_path = ROOT / '.agents/skills/forgi/SKILL.md'
+        skill_path = ROOT / '.agents/skills/kuwaken/SKILL.md'
         skill = skill_path.read_text(encoding='utf-8')
         self.assertLessEqual(skill_path.stat().st_size, 7000)
         self.assertIn('adaptable engineering capabilities', skill)
@@ -177,7 +177,7 @@ class EightScenarioOfflineValidationTests(unittest.TestCase):
     )
 
     def test_all_eight_scenarios_map_proportionately_to_methodology_and_knowledge(self):
-        skill_dir = ROOT / '.agents/skills/forgi'
+        skill_dir = ROOT / '.agents/skills/kuwaken'
         index_text = (skill_dir / 'references/INDEX.md').read_text(encoding='utf-8')
         workflow = (ROOT / 'WORKFLOW.md').read_text(encoding='utf-8')
         valid_caps = {'Understand', 'Design', 'Build', 'Verify', 'Deliver', 'Learn'}

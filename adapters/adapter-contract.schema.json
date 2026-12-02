@@ -19,7 +19,7 @@
   ],
   "properties": {
     "schema": {"const": "ai-sdlc-adapter/1"},
-    "provider": {"type": "string", "enum": ["claude-code", "copilot", "codex"]},
+    "provider": {"type": "string", "enum": ["claude-code", "copilot", "codex", "agy"]},
     "provider_version": {
       "type": "object",
       "additionalProperties": false,
@@ -35,7 +35,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["source_path"],
-      "properties": {"source_path": {"const": ".agents/skills/forgi/SKILL.md"}}
+      "properties": {"source_path": {"const": ".agents/skills/kuwaken/SKILL.md"}}
     },
     "capabilities": {"type": "object", "description": "Exactly the capability ids in x-vocabulary.capabilities; each has status, basis, evidence and note."},
     "qualification": {
@@ -48,7 +48,7 @@
     "execution_authorized": {"const": false}
   },
   "x-vocabulary": {
-    "providers": ["claude-code", "copilot", "codex"],
+    "providers": ["claude-code", "copilot", "codex", "agy"],
     "statuses": ["SUPPORTED", "NOT_QUALIFIED", "UNKNOWN", "UNSUPPORTED"],
     "bases": ["observed", "documented", "configuration", "none"],
     "platforms": ["linux", "macos", "windows"],

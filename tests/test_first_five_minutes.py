@@ -18,7 +18,7 @@ EXAMPLE = ROOT / 'examples' / 'first-five-minutes'
 class FirstFiveMinutesTests(unittest.TestCase):
     def test_pyproject_metadata_is_zero_dependency_and_exposes_entrypoint(self):
         text = (ROOT / 'pyproject.toml').read_text(encoding='utf-8')
-        self.assertIn('name = "forgi-sdlc"', text)
+        self.assertIn('name = "kuwaken"', text)
         self.assertIn('requires-python = ">=3.9"', text)
         self.assertIn('dependencies = []', text)
         self.assertIn('forgi = "ai_sdlc.cli:main"', text)
