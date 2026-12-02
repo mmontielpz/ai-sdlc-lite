@@ -203,7 +203,7 @@ def grid_to_svg(grid, palette, view_w=None, view_h=None, offset_x=0, offset_y=0)
             rects.append(f'<rect x="{x + offset_x}" y="{y + offset_y}" width="{x2 - x}" height="1" fill="{color}"/>')
             x = x2
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw} {vh}" shape-rendering="crispEdges">'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw} {vh}" width="{vw}" height="{vh}" role="img" aria-label="KUWAKEN" shape-rendering="crispEdges">'
         + ''.join(rects)
         + '</svg>\n'
     )
@@ -277,7 +277,7 @@ def build_wordmark(variant):
         cx += 14
 
     svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw} {vh}" shape-rendering="crispEdges">'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw} {vh}" width="{vw}" height="{vh}" role="img" aria-label="KUWAKEN" shape-rendering="crispEdges">'
         + ''.join(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{c}"/>' for x, y, w, h, c in rects)
         + '</svg>\n'
     )
