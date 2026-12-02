@@ -151,9 +151,9 @@ class BuiltWheelTests(unittest.TestCase):
                 done = subprocess.run([sys.executable, '-B', '-m', 'ai_sdlc', *command], cwd=tmp, env=env,
                                       capture_output=True, text=True)
                 self.assertEqual(done.returncode, 0, ' '.join(command) + done.stdout + done.stderr)
-            self.assertTrue((repo / '.claude' / 'skills' / 'forgi' / 'SKILL.md').is_file())
-            self.assertTrue((repo / '.claude' / 'skills' / 'forgi' / 'references' / 'INDEX.md').is_file())
-            self.assertTrue((repo / '.claude' / 'skills' / 'forgi' / 'references' / 'use-cases' / 'repository-migration.md').is_file())
+            self.assertTrue((repo / '.claude' / 'skills' / 'kuwaken' / 'SKILL.md').is_file())
+            self.assertTrue((repo / '.claude' / 'skills' / 'kuwaken' / 'references' / 'INDEX.md').is_file())
+            self.assertTrue((repo / '.claude' / 'skills' / 'kuwaken' / 'references' / 'use-cases' / 'repository-migration.md').is_file())
 
 
 if __name__ == '__main__':

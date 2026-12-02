@@ -276,18 +276,18 @@ test('brand page: every download is served and colours copy', async ({ page, con
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Brand assets');
   const expectedDownloads = [
     ...['idle', 'working', 'verifying', 'success', 'attention'].flatMap((state) => [
-      `forgi-mascot-${state}.svg`,
-      `forgi-mascot-${state}-96.png`,
+      `kuwaken-mascot-${state}.svg`,
+      `kuwaken-mascot-${state}-96.png`,
     ]),
     ...['symbol', 'wordmark'].flatMap((kind) =>
       ['on-dark', 'on-light', 'black', 'white'].flatMap((v) => [
-        `forgi-${kind}-${v}.svg`,
-        `forgi-${kind}-${v}.png`,
+        `kuwaken-${kind}-${v}.svg`,
+        `kuwaken-${kind}-${v}.png`,
       ])),
-    'forgi-favicon-16.png',
-    'forgi-favicon-32.png',
-    'forgi-favicon-180.png',
-    'forgi-favicon.svg',
+    'kuwaken-favicon-16.png',
+    'kuwaken-favicon-32.png',
+    'kuwaken-favicon-180.png',
+    'kuwaken-favicon.svg',
   ];
   const links = await page.locator('a[download]').evaluateAll((all) => all.map((a) => [a.getAttribute('href'), a.getAttribute('download')]));
   expect(links.length).toBe(expectedDownloads.length);
