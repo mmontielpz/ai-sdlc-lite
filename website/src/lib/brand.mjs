@@ -2,8 +2,12 @@
 import { read } from './canonical.mjs';
 
 const themed = { '#F1F5F9': '--sl-color-white', '#14B8A6': '--site-accent', '#94A3B8': '--sl-color-gray-3' };
-const inline = (name) => read(`website/public/brand/${name}-on-dark.svg`)
-  .replace(/(fill|stroke)="(#[0-9A-F]{6})"/g, (_, attribute, hex) => `style="${attribute}:var(${themed[hex]})"`);
+export const themeSvg = (svg) =>
+  svg.replace(/(fill|stroke)="(#[0-9A-Fa-f]{6})"/g, (match, attribute, hex) => {
+    const variable = themed[hex.toUpperCase()];
+    return variable ? `style="${attribute}:var(${variable})"` : match;
+  });
+const inline = (name) => themeSvg(read(`website/public/brand/${name}-on-dark.svg`));
 
 export const lockup = inline('wordmark');
 

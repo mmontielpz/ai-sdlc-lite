@@ -30,6 +30,13 @@
 
   /* Change of verification outcome */
   .outcome input:checked ~ .panels pre { animation: appear 300ms ease-out both; }
+
+  /* Lightweight mascot state cues (decorative only; never implies live execution) */
+  [data-mascot-state='idle'] { animation: mascot-idle 3600ms ease-in-out infinite; }
+  [data-mascot-state='working'] { animation: mascot-work 900ms steps(2, end) infinite; }
+  [data-mascot-state='verifying'] { animation: mascot-verify 1400ms ease-in-out infinite; }
+  [data-mascot-state='success'] { animation: mascot-pop 420ms ease-out 1 both; }
+  [data-mascot-state='attention'] { animation: mascot-nudge 360ms ease-in-out 2; }
 }
 @media print { [data-motion] * , [data-motion] { opacity: 1 !important; transform: none !important; } }
 
@@ -40,3 +47,8 @@
 @keyframes mark { from { transform: scale(0); } to { transform: scale(1); } }
 @keyframes bound-left { from { opacity: 0; transform: translateX(-5px); } to { opacity: 1; transform: none; } }
 @keyframes bound-right { from { opacity: 0; transform: translateX(5px); } to { opacity: 1; transform: none; } }
+@keyframes mascot-idle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes mascot-work { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
+@keyframes mascot-verify { 0%, 100% { opacity: 1; } 50% { opacity: 0.82; } }
+@keyframes mascot-pop { 0% { transform: scale(0.94); } 60% { transform: scale(1.04); } 100% { transform: scale(1); } }
+@keyframes mascot-nudge { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }

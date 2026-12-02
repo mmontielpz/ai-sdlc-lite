@@ -1,8 +1,5 @@
 <p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/public/brand/symbol-on-dark.svg">
-    <img src="website/public/brand/symbol-on-light.svg" alt="" width="56" height="56">
-  </picture>
+  <img src="website/public/brand/mascot/mascot-idle.svg" alt="AI-SDLC Lite pixel-art engineering mascot" width="64" height="64">
 </p>
 
 # AI-SDLC Lite

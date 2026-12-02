@@ -115,6 +115,23 @@ class Dev3MethodologyAndSkillTests(unittest.TestCase):
                       'website', 'release readiness', 'autonomous qualification'):
             self.assertIn(topic, roadmap)
 
+    def test_mascot_assets_and_brand_theme_svg_regression(self):
+        mascot_dir = ROOT / 'website' / 'public' / 'brand' / 'mascot'
+        for name in ('mascot-idle.svg', 'mascot-working.svg', 'mascot-verifying.svg',
+                     'mascot-success.svg', 'mascot-attention.svg', 'mascot-favicon.svg'):
+            svg = (mascot_dir / name).read_text(encoding='utf-8')
+            with self.subTest(svg=name):
+                self.assertIn('shape-rendering="crispEdges"', svg)
+                self.assertNotRegex(svg, r'<text|<image|<script|href=|url\(|currentColor')
+        for size in (16, 32, 180):
+            raw = (ROOT / 'website' / 'public' / 'brand' / f'favicon-{size}.png').read_bytes()
+            self.assertEqual(raw[1:4], b'PNG')
+            w, h = int.from_bytes(raw[16:20], 'big'), int.from_bytes(raw[20:24], 'big')
+            self.assertEqual((w, h), (size, size))
+        brand_mjs = (ROOT / 'website' / 'src' / 'lib' / 'brand.mjs').read_text(encoding='utf-8')
+        self.assertIn('export const themeSvg', brand_mjs)
+        self.assertIn('return variable ? `style="${attribute}:var(${variable})"` : match;', brand_mjs)
+
 
 class Dev1Dev2BackwardCompatibilityTests(unittest.TestCase):
     def test_governance_change_without_sensitive_approval_remains_blocked(self):
