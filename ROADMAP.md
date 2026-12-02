@@ -1,6 +1,24 @@
 # AI-SDLC Lite: roadmap
 
-## Master Roadmap V3 (owner-approved 2026-12-02)
+## KUWAKEN Experimental Alpha Operational Roadmap (`ST-00`–`ST-06`, owner-approved 2026-12-02)
+
+Immediate operational sequence to transition **FORGI** (*The Adaptive AI-SDLC*) into **KUWAKEN** (*Agentic Engineering Framework*, proposed experimental version `2.0.0a1`, MIT license) for minimum sufficient open-source alpha distribution and subsequent **KARASU** adoption. Blocks are milestones, not mandatory separate missions or PRs; group compatible work to minimize total engineering cost, CI runs, and owner interventions. **Master Roadmap V3** below remains preserved on **HOLD** as long-term product vision beyond alpha scope.
+
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| **ST-00 — Foundation and Delivery Audit** | FORGI Phase 01 Foundation (`PR #66`, `PR #67`, `PR #68` `main@5816d7a8`, tree `c950338d`) + Engineering Delivery Excellence audit (`CI/website` pinned Playwright container `3m34s`, full CI `3m46s`). | **CLOSED_ACCEPTED / PASS** |
+| **ST-01 — Strategic Roadmap and Launch Readiness** | Roadmap sync (`ST-00`–`ST-06`), minimum `KUWAKEN` naming qualification (`CONDITIONAL_GO`), release gap analysis, repo/branch inventory, 4-provider readiness matrix, scoped remote custody, and ST-02 plan. | **CURRENT MISSION** (`KUWAKEN-LAUNCH-READINESS-001`, in review) |
+| **ST-02 — KUWAKEN Migration and Engineering Consolidation** | Complete identity migration (`mmontielpz/kuwaken`, PyPI `kuwaken`, CLI `kuwaken` + legacy `forgi`/`ai-sdlc`, Skill `kuwaken`, `adapters/agents/agy/`), minimum production beetle SVG/pixel/terminal assets, website identity, Modified Option A optimizations (`OPT-01` `pages.yml` container pin, `OPT-02` `<10s` preflight & clean wheel build, `OPT-04` CI recovery guidance, `OPT-06` doc consolidation/deduplication), **Frozen Engineering Core**, and alpha feature freeze. | **Next** (pending Gate 1) |
+| **ST-03 — Native Multi-Provider Qualification** | Reusable minimum live qualification protocol across all 4 mandatory P0 providers: **Claude Code**, **Codex**, **Antigravity / AGY**, and **GitHub Copilot** (native CLI/auth only; zero direct commercial APIs or paid credits). | **Planned** |
+| **ST-04 — Repository Consolidation and OSS Readiness** | Branch/PR hygiene (retire merged `work/forgi-*`, superseded `docs/plumb-brand-proposal`, and legacy `develop`/`master` with retirement notice), OSS governance (`CODE_OF_CONDUCT.md` private contact, `CITATION.cff`, attributions), Remote-First custody (`mmontielpz/ai-sdlc-lite-evidence` + `OD-36`), clean-room recovery test, and minimum independent qualification. | **Planned** |
+| **ST-05 — Experimental Alpha Distribution** | Final RC qualification, GitHub repository rename (`mmontielpz/ai-sdlc-lite` → `mmontielpz/kuwaken`), GitHub pre-release (`2.0.0a1`), PyPI `kuwaken` distribution, GitHub Pages website deployment (`mmontielpz.github.io/kuwaken/`), public install verification, and final remote custody checkpoint (strictly gated on explicit owner authorization). | **Gated / Not authorized** |
+| **ST-06 — KARASU Adoption** | Reactivate **KARASU** using the versioned `kuwaken` alpha release as the first strategic consumer and real engineering feedback source. **TAKO**, **KERN**, and other projects remain on **HOLD**. | **Planned** (post-alpha) |
+
+- **Modified Option A Optimizations:** Include `OPT-01` (`pages.yml` pinned Playwright container), `OPT-02` (`<10s` preflight & isolated wheel builds), `OPT-04` (CI recovery avoiding redundant reruns), and `OPT-06` (doc deduplication) in `ST-02`. Defer `OPT-03` (Python test parallelization), `OPT-05` (website CI splitting), `OPT-07` (`ME-02` runtime `contract_digest`), `OPT-08` (post-merge CI deduplication), and formal scientific benchmarking (`OPT-09` split: mandatory minimum live provider qualification in `ST-03` vs. deferred scientific benchmarking).
+- **Frozen Engineering Core:** Stabilize `scripts/verify_scope.py`, `/1` schemas, `registry_version: 1`, golden fixtures, stdlib-only Python `>=3.9` core, immutable CI pins, historical evidence/baselines, and alpha feature scope; unfreeze only for security vulnerabilities, critical correctness defects, compatibility blockers, or coordinated dependency updates.
+- **Long-Term HOLD (preserved, deferred beyond alpha):** Comprehensive Engineering Use Case Library, Advanced Engineering Lab, comprehensive architecture redesign, advanced CPU/RAM/algorithm optimization, full cross-platform qualification, specialized knowledge packs, additional providers, local model integrations, advanced autonomy, comprehensive product experience redesign, and formal scientific research/publication.
+
+## Master Roadmap V3 (owner-approved 2026-12-02; preserved on HOLD beyond alpha scope)
 
 Single active program structure for **FORGI** (*The Adaptive AI-SDLC*). Phases advance by exit evidence, not dates, and authorize no release, publication, or implementation on their own.
 
