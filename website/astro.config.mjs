@@ -17,7 +17,7 @@ export default defineConfig({
     starlight({
       title: 'KUWAKEN',
       description:
-        'KUWAKEN — Agentic Engineering Framework (formerly FORGI / AI-SDLC Lite): open-source, provider-agnostic framework for disciplined, verifiable engineering with AI coding agents.',
+        'KUWAKEN — Agentic Engineering Framework. Engineering the agentic era. Maximum reliable autonomy. Minimum necessary human intervention.',
       favicon: '/brand/favicon.svg',
       head: [
         { tag: 'link', attrs: { rel: 'icon', type: 'image/png', sizes: '32x32', href: `${basePath}/brand/favicon-32.png` } },

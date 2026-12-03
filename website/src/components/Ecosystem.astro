@@ -13,13 +13,13 @@ const foundations = [
   { name: 'Git', fact: 'Records what changed', href: platforms, logos: [['git-icon.svg']] },
 ];
 const notes = {
-  'Smoke observed': 'One synthetic task, recorded by an agent.',
-  'Observed once': 'Earlier observation. Not verified.',
+  'Linux qualified (G3/G10)': 'ST-03 PASS + independent human G3/G10 sign-off on Linux.',
+  'Linux qualified (ST-03)': 'ST-03 bounded live qualification PASS on Linux.',
   'Not tested': 'No record. Do not assume it works.',
 };
 ---
 <div class="ecosystem">
-  <h3 class="group">Coding agents <span>none is qualified</span></h3>
+  <h3 class="group">Coding agents <span>4 native Linux CLIs qualified in experimental alpha</span></h3>
   <ul class="agents">
     {agents().map((a) => (
       <li class={a.tone}>

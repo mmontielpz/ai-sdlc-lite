@@ -111,7 +111,7 @@
     }
   ],
   "providers": {
-    "reason": "Named as the wider landscape, not as integrations: AI-SDLC Lite calls no model provider.",
+    "reason": "Named as the wider landscape, not as integrations: KUWAKEN calls no model provider.",
     "shownAsText": [
       {
         "name": "Anthropic",

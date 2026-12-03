@@ -110,23 +110,19 @@ test('version and status come from the repository', () => {
 test('compatibility statements match the repository records', () => {
   const page = pages.find((p) => p.file === join(dist, 'docs', 'compatibility', 'index.html'));
   const shown = textOf(page.html);
-  for (const id of ['claude-code', 'codex', 'copilot']) {
+  for (const id of ['claude-code', 'codex', 'agy', 'copilot']) {
     const record = JSON.parse(readFileSync(join(repo, `adapters/agents/${id}/provider-adapter.json`), 'utf8'));
     assert.ok(shown.includes(record.provider_version.observed), `${id} observed version`);
+    assert.ok(textOf(home).includes(record.provider_version.observed), `${id} observed version on home`);
   }
-  const matrix = readFileSync(join(repo, 'QUALIFICATION_MATRIX.md'), 'utf8');
   const readme = readFileSync(join(repo, 'README.md'), 'utf8');
-  const observation = matrix.split('\n').find((line) => line.includes('live smoke and handoff observation; no row edited; no qualification change'));
-  assert.ok(observation);
-  const [, claude, codex] = observation.match(/Claude Code ([\d.]+) .* and Codex CLI ([\d.]+) /);
-  for (const version of [claude, codex]) {
-    assert.ok(readme.includes(version), `README observation ${version}`);
-    assert.ok(shown.includes(`Smoke observed · ${version}`) && textOf(home).includes(`Smoke observed · ${version}`));
+  for (const evidence of ['2.1.333', '0.172.0', '1.5.22', '1.0.117', 'e0ef88c1']) {
+    assert.ok(readme.includes(evidence), `README ST-03/G3 evidence ${evidence}`);
   }
-  for (const evidence of ['2.1.329', 'Earlier bundle', 'recorded by an agent', 'c3a31d8', '9318309']) {
+  for (const evidence of ['2.1.329', 'Earlier bundle', 'c3a31d8', '9318309', 'e0ef88c1']) {
     assert.ok(shown.includes(evidence), `missing evidence context: ${evidence}`);
   }
-  for (const statement of ['No agent is qualified today', 'No release is published', 'belongs to an unrelated project', 'calls no model', 'The website version is not a framework release']) {
+  for (const statement of ['Linux qualified', 'No release is published', 'belongs to an unrelated project', 'calls no model', 'The website version is not a framework release']) {
     assert.ok(shown.includes(statement), `missing: ${statement}`);
   }
   assert.ok(shown.includes(JSON.parse(readFileSync('package.json', 'utf8')).version));
