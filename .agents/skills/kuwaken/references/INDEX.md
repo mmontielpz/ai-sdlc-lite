@@ -1,4 +1,4 @@
-# FORGI Contextual Engineering Knowledge Index
+# KUWAKEN Contextual Engineering Knowledge Index
 
 Load only the references relevant to the active task during the **Bound** phase. Do not load `WORKFLOW.md` wholesale for routine tasks.
 

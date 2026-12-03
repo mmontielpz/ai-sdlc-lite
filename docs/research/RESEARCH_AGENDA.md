@@ -1,4 +1,4 @@
-# AI-SDLC Lite — Research Agenda
+# KUWAKEN — Research Agenda
 
 **Research Domain:** Efficient Agentic Software Engineering
 **Long-Term Strategic Direction:** Efficient Autonomous Software Engineering: an intended evolution, **not** an achieved capability. The research discipline above is not renamed (OD-14). Pillars: SP-01 to SP-06 in `VISION.md`.
@@ -10,7 +10,7 @@
 
 - **Belcak et al. (2025)**, *"Small Language Models are the Future of Agentic AI"*, NVIDIA Research, `arXiv:2506.02153` ([arXiv](https://arxiv.org/abs/2506.02153) · [NVIDIA LPR](https://research.nvidia.com/labs/lpr/slm-agents/)).
   - *Core thesis:* Small Language Models (SLMs) are often sufficiently powerful, operationally suitable, and economically viable for modular agentic sub-tasks, motivating **heterogeneous agentic systems** that reserve larger frontier LLMs for genuinely open-ended reasoning.
-  - *Boundary:* Cited strictly as **research inspiration**, not as evidence or proof of AI-SDLC Lite performance.
+  - *Boundary:* Cited strictly as **research inspiration**, not as evidence or proof of KUWAKEN performance.
 
 ---
 
@@ -62,7 +62,7 @@ flowchart TB
   ROUTE -. "Simple / structured" .-> L1["L1: SLM (Conceptual)"]
   ROUTE -. "Standard slice" .-> L2["L2: Efficient LLM (Conceptual)"]
   ROUTE -. "Complex reasoning" .-> L3["L3: Frontier LLM (Conceptual)"]
-  L1 & L2 & L3 --> VER["L0: ai-sdlc verify (Post-Execution)"]
+  L1 & L2 & L3 --> VER["L0: kuwaken verify (Post-Execution)"]
   VER --> L4["L4: Human Independent Check & Gate 2"]
 ```
 

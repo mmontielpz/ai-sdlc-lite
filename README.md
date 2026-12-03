@@ -31,11 +31,20 @@ KUWAKEN solves this without replacing your agent or introducing heavy infrastruc
 - **Progressive Autonomy & Experience Evolution:** Starts human-supervised by default (`Gate 1` plan approval, `Gate 2` exact-SHA acceptance) with explicit paths toward higher autonomy backed by empirical evidence — never bypassing branch protection or independent review.
 - **Zero Runtime Dependencies:** Pure Python 3.9+ standard library and Git. No daemon, database, telemetry, or model API calls.
 
+## How KUWAKEN works
+
+```text
+1. Bound    → Agree task scope, allowed paths, and checks (Gate 1) + capture `kuwaken baseline`
+2. Observe  → Your native agent CLI edits bounded files using `.agents/skills/kuwaken/`
+3. Verify   → `kuwaken verify` checks Git state, protected paths, and evidence digests offline (PASS / PARTIAL / BLOCKED)
+4. Accept   → Human reviews the exact candidate SHA and verification evidence (Gate 2)
+```
+
 ## Verified Engineering Evidence
 
-- **913 automated deterministic tests** passing on Python 3.9 & 3.14 + CodeQL in [CI](https://github.com/mmontielpz/kuwaken/actions/workflows/ci.yml).
-- **4 native Linux CLI providers qualified** (`ST-03` PASS on shared fixture, subscription-only, zero API keys): Claude Code `2.1.333`, Codex `0.172.0`, Antigravity `1.5.22`, GitHub Copilot CLI `1.0.117`.
-- **Independent human clean-room qualification (`G3`/`G10`)** `CLOSED_ACCEPTED` on Linux `x86_64` (operator-verified `PASS` exit `0` and controlled out-of-scope `BLOCKED` exit `2`).
+- **913+ automated deterministic tests** passing on Python 3.9 & 3.14 + CodeQL in [CI](https://github.com/mmontielpz/kuwaken/actions/workflows/ci.yml).
+- **4 native Linux CLI providers qualified** on the shared fixture (subscription-only, zero API keys): Claude Code `2.1.333`, Codex `0.172.0`, Antigravity `1.5.22`, GitHub Copilot CLI `1.0.117`.
+- **Independent human clean-room qualification** accepted on Linux `x86_64` (operator-verified `PASS` exit `0` and controlled out-of-scope `BLOCKED` exit `2`).
 - **Reproducible offline wheel builds** verified byte-for-byte with SHA-256 checksums.
 - **Zero runtime dependencies** in the core CLI and verifier.
 

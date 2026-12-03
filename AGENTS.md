@@ -1,4 +1,4 @@
-# Agent operating contract (FORGI)
+# Agent operating contract (KUWAKEN)
 
 Use this contract with one bounded task at a time. The human owns governance and authorization; the agent owns accurate execution, deterministic verification, and honest reporting. The canonical Skill ([.agents/skills/kuwaken/SKILL.md](.agents/skills/kuwaken/SKILL.md)) carries the BOV lifecycle, 8-point MSE, and progressive-disclosure pointer (`references/INDEX.md`); [README.md](README.md) and [WORKFLOW.md](WORKFLOW.md) hold full lifecycle and outcome definitions.
 
