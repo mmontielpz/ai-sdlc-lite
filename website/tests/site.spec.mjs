@@ -181,7 +181,7 @@ test('copy buttons put the shown command on the clipboard', async ({ page, conte
   await page.keyboard.press('Enter');
   await expect(claude).toHaveText('Copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    'ai-sdlc init --repo /path/to/repo --target claude-code --apply\nai-sdlc init --repo /path/to/repo --target claude-code --check');
+    'kuwaken init --repo /path/to/repo --target claude-code --apply\nkuwaken init --repo /path/to/repo --target claude-code --check');
   expect(await page.locator('.codeblock button[data-code]').count()).toBeGreaterThanOrEqual(7);
 });
 
