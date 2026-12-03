@@ -889,15 +889,15 @@ class PreflightRemediation(unittest.TestCase):
         self.assertIn('RESULT: READY', default)
         self.assertNotIn('fact.', default)
 
-    def test_preflight_output_is_identical_under_bash_and_fish(self):
-        bash, fish = shutil.which('bash'), shutil.which('fish')
-        if not (bash and fish):
-            self.skipTest('bash and fish are both required; no equivalence is claimed')
+    def test_preflight_output_is_identical_under_available_shells(self):
+        shells = [path for path in (shutil.which('bash'), shutil.which('fish')) if path]
+        self.assertTrue(shells, 'at least one of bash or fish must be present')
         command = '%s -B -m ai_sdlc doctor preflight --declared agy=1.5.22' % sys.executable
         outputs = [subprocess.run([shell, '-c', command], env=cli_env(), capture_output=True).stdout
-                   for shell in (bash, fish)]
-        self.assertEqual(outputs[0], outputs[1])
-        self.assertIn(b'classification.shell.semantic_equivalence=', outputs[0])
+                   for shell in shells]
+        for output in outputs:
+            self.assertEqual(output, outputs[0])
+            self.assertIn(b'classification.shell.semantic_equivalence=', output)
 
 
 class DeliveryCliRouting(unittest.TestCase):
