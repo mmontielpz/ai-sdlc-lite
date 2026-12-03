@@ -115,12 +115,43 @@ def _preparation_path(value):
     return absolute
 
 
+def _require_external(directory):
+    """Require an external directory without interpreting Git execution failures."""
+    from .initializer import _directory
+
+    current = os.dup(directory)
+    try:
+        while True:
+            names = set(os.listdir(current))
+            if len(names & {'HEAD', 'objects', 'refs'}) >= 2:
+                raise _vs.Blocked('evidence path is in a Git directory or has incomplete Git metadata')
+            if '.git' in names:
+                # A filesystem sandbox can supply an empty .git directory as a
+                # protected-path marker. Anything else is repository metadata
+                # or uncertain. A pointer, symlink or unreadable entry must stop.
+                with _directory(current, ('.git',)) as metadata:
+                    if os.listdir(metadata):
+                        raise _vs.Blocked('evidence path is in a Git worktree or has incomplete Git metadata')
+            info = os.fstat(current)
+            ancestor = os.open('..', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=current)
+            os.close(current)
+            current = ancestor
+            info_parent = os.fstat(current)
+            if (info.st_dev, info.st_ino) == (info_parent.st_dev, info_parent.st_ino):
+                return
+    except OSError:
+        raise _vs.Blocked('cannot establish that the evidence path is outside Git repositories') from None
+    finally:
+        os.close(current)
+
+
 def _operator_record(anchor, source, expected):
     # Read once. The byte pin and the existing canonical seal must bind the same
     # bytes that are parsed; reopening the original path would lose that guarantee.
     from .initializer import _directory, _read
 
     with _directory(anchor, source.parent.parts[1:]) as parent:
+        _require_external(parent)
         data = _read(parent, source.name, _vs.MAX_BASELINE)
     if hashlib.sha256(data).hexdigest() != expected:
         raise _vs.Blocked('operator baseline SHA-256 mismatch')
@@ -180,10 +211,7 @@ def _prepare(args):
     anchor = os.open(destination.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         with _directory(anchor, destination.parent.parts[1:]) as parent:
-            # Reject another worktree or bare Git directory too. No target code is executed.
-            code, _ = _vs.git(destination.parent, 'rev-parse', '--git-dir')
-            if code == 0:
-                raise _vs.Blocked('preparation directory must be outside Git repositories')
+            _require_external(parent)
             if args.baseline_record is None:
                 record = _vs.make_baseline(root)
                 baseline_data = _vs.bounded_text(record, _vs.MAX_BASELINE, 'baseline record').encode('utf-8')
@@ -191,7 +219,7 @@ def _prepare(args):
                 provenance = 'Worker-observed local capture. Writable by the capturing account.'
             else:
                 baseline_path = _preparation_path(args.baseline_record)
-                if root in baseline_path.parents or _vs.git(baseline_path.parent, 'rev-parse', '--git-dir')[0] == 0:
+                if root in baseline_path.parents:
                     raise _vs.Blocked('operator baseline must be outside Git repositories')
                 record, baseline_data = _operator_record(anchor, baseline_path, args.expected_baseline_sha256)
                 provenance = ('Operator-supplied provenance (declared). Expected SHA-256 '

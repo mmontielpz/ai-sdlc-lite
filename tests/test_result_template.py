@@ -310,6 +310,40 @@ class ResultTemplateTests(unittest.TestCase):
         self.assertEqual(res.returncode, 2, res.stdout)
         self.assertEqual({p.name: p.read_bytes() for p in outside.iterdir()}, before)
 
+    def test_git_detection_errors_do_not_make_evidence_paths_external(self):
+        other = self.meta / 'corrupt'
+        other.mkdir()
+        git(other, 'init', '-q')
+        with (other / '.git' / 'config').open('a', encoding='utf-8') as config:
+            config.write('\n[broken\n')
+        failed = subprocess.run(['git', '-C', str(other), 'rev-parse', '--git-dir'], capture_output=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn(b'bad config', failed.stderr)
+
+        output = other / 'must-not-be-created'
+        res = run_cli('result-template', *self.preparation_args(output))
+        self.assertEqual(res.returncode, 2, res.stdout)
+        self.assertFalse(output.exists())
+
+        baseline = other / 'supplied.json'
+        capture = run_cli('baseline', '--repo', str(self.repo), '--out', str(baseline))
+        self.assertEqual(capture.returncode, 0, capture.stderr)
+        expected = hashlib.sha256(baseline.read_bytes()).hexdigest()
+        output = self.meta / 'also-must-not-be-created'
+        res = run_cli('result-template', *self.preparation_args(output), '--baseline-record', str(baseline),
+                      '--expected-baseline-sha256', expected)
+        self.assertEqual(res.returncode, 2, res.stdout)
+        self.assertFalse(output.exists())
+
+    def test_external_probe_stops_on_uninspectable_git_pointer(self):
+        other = self.meta / 'ambiguous'
+        other.mkdir()
+        (other / '.git').write_text('gitdir: /missing\n', encoding='utf-8')
+        result = run_cli('result-template', *self.preparation_args(other / 'must-not-be-created'))
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn('cannot establish', result.stderr)
+        self.assertFalse((other / 'must-not-be-created').exists())
+
 
 class WebsiteGeneratedArtifactTests(unittest.TestCase):
     """Website dogfood friction W-1 (build output) and W-2 (very large result contract), on a synthetic project."""
