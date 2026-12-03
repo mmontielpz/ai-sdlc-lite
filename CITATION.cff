@@ -5,8 +5,8 @@ abstract: "Experimental open-source Agentic Engineering Framework (formerly FORG
 type: software
 authors:
   - name: "KUWAKEN contributors"
-repository-code: "https://github.com/mmontielpz/ai-sdlc-lite"
-url: "https://mmontielpz.github.io/ai-sdlc-lite/"
+repository-code: "https://github.com/mmontielpz/kuwaken"
+url: "https://mmontielpz.github.io/kuwaken/"
 license: MIT
 keywords:
   - "agentic engineering"

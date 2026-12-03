@@ -18,7 +18,7 @@ With `setuptools` older than 70.1 (Ubuntu 24.04 ships 68.1.2) the build also nee
 
 ```bash
 umask 022                                   # before cloning: file modes are stored in the wheel
-git clone https://github.com/mmontielpz/ai-sdlc-lite.git && cd ai-sdlc-lite
+git clone https://github.com/mmontielpz/kuwaken.git && cd kuwaken
 git checkout --detach <reviewed-commit>
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 -m pip wheel --no-build-isolation --no-deps -w dist .
 sha256sum dist/*.whl        # record or compare the digest before distributing the file
@@ -49,10 +49,10 @@ python3 -B -m ai_sdlc --help
 Where `uv` is installed, you can install, upgrade, or remove `ai-sdlc` directly from an exact reviewed Git commit (or local wheel) without custom wrapper scripts:
 
 ```bash
-uv tool install "git+https://github.com/mmontielpz/ai-sdlc-lite.git@<reviewed-commit>"
-ai-sdlc --version && ai-sdlc doctor
-uv tool install --reinstall "git+https://github.com/mmontielpz/ai-sdlc-lite.git@<next-reviewed-commit>"
-uv tool uninstall ai-sdlc-lite
+uv tool install "git+https://github.com/mmontielpz/kuwaken.git@<reviewed-commit>"
+kuwaken --version && kuwaken doctor
+uv tool install --reinstall "git+https://github.com/mmontielpz/kuwaken.git@<next-reviewed-commit>"
+uv tool uninstall kuwaken
 ```
 
 ## 2. Initialize a Target Repository
