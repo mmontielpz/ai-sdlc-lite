@@ -4,16 +4,16 @@
 
 # KUWAKEN
 
-**Agentic Engineering Framework — Engineering the agentic era.**
+**Engineering the future of autonomous agents.**
 
 [![CI](https://github.com/mmontielpz/kuwaken/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mmontielpz/kuwaken/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> **Maximum reliable autonomy. Minimum necessary human intervention.**
+> **More engineering. Less overhead.**
 >
-> *Build with AI agents. Engineer with confidence.*
+> Engineering the agentic era. Maximum reliable autonomy. Minimum necessary human intervention. Build with AI agents. Engineer with confidence.
 
-KUWAKEN is an open-source Agentic Engineering Framework for reliable, efficient, and verifiable software engineering with AI coding agents. It wraps the agent you already use — **Claude Code**, **Codex**, **Antigravity**, or **GitHub Copilot CLI** — in explicit task contracts, progressive engineering knowledge, risk-based governance, and offline deterministic verification.
+KUWAKEN is an open-source, research-driven Agentic Engineering Framework. It aims to enable reliable, resource-efficient and progressively autonomous engineering across heterogeneous agents, providers and engineering domains, and to maximize verified engineering outcomes while minimizing human intervention, operational complexity, prompt overhead, token consumption and computational cost. Today it wraps the agent you already use — **Claude Code**, **Codex**, **Antigravity**, or **GitHub Copilot CLI** — in explicit task contracts, progressive engineering knowledge, risk-based governance, and offline deterministic verification.
 
 **Experimental Alpha** (`2.0.0a1`) · **MIT License** · **Source distribution only** (no PyPI package or formal GitHub release tag published yet).
 
@@ -30,6 +30,18 @@ KUWAKEN solves this without replacing your agent or introducing heavy infrastruc
 - **Adaptive Engineering Knowledge:** Ships a canonical Agent Skill (`.agents/skills/kuwaken/`) with progressive `references/` modules loaded only when relevant.
 - **Progressive Autonomy & Experience Evolution:** Starts human-supervised by default (`Gate 1` plan approval, `Gate 2` exact-SHA acceptance) with explicit paths toward higher autonomy backed by empirical evidence — never bypassing branch protection or independent review.
 - **Zero Runtime Dependencies:** Pure Python 3.9+ standard library and Git. No daemon, database, telemetry, or model API calls.
+
+## Direction
+
+**Target developer experience** (design target, not a demonstrated capability): one initialization, one objective, two ordinary approval gates, autonomous execution within authorized boundaries, and verified, reproducible outcomes. The framework should absorb operational complexity instead of passing it to the user; extra human intervention is reserved for material exceptions in scope, safety, permissions, budget or unresolved blockers.
+
+**Design principles:** simplicity by default (KISS), automation over manual procedures, progressive autonomy, governance proportional to risk, evidence by design, verification over trust, native provider independence, engineering-domain independence, reproducible scientific experimentation, and human authority over consequential decisions.
+
+**Target domains** (none is qualified beyond what the [qualification matrix](QUALIFICATION_MATRIX.md) records): software and web applications, mobile applications, machine learning and AI systems, research software, and robotics and Physical AI.
+
+**Relationship to KARASU.** KUWAKEN is a standalone framework that owns portable engineering state, governance, contracts and verification. KARASU is a separate, complementary product for session orchestration, context transfer, adaptive provider and model selection, quota management and interactive developer experience. KARASU integration is on hold and is not part of this repository's alpha.
+
+Strategy, research question and hypotheses: [VISION.md](https://github.com/mmontielpz/kuwaken/blob/main/VISION.md), [Research Agenda](https://github.com/mmontielpz/kuwaken/blob/main/docs/research/RESEARCH_AGENDA.md) and [ROADMAP.md](https://github.com/mmontielpz/kuwaken/blob/main/ROADMAP.md). Repository workflow: [CONTRIBUTING.md](https://github.com/mmontielpz/kuwaken/blob/main/CONTRIBUTING.md#branch--release-governance-d04).
 
 ## How KUWAKEN works
 

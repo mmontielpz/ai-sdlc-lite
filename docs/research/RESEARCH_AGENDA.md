@@ -118,3 +118,57 @@ Research candidates only (OD-18). They are **hypotheses until tested**; they aut
 | HY-10 reproducibility | An independent rerun of a pinned task and arm reproduces the outcome class | low agreement | agreement rate | R07, R08 |
 
 **Reporting rules (apply to every hypothesis).** Quality-adjusted cost is computed over **all** attempts (accepted, rejected, abandoned, failed), never from successes alone, and is always reported with the acceptance rate, total resource consumption and quality outcomes; see `BENCHMARK_PROTOCOL.md` for the zero-accepted rule. Null and negative results are reported with the same prominence. Coordination overhead is part of any multi-agent result. Hypotheses and evaluation methods are pre-registered before confirmatory experiments; pilot data (for example W01) may inform later margins but is not reusable as independent confirmatory evidence without disclosure.
+
+## 8. Research question, measurement alignment and design targets
+
+**Research question (KUWAKEN-STRATEGIC-ALIGNMENT-001).** Can a provider-agnostic engineering framework improve agent autonomy, resource efficiency and software delivery performance while preserving quality, safety and reproducibility across heterogeneous engineering domains?
+
+It sharpens `HY-01`–`HY-10` and adds no experiment, instrumentation, analytics platform or authority. Measurements reuse the [measurement contract](../MEASUREMENT_CONTRACT.md) and the existing Experience capabilities; an unavailable measurement is recorded as `UNKNOWN`, never as zero.
+
+**Delivery metrics (DORA).** Applicable DORA metrics are reported as the DORA definitions state them, only where the mission has the corresponding delivery pipeline: change lead time, deployment frequency, change fail rate, failed deployment recovery time and rework rate. This repository does not deploy. Its missions report merge-based proxies, explicitly labelled as proxies and never as DORA values.
+
+**KUWAKEN experimental metrics (not DORA).**
+
+| Metric | Unit | Notes |
+|---|---|---|
+| Human interventions per successful mission | count | Corrective interventions are separate from the two ordinary gates (`M2`, `HY-09`) |
+| Human supervision time | minutes | Active human time; `UNKNOWN` when not observed |
+| Prompts and corrective iterations | count | Includes repeated instructions and remediation cycles |
+| Tokens and cost per verified outcome | tokens, currency | Over all attempts, per the reporting rules in §7 |
+| Mission lead time | duration | Gate 1 to closure |
+| First-pass acceptance | ratio | Exact candidates accepted without a new candidate |
+| Rework | count, ratio | Candidates and remediation cycles after the first |
+| Recovery success | ratio | Interrupted missions resumed without repeated mutation |
+| Unauthorized actions observed | count | Any action outside the authorized boundary |
+| Governance Overhead Ratio (GOR) | ratio | Proposed: human and framework time spent on governance, divided by total mission time. Definition to be pre-registered before use |
+
+**Initial design targets (hypotheses, not results).** None has been measured and none is demonstrated. They are to be tested under §7's reporting rules before any claim:
+
+- Initialization within 60 seconds.
+- Provider transition within 2 minutes.
+- Two ordinary human approval gates.
+- Zero redundant manual prompts and zero mission-specific manual setup scripts in the ideal flow.
+- 30% lower token consumption.
+- 70% lower human supervision time.
+- 40% lower rework.
+- No material quality degradation.
+
+The percentage targets are owner-set design targets for evaluation. §7's rule still applies: margins are pre-registered after pilot variance is known, so these are not pre-registered confirmatory margins.
+
+## 9. Dogfooding Case Study #001: M03-01 Capability Preflight
+
+Source: the M03-01 mission records (Gate 1 proposal, remediation and acceptance reports, Gate 2 checkpoint and closure receipt), kept outside the repository. Outcome: `CLOSED_SCOPED` through PR #79, merged as `239926c`. This is one case, not a benchmark, and it establishes no efficiency result. The ID mappings use the capability IDs `K-001`–`K-022` of the canonical capability backlog; no new IDs are introduced.
+
+| Lesson observed | Evidence | Existing capability |
+|---|---|---|
+| Many prompts and repeated instructions | More than ten separate owner instruction messages for one mission; exact count not telemetered (`UNKNOWN`) | `K-010`, `K-014` (+`K-015`), `K-021` |
+| Acceptance criteria not fully applied at first implementation | The first candidate omitted AC-1, AC-3, AC-4 and AC-5 | `K-002`, `K-009` |
+| Repeated remediation cycles | Four exact candidates before acceptance; each new candidate invalidated the previous Gate 2 | `K-002`, `K-009` |
+| Manual baseline and custody preparation | Operator `sudo` verification script, revised after static review; the baseline was reconstructed after implementation, so `HISTORICAL_BASELINE_CUSTODY=NOT_ESTABLISHED` | `K-005`, `K-003` |
+| Late scope verification | Scope verification ran only after the final candidate | `K-005`, `K-006` |
+| Provider identity discrepancy | Observed binary `1.0.120` against session-declared `1.0.119` | `K-013` (+`K-018`) |
+| Native permission friction | Approval friction recurred; prompt count and effective permission context are `UNKNOWN` | `K-014` (+`K-015`), `K-010`, `K-019` |
+| Unknown token and intervention measurements | Tokens, cost, intervention time and prompt tally not observable | `K-021` (+`K-022`), measurement contract |
+| Delivery reconciliation and branch preservation | Source branches of PR #77 and PR #78 were deleted unexpectedly while `delete_branch_on_merge` was enabled; the actor is `UNKNOWN`. The setting is now disabled and PR #79's branch was preserved | `K-007` (`P0`), `K-006` |
+
+Actionable direction, within existing capabilities: read the authoritative acceptance criteria before implementing, capture a baseline automatically, verify scope continuously instead of only at the end, and reconcile the exact delivery refs after every mutation.

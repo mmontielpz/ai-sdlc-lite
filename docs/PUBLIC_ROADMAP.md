@@ -22,6 +22,10 @@ W01 remains on hold and PARTIAL. The [freeze checklist](../tasks/AI-SDLC-LITE-OP
 
 The [release gates](product/RELEASE_GATES_RECONCILED.md) apply unchanged, including independent evaluation, qualification of any supported agent and platform, validation on unlike use cases, a verified security reporting route and release engineering.
 
+## Current milestone sequence
+
+`M00` DX Excellence, `M01` Foundation Audit, `M02` Distribution Provenance and `M03-01` Capability Preflight are closed within their recorded scope. Remaining work: `M03-02` Automatic Evidence & Measurement, `M03-03` Autonomous Delivery & Recovery, `M03-04` Progressive Governance & Permissions, `M04` Zero-friction Onboarding & Migration, `M05` Universal Provider Qualification, `M06` Qualified Alpha Release (not authorized), `M07` KARASU Integration (on hold), `M08` Multi-domain Ecosystem Validation and `M09` Scientific Research & Optimization. The [project roadmap](../ROADMAP.md#canonical-milestone-sequence-m00m09-owner-ratified-2026-12-03-aligned-by-kuwaken-strategic-alignment-001) lists states and capabilities. Target domains beyond software, such as machine learning, research software and robotics, are directions, not qualified support.
+
 ## Research directions
 
 Collect bounded experience from real use and separately authorized downstream orchestration. Use controlled calibration and comparative benchmarks to test the [research hypotheses](research/RESEARCH_AGENDA.md#7-falsifiable-research-candidates-hy-01hy-10). Use that evidence to choose next-version changes.

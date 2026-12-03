@@ -1,5 +1,49 @@
 # KUWAKEN: roadmap
 
+## Canonical milestone sequence M00–M09 (owner-ratified 2026-12-03; aligned by KUWAKEN-STRATEGIC-ALIGNMENT-001)
+
+Planning record only: it authorizes no implementation, merge, release, publication or KARASU work, and each mission needs its own authorization. The canonical roadmap and capability backlog are kept outside the repository; this section mirrors their effective state (canonical roadmap sha256 `fdb00654…`, backlog sha256 `257013c4…`). Milestone identities, capability IDs, dependencies, accepted priorities and historical limitations are unchanged. Historical identifiers (`ST-00`–`ST-06`, `M-01`–`M-14`) below are preserved and never renamed.
+
+| ID | Milestone (aligned label) | State |
+|---|---|---|
+| M00 | DX Excellence | `CLOSED` |
+| M01 | Foundation Audit | `CLOSED` |
+| M02 | Distribution Provenance | `CLOSED_SCOPED` (implementation `ACCEPTED_SCOPED`; full distribution qualification `PARTIAL`; historical ST-03 lifecycle `BLOCKED`; qualified alpha `NOT_AUTHORIZED`) |
+| M03-01 | Capability Preflight | `CLOSED_SCOPED` (PR #79; AC-7 accepted within the local Fish/Bash fixture; credential-scope reporting deferred to M03-04) |
+| M03-02 | Automatic Evidence & Measurement | Not started |
+| M03-03 | Autonomous Delivery & Recovery | Not started |
+| M03-04 | Progressive Governance & Permissions | Not started; builds qualification mechanisms only |
+| M04 | Zero-friction Onboarding & Migration | Not started |
+| M05 | Universal Provider Qualification | Not started; candidate-specific, per provider, version and platform |
+| M06 | Qualified Alpha Release | `NOT_AUTHORIZED`; release needs its own authority |
+| M07 | KARASU Integration | `HOLD` |
+| M08 | Multi-domain Ecosystem Validation | Future proposal |
+| M09 | Scientific Research & Optimization | Future proposal |
+
+**Priorities within existing capabilities.** Automatic baseline capture, reusable evidence custody, canonical mission state, continuous verification and minimal human intervention are delivered by the existing capabilities below, with no new IDs.
+
+| Capability | Priority | Milestone |
+|---|---|---|
+| K-001 Capability Preflight | P0 | M03-01 |
+| K-002 Capability Classification | P1 | M03-01 |
+| K-003 Artifact Identity | P0 | M02 → M03-02 |
+| K-004 Distribution Provenance | P0 | M02 |
+| K-005 Independent Evidence | P0 | M03-02 |
+| K-006 Native Delivery | P1 | M03-03 |
+| K-007 Delivery Reconciliation | P0 | M03-03 |
+| K-008 Artifact-first Reporting | P1 | M03-02 |
+| K-009 Mission Recovery | P0 | M03-03 |
+| K-010 Approval Ergonomics | P1 | M03-01 → M03-04 |
+| K-011 Optional Execution Profiles | P1 | M03-04 |
+| K-012 Provider Qualification | P0 | M03-04 mechanisms; M05 complete |
+| K-013 (+K-018) Native harness capability and version identity | P0 | M03-01 |
+| K-014 (+K-015) Mission-scoped permission profiles | P1 | M03-04 |
+| K-016 (+K-017) Secure provider bootstrap and legacy Skill migration | P1 | M04 |
+| K-019 (+K-020) Technical isolation and credential scope verification | P0 | M03-01 / M03-04 |
+| K-021 (+K-022) Portable capability definitions and budget ledger | P2 | M03-02 |
+
+The owner elevated K-007 to P0 on 2026-12-03 (previous revision preserved externally). The target developer experience (two ordinary gates, no redundant approvals, no blanket permissions) is a qualification target, not a demonstrated capability. [Dogfooding Case Study #001](docs/research/RESEARCH_AGENDA.md#9-dogfooding-case-study-001-m03-01-capability-preflight) feeds M03-02 to M03-04. Branch and release workflow: [CONTRIBUTING.md](CONTRIBUTING.md#branch--release-governance-d04).
+
 ## KUWAKEN Experimental Alpha Operational Roadmap (`ST-00`–`ST-06`, owner-approved 2026-12-02)
 
 Immediate operational sequence to transition **FORGI** (*The Adaptive AI-SDLC*) into **KUWAKEN** (*Agentic Engineering Framework*, proposed experimental version `2.0.0a1`, MIT license) for minimum sufficient open-source alpha distribution and subsequent **KARASU** adoption. Blocks are milestones, not mandatory separate missions or PRs; group compatible work to minimize total engineering cost, CI runs, and owner interventions. **Master Roadmap V3** below remains preserved on **HOLD** as long-term product vision beyond alpha scope.
