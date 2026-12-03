@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -253,6 +254,21 @@ class CliDoctorAndStatus(base_tests.Fixture):
         self.assertIn('sandbox and permissions: UNKNOWN', text)
         self.assertIn('enforces nothing', text)
         self.assertNotRegex(text, r'sandbox[^\n]*: OK')
+
+    def test_doctor_preflight_reports_separate_facts_and_classifications(self):
+        code, out, err = run_cli('doctor', 'preflight')
+        text = out.decode()
+        self.assertEqual(code, 0)
+        self.assertEqual(err, b'')
+        self.assertRegex(text, re.compile(r'^fact\.interpreter=(?:[A-Za-z0-9_.-]+ [0-9.]+|UNKNOWN)$', re.M))
+        self.assertIn('fact.permission_context=UNKNOWN', text)
+        self.assertIn('classification.enforcement=UNKNOWN', text)
+        self.assertIn('classification.shell.semantic_equivalence=', text)
+        self.assertIn('note=disposable fixture results apply only to this fixture', text)
+        self.assertIn('fact.provider.copilot.version=', text)
+
+    def test_doctor_preflight_rejects_unbounded_arguments(self):
+        self.assertEqual(run_cli('doctor', 'preflight', '--json')[0], 2)
 
     def test_doctor_without_git_is_blocked(self):
         with tempfile.TemporaryDirectory() as empty:
@@ -745,6 +761,282 @@ class CliUnicodeDisplay(base_tests.Fixture):
             self.assertTrue(cli._ref_ok('refs/heads/' + name), name)
         self.assertTrue(cli._display_safe('plain text with spaces'))
         self.assertFalse(cli._display_safe(None))
+
+
+class PreflightRemediation(unittest.TestCase):
+    """Deterministic, offline coverage of the bounded preflight helpers (no provider or model is run)."""
+
+    def setUp(self):
+        from ai_sdlc import preflight
+        self.pf = preflight
+
+    def python_run(self, code, **kw):
+        return self.pf._bounded_run([sys.executable, '-c', code], **kw)
+
+    def test_missing_and_invalid_executables_are_unknown(self):
+        self.assertIsNone(self.pf._validated_executable('kuwaken-no-such-executable'))
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / 'plain').write_text('x')
+            (Path(directory) / 'plain').chmod(0o644)
+            (Path(directory) / 'adir').mkdir()
+            with mock.patch.dict(os.environ, {'PATH': directory}):
+                self.assertIsNone(self.pf._validated_executable('plain'))
+                self.assertIsNone(self.pf._validated_executable('adir'))
+        self.assertEqual(self.pf._bounded_run(['/nonexistent/kuwaken'])[0], 'ERROR')
+
+    def test_bounded_run_timeout_nonzero_and_output_limit(self):
+        self.assertEqual(self.python_run('import time; time.sleep(30)', timeout=0.3)[0], 'TIMEOUT')
+        self.assertEqual(self.python_run('raise SystemExit(3)')[0], 'NONZERO')
+        status, out, err = self.python_run('import sys; sys.stdout.write("x" * 5000000)', limit=100)
+        self.assertEqual(status, 'OUTPUT_LIMIT')
+        self.assertLessEqual(len(out), 101)
+        self.assertEqual(self.python_run('import sys; sys.stderr.write("y" * 5000000)', limit=100)[0], 'OUTPUT_LIMIT')
+        self.assertEqual(self.python_run('print("ok")')[:2], ('OK', b'ok' + os.linesep.encode()))
+
+    def test_version_probe_encoding_and_control_characters(self):
+        path = Path('/bin/true')
+        with mock.patch.object(self.pf, '_bounded_run', return_value=('OK', b'\xff\xfe', b'')):
+            self.assertEqual(self.pf._version_probe(path), ('ENCODING', None))
+        with mock.patch.object(self.pf, '_bounded_run', return_value=('OK', b'\x1b]0;pwn\x07tool 1.2.3\n', b'')):
+            self.assertEqual(self.pf._version_probe(path), ('OK', '1.2.3'))
+        with mock.patch.object(self.pf, '_bounded_run', return_value=('OK', b'\x1b[31mno number\n', b'')):
+            self.assertEqual(self.pf._version_probe(path), ('NO_VERSION', None))
+        self.assertEqual(self.pf._version_number('GNU bash, version 5.3.20(1)-release'), '5.3.20')
+        for failure in ('TIMEOUT', 'NONZERO', 'OUTPUT_LIMIT', 'ERROR'):
+            with mock.patch.object(self.pf, '_bounded_run', return_value=(failure, b'', b'')):
+                self.assertEqual(self.pf._version_probe(path), (failure, None))
+
+    def test_shell_semantic_equivalence_is_validated_and_normalized(self):
+        with tempfile.TemporaryDirectory() as fixture:
+            def sample(directory):
+                return f'fixture=capability-preflight\n{directory}\nquoted=a  b\noperation=print-and-cwd\n'
+
+            good = sample(fixture)
+            link = Path(fixture).parent / ('kuwaken-link-' + os.path.basename(fixture))
+            link.symlink_to(fixture)
+            try:
+                logical = sample(link)
+                bash = self.pf._normalize_fixture(good, fixture)
+                fish = self.pf._normalize_fixture(logical, fixture)
+            finally:
+                link.unlink()
+            self.assertEqual(self.pf._classify_equivalence(bash, fish), 'PASS')
+            for bad in ('', '\n', 'garbage\n', good + 'extra\n', None, 'fixture=other\nx\nquoted=a  b\noperation=print-and-cwd\n',
+                        'fixture=capability-preflight\nx\nquoted=ab\noperation=print-and-cwd\n'):
+                self.assertIsNone(self.pf._normalize_fixture(bad, fixture))
+            self.assertEqual(self.pf._classify_equivalence(None, None), 'UNKNOWN')
+            with tempfile.TemporaryDirectory() as elsewhere:
+                wrong = self.pf._normalize_fixture(sample(elsewhere), fixture)
+            self.assertEqual(self.pf._classify_equivalence(bash, wrong), 'MISMATCH')
+            self.assertEqual(self.pf._classify_equivalence(wrong, wrong), 'UNKNOWN')
+
+    def test_identical_malformed_shell_output_never_passes(self):
+        def fake(name, path, cwd):
+            return 'OK', ''
+
+        with mock.patch.object(self.pf, '_validated_executable', return_value=Path('/bin/true')), \
+                mock.patch.object(self.pf, '_bounded_run', return_value=('OK', b'v 1.0\n', b'')), \
+                mock.patch.object(self.pf, '_shell_fixture', side_effect=fake):
+            text = '\n'.join(self.pf.run())
+        self.assertIn('classification.shell.semantic_equivalence=UNKNOWN', text)
+        self.assertIn('fact.shell.bash.fixture_output=MALFORMED_OR_UNAVAILABLE', text)
+
+    def test_provider_identity_match_mismatch_unknown_and_agy_discovery(self):
+        self.assertEqual(self.pf._version_number('GitHub Copilot CLI 1.0.120.'), '1.0.120')
+        self.assertIsNone(self.pf._version_number('no version here'))
+        self.assertEqual(self.pf._classify_identity('1.0.120', '1.0.120'), 'MATCH')
+        self.assertEqual(self.pf._classify_identity('1.0.120', '1.0.119'), 'MISMATCH')
+        self.assertEqual(self.pf._classify_identity('1.0.120', None), 'UNKNOWN')
+        self.assertEqual(self.pf._classify_identity(None, '1.0.119'), 'UNKNOWN')
+        self.assertEqual(self.pf.parse_arguments(['--declared', 'agy=1.5.22']), ({'agy': '1.5.22'}, []))
+        self.assertEqual(self.pf.parse_arguments(['--path', '.git']), ({}, ['.git']))
+        for bad in (['--declared'], ['--declared', 'agy'], ['--declared', 'agy=x'], ['--declared', 'nope=1.0'],
+                    ['--declared', 'agy=1.0', '--declared', 'agy=1.1'], ['--json'], ['--path'], ['--path', ''],
+                    sum((['--path', str(n)] for n in range(5)), [])):
+            self.assertIsNone(self.pf.parse_arguments(bad))
+        with mock.patch.object(self.pf, '_validated_executable', return_value=None):
+            text = '\n'.join(self.pf.run({'copilot': '1.0.119'}))
+        self.assertIn('fact.provider.agy.executable=UNKNOWN', text)
+        self.assertIn('fact.provider.copilot.session_declared_version=1.0.119', text)
+        self.assertIn('classification.provider.copilot.identity=UNKNOWN', text)
+        with mock.patch.object(self.pf, '_validated_executable', return_value=Path('/bin/true')), \
+                mock.patch.object(self.pf, '_bounded_run', return_value=('OK', b'copilot 1.0.120\n', b'')), \
+                mock.patch.object(self.pf, '_shell_fixture', return_value=('OK', '')):
+            text = '\n'.join(self.pf.run({'copilot': '1.0.119'}))
+        self.assertIn('classification.provider.copilot.identity=MISMATCH', text)
+        self.assertIn('classification.provider.agy.identity=UNKNOWN', text)
+
+    def test_temporary_fixture_failure_is_controlled(self):
+        with mock.patch.object(self.pf, '_validated_executable', return_value=Path('/bin/true')), \
+                mock.patch.object(self.pf, '_bounded_run', return_value=('OK', b'v 1.0\n', b'')), \
+                mock.patch.object(self.pf.tempfile, 'TemporaryDirectory', side_effect=OSError('denied')):
+            text = '\n'.join(self.pf.run())
+        self.assertIn('fact.fixture=UNAVAILABLE', text)
+        self.assertIn('classification.shell.semantic_equivalence=UNKNOWN', text)
+        self.assertIn('classification.prerequisite.implementation=UNKNOWN', text)
+
+    def test_prerequisites_are_stage_specific(self):
+        ready = self.pf._prerequisites(True, True, True)
+        self.assertEqual(ready, {'implementation': 'READY', 'acceptance': 'UNKNOWN', 'delivery': 'UNKNOWN'})
+        self.assertEqual(self.pf._prerequisites(False, True, True)['implementation'], 'BLOCKED')
+        self.assertEqual(self.pf._prerequisites(True, False, True)['implementation'], 'BLOCKED')
+        self.assertEqual(self.pf._prerequisites(True, True, False)['implementation'], 'UNKNOWN')
+        self.assertEqual(self.pf._prerequisites(True, True, True)['delivery'], 'UNKNOWN')
+
+    def test_cli_preflight_arguments_secrets_and_default_doctor(self):
+        code, out, _ = run_cli('doctor', 'preflight', '--declared', 'copilot=1.0.119',
+                               env=cli_env(GH_TOKEN='kuwaken-secret-token-value'))
+        text = out.decode()
+        self.assertEqual(code, 0)
+        self.assertNotIn('kuwaken-secret-token-value', text)
+        self.assertIn('fact.provider.copilot.session_declared_version=1.0.119', text)
+        self.assertEqual(run_cli('doctor', 'preflight', '--declared', 'bogus=1.0')[0], 2)
+        self.assertEqual(run_cli('doctor', 'preflight', 'extra')[0], 2)
+        default = run_cli('doctor')[1].decode()
+        self.assertIn('RESULT: READY', default)
+        self.assertNotIn('fact.', default)
+
+    @staticmethod
+    def process_alive(pid):
+        try:
+            with open('/proc/%d/stat' % pid) as handle:
+                return handle.read().rsplit(')', 1)[1].split()[0] != 'Z'
+        except FileNotFoundError:
+            return False
+        except OSError:
+            pass
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        return True
+
+    def test_descendant_holding_pipes_is_bounded_and_cleaned_up(self):
+        sleeper = 'import time; time.sleep(60)'
+        code = ('import subprocess, sys; p = subprocess.Popen([sys.executable, "-c", %r]); '
+                'print(p.pid, flush=True)' % sleeper)
+        bystander = subprocess.Popen([sys.executable, '-c', sleeper])
+        try:
+            started = time.monotonic()
+            status, out, _ = self.python_run(code, timeout=1)
+            self.assertEqual(status, 'TIMEOUT')
+            self.assertLess(time.monotonic() - started, 5)
+            descendant = int(out.split()[0])
+            deadline = time.monotonic() + 3
+            while self.process_alive(descendant) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertFalse(self.process_alive(descendant))
+            self.assertIsNone(bystander.poll())
+        finally:
+            bystander.kill()
+            bystander.wait()
+
+    def test_provider_probe_hides_environment_and_arbitrary_output(self):
+        secret = 'SYNTHETIC-NOT-A-REAL-CREDENTIAL-12345'
+        script = ('#!/bin/sh\nif [ -n "$SYNTHETIC_TOKEN" ]; then echo "codex 1.1.1 $SYNTHETIC_TOKEN"; '
+                  'else echo "codex 2.2.2 token=sk-synthetic-0000 $HOME"; fi\necho "$SYNTHETIC_TOKEN" >&2\n')
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / 'codex'
+            fake.write_text(script)
+            fake.chmod(0o755)
+            with mock.patch.dict(os.environ, {'SYNTHETIC_TOKEN': secret}), \
+                    mock.patch.object(self.pf, '_validated_executable', return_value=fake):
+                lines = self.pf._provider_lines({}, directory)
+        text = '\n'.join(lines)
+        self.assertIn('fact.provider.codex.version=2.2.2', text)
+        for forbidden in (secret, 'sk-synthetic', 'token='):
+            self.assertNotIn(forbidden, text)
+
+    def test_missing_fish_does_not_make_implementation_unready(self):
+        def only_bash(name):
+            return None if name == 'fish' else Path('/bin/true')
+
+        with mock.patch.object(self.pf, '_validated_executable', side_effect=only_bash), \
+                mock.patch.object(self.pf, '_bounded_run', return_value=('OK', b'v 1.0\n', b'')):
+            text = '\n'.join(self.pf.run())
+        self.assertIn('fact.shell.fish=UNKNOWN', text)
+        self.assertIn('classification.shell.semantic_equivalence=UNKNOWN', text)
+        self.assertIn('classification.prerequisite.implementation=READY', text)
+
+    def test_capability_states_and_negative_control_rules(self):
+        self.assertEqual(self.pf.STATES, ('OBSERVED', 'POLICY_ONLY', 'TECHNICALLY_ENFORCED', 'UNKNOWN',
+                                          'NOT_SUPPORTED'))
+        with self.assertRaises(ValueError):
+            self.pf._state('ENFORCED')
+        classify = self.pf._classify_restriction
+        self.assertEqual(classify('ALLOWED', False, False), 'POLICY_ONLY')
+        self.assertEqual(classify('DENIED:EACCES', True, True), 'TECHNICALLY_ENFORCED')
+        self.assertEqual(classify('DENIED:EACCES', False, True), 'UNKNOWN')
+        self.assertEqual(classify('ALLOWED', False, True), 'UNKNOWN')
+        self.assertEqual(classify('ERROR:ENOENT', True, True), 'UNKNOWN')
+        self.assertTrue(self.pf._control_established('ALLOWED', 'DENIED:EACCES'))
+        self.assertFalse(self.pf._control_established('DENIED:EACCES', 'DENIED:EACCES'))
+        self.assertFalse(self.pf._control_established('ALLOWED', 'ALLOWED'))
+
+    def test_fixture_git_probes_name_the_boundary_and_stay_inside_the_fixture(self):
+        git = self.pf._validated_executable('git')
+        with tempfile.TemporaryDirectory() as root:
+            probes = self.pf._filesystem_probes(root, git)
+            lines = self.pf._filesystem_lines(probes)
+            self.assertNotIn('.kuwaken-probe', os.listdir(os.path.join(root, 'locked', '.git')))
+            self.assertNotIn('.kuwaken-probe', os.listdir(os.path.join(root, 'open')))
+            self.assertEqual(self.pf._create_probe(root, str(ROOT / '.git')), 'ERROR:OUTSIDE_FIXTURE')
+            self.assertEqual(self.pf._create_probe(root, root), 'ERROR:OUTSIDE_FIXTURE')
+        text = '\n'.join(lines)
+        self.assertEqual(probes['open']['git'], 'ALLOWED')
+        self.assertIn('fixture_git_write_restriction.open=POLICY_ONLY', text)
+        self.assertEqual(probes['locked']['git_mode'], '0500')
+        self.assertEqual(probes['locked']['worktree'], 'ALLOWED')
+        if os.geteuid() == 0:
+            self.assertIn('fixture.negative_control=NOT_ESTABLISHED', text)
+            self.assertIn('fixture_git_write_restriction.locked=UNKNOWN', text)
+            self.assertIn('failing_boundary=NONE_OBSERVED', text)
+        else:
+            self.assertIn('fact.fixture.locked.git.operation.create_file=DENIED:EACCES', text)
+            self.assertIn('fixture.negative_control=ESTABLISHED', text)
+            self.assertIn('fixture_git_write_restriction.locked=TECHNICALLY_ENFORCED', text)
+            self.assertIn('failing_boundary=resource=git_metadata operation=create_file '
+                          'boundary=permission-denied errno=EACCES', text)
+
+    def test_every_enforcement_label_is_valid_and_fixture_bounded(self):
+        text = '\n'.join(self.pf.run(paths=[str(ROOT / '.git'), '/nonexistent/kuwaken', 'a\x1b[31mb']))
+        for line in text.splitlines():
+            if line.startswith(('classification.capability.', 'classification.path.')):
+                self.assertIn(line.split('=', 1)[1], self.pf.STATES)
+        if 'TECHNICALLY_ENFORCED' in text:
+            self.assertIn('fact.fixture.negative_control=ESTABLISHED', text)
+            self.assertNotIn('classification.path.1.write_restriction=TECHNICALLY_ENFORCED', text)
+        self.assertIn('classification.enforcement=UNKNOWN', text)
+        self.assertIn('production enforcement is not established', text)
+        self.assertNotRegex(text, r'[^\x20-\x7e\n]')
+        self.assertIn('fact.path.2.exists=NO_OR_UNKNOWN', text)
+
+    def test_operator_paths_are_checked_without_mutation_or_enforcement_claims(self):
+        with tempfile.TemporaryDirectory() as root:
+            locked = Path(root) / 'locked'
+            locked.mkdir()
+            writable = '\n'.join(self.pf._path_lines(1, root))
+            locked.chmod(0o500)
+            try:
+                restricted = '\n'.join(self.pf._path_lines(2, str(locked)))
+            finally:
+                locked.chmod(0o700)
+            self.assertEqual(os.listdir(str(locked)), [])
+        self.assertIn('classification.path.1.write_restriction=POLICY_ONLY', writable)
+        self.assertNotIn('TECHNICALLY_ENFORCED', restricted)
+        if os.geteuid() != 0:
+            self.assertIn('fact.path.2.access.write=NO', restricted)
+            self.assertIn('classification.path.2.write_restriction=UNKNOWN', restricted)
+
+    def test_preflight_output_is_identical_under_available_shells(self):
+        shells = [path for path in (shutil.which('bash'), shutil.which('fish')) if path]
+        self.assertTrue(shells, 'at least one of bash or fish must be present')
+        command = '%s -B -m ai_sdlc doctor preflight --declared agy=1.5.22' % sys.executable
+        outputs = [subprocess.run([shell, '-c', command], env=cli_env(), capture_output=True).stdout
+                   for shell in shells]
+        for output in outputs:
+            self.assertEqual(output, outputs[0])
+            self.assertIn(b'classification.shell.semantic_equivalence=', output)
 
 
 class DeliveryCliRouting(unittest.TestCase):
