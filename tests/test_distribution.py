@@ -1,5 +1,6 @@
 """Distribution checks: the wheel must carry everything `init` needs, and the CLI must be discoverable."""
 
+import hashlib
 import importlib.util
 import json
 import posixpath
@@ -8,19 +9,121 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+import venv
 import zipfile
 from urllib.parse import unquote, urlsplit
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+FROZEN_VERIFIER = 'd74ecc8a5e851220cb0e6359f2b226dbcdc63db1bd43830fa952bc61adfd5a9b'
+FRAMEWORK_PREFIX = 'ai_sdlc/_framework/'
 sys.path.insert(0, str(ROOT / 'scripts'))
 import install_skill as installer  # noqa: E402
 
 
 def inventory():
     return json.loads((ROOT / 'distribution-manifest.json').read_text())
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def install_reviewed_wheel(python, wheel, expected_digest, env, destination):
+    if sha256(wheel) != expected_digest:
+        raise ValueError('unexpected wheel SHA-256: %s' % wheel.name)
+    subprocess.run([str(python), '-I', '-B', '-m', 'pip', '--isolated', '--disable-pip-version-check',
+                    'install', '--no-index', '--no-deps', '--no-compile', '--force-reinstall', str(wheel)],
+                   env=env, cwd=destination, check=True)
+
+
+def verify_release_artifacts(output, reference_source, expected_wheel_digest):
+    """Exercise release artifacts from clean, explicit inputs in disposable environments."""
+    wheel, = (output / 'wheel').glob('*.whl')
+    rebuilt, = (output / 'rebuilt').glob('*.whl')
+    sdist, = (output / 'sdist').glob('*.tar.gz')
+    reference, = (output / 'prospective-baseline').glob('*.whl')
+    resources = set(inventory()['wheel_framework'])
+    expected_digests = {wheel: expected_wheel_digest, reference: sha256(reference)}
+    check = unittest.TestCase()
+    check.assertEqual(sha256(wheel), expected_wheel_digest, 'wheel differs from independent builder')
+    check.assertEqual(rebuilt.read_bytes(), wheel.read_bytes(), 'sdist rebuild differs from source wheel')
+    check.assertEqual(sha256(ROOT / 'scripts/verify_scope.py'), FROZEN_VERIFIER)
+
+    with zipfile.ZipFile(wheel) as archive:
+        members = archive.namelist()
+        check.assertEqual(len(members), len(set(members)), 'duplicate wheel members')
+        check.assertEqual({name[len(FRAMEWORK_PREFIX):] for name in members
+                           if name.startswith(FRAMEWORK_PREFIX)}, resources)
+        modules = {name for name in members if name.startswith('ai_sdlc/') and
+                   not name.startswith(FRAMEWORK_PREFIX)}
+        build_inputs = resources | modules | {'pyproject.toml', 'setup.py'}
+        for name in resources:
+            check.assertEqual(archive.read(FRAMEWORK_PREFIX + name), (ROOT / name).read_bytes(), name)
+    with tarfile.open(sdist) as archive:
+        files = [member for member in archive.getmembers() if member.isfile() and '/' in member.name]
+        members = {member.name.split('/', 1)[1]: member for member in files}
+        check.assertEqual(len(members), len(files), 'duplicate sdist files')
+        for name in sorted(build_inputs):
+            check.assertIn(name, members, 'missing sdist build input')
+            with archive.extractfile(members[name]) as stream:
+                check.assertEqual(stream.read(), (ROOT / name).read_bytes(), name)
+
+    with tempfile.TemporaryDirectory(prefix='kuwaken-release-') as tmp:
+        project = Path(tmp) / 'project'
+        project.mkdir()
+        env = {key: value for key, value in os.environ.items() if not key.startswith(('GIT_', 'PIP_'))}
+        env['PYTHONDONTWRITEBYTECODE'] = '1'
+        subprocess.run(['git', 'init', '-q', str(project)], env=env, check=True)
+        unrelated = project / 'owner.txt'
+        unrelated.write_text('preserve this file\n', encoding='utf-8')
+        virtualenv = Path(tmp) / 'venv'
+        venv.EnvBuilder(with_pip=True).create(virtualenv)
+        python = virtualenv / 'bin/python'
+        cli = virtualenv / 'bin/kuwaken'
+        package = Path(subprocess.check_output([str(python), '-I', '-c',
+                       'import sysconfig; print(sysconfig.get_path("purelib"))'], text=True).strip()) / 'ai_sdlc'
+        framework = package / '_framework'
+
+        wrong = Path(tmp) / wheel.name
+        shutil.copyfile(wheel, wrong)
+        with zipfile.ZipFile(wrong, 'a') as archive:
+            archive.comment = b'wrong same-version artifact'
+        with check.assertRaisesRegex(ValueError, 'unexpected wheel SHA-256'):
+            install_reviewed_wheel(python, wrong, expected_digests[wheel], env, project)
+        check.assertFalse(package.exists(), 'wrong wheel reached installation')
+
+        target = ['--repo', str(project), '--target', 'agents']
+        for artifact, source, action in ((wheel, ROOT, '--apply'),
+                                         (reference, reference_source, '--check'),
+                                         (wheel, ROOT, '--check')):
+            # The reference is a locally built test fixture, not the authenticated ST-03 wheel.
+            install_reviewed_wheel(python, artifact, expected_digests[artifact], env, project)
+            for path in framework.rglob('*'):
+                if path.is_file():
+                    name = path.relative_to(framework)
+                    check.assertEqual(path.read_bytes(), (source / name).read_bytes(), str(name))
+            expected_resources = json.loads((source / 'distribution-manifest.json').read_text())['wheel_framework']
+            check.assertEqual({p.relative_to(framework).as_posix() for p in framework.rglob('*') if p.is_file()},
+                              set(expected_resources))
+            check.assertEqual(sha256(framework / 'scripts/verify_scope.py'), FROZEN_VERIFIER)
+            for name in ('kuwaken', 'ai-sdlc', 'forgi'):
+                subprocess.run([str(cli.with_name(name)), '--version'], env=env, cwd=project, check=True)
+            subprocess.run([str(cli), 'init', *target, action], env=env, cwd=project, check=True)
+
+        subprocess.run([str(cli), 'init', *target, '--uninstall'], env=env, cwd=project, check=True)
+        subprocess.run([str(python), '-I', '-B', '-m', 'pip', '--isolated', '--disable-pip-version-check',
+                        'uninstall', '--yes', 'kuwaken'], env=env, cwd=project, check=True)
+        check.assertFalse(cli.exists())
+        check.assertFalse(package.exists())
+        check.assertFalse((project / '.agents/skills/kuwaken').exists())
+        check.assertEqual(unrelated.read_text(), 'preserve this file\n')
+
+    print('Offline candidate integrity and prospective replacement/rollback: PASS')
+    print('Historical ST-03 upgrade, downgrade and rollback: BLOCKED (original wheel unavailable)')
 
 
 class PackageDataTests(unittest.TestCase):
@@ -232,4 +335,7 @@ class RepositoryPublicIdentityTest(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    if len(sys.argv) == 5 and sys.argv[1] == '--verify-release-artifacts':
+        verify_release_artifacts(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), sys.argv[4])
+    else:
+        unittest.main()
