@@ -45,6 +45,22 @@ Policy-based acceptance is valid **only** when explicitly authorized by the owne
 5. **Independent review preserved:** where independent review is required by the policy or repository rules, an independent reviewer or independent check must supply it. **Self-review is not independent review.**
 6. **No self-authorization:** changes to governance contracts, acceptance policies, security rules, or framework authorization logic (including `2.0.0.dev3` itself) are ineligible for policy-based self-acceptance and always require human Gate 2.
 
+### Agentic Engineering Life Cycle (proposed reference model)
+
+`Define → Bound → Execute → Verify → Deliver → Evolve` is a proposed reference model, not a mandatory sequence or a new layer. BOV and the two ordinary gates are unchanged: `Define` and `Bound` end at Gate 1, `Execute` and `Verify` run autonomously within scope (with bounded corrective iteration, at most two retries of the same failure), and `Deliver` ends at exact-candidate Gate 2, merge, and reconciliation. `Evolve` turns recorded evidence and measurements into improvements between missions. It does not authorize autonomous changes to policies, permissions or security controls, which always need explicit owner authorization. No claim of scientific novelty or standardization is made. See [VISION.md](https://github.com/mmontielpz/kuwaken/blob/main/VISION.md).
+
+### Proposed risk-proportional execution profiles (target, not implemented)
+
+Profiles are proposed presets over the existing tiers, custody options and checks, not a new layer. No profile is enforced by code today, and none changes the safety invariants above. Observed facts, policy declarations and technically enforced controls stay distinct in every profile.
+
+| Profile | Fits | Gates | Custody and verification |
+| --- | --- | --- | --- |
+| Lightweight | Reversible, low-risk changes (for example documentation) | Two ordinary gates | Automatic baseline outside the repository; deterministic checks and CI. No privileged custody. Assurance boundary stated in the report |
+| Standard | Ordinary engineering missions | Two ordinary gates: Gate 1 and exact-candidate Gate 2 | Automatic baseline, scope verification, required CI, post-merge reconciliation. Operator-controlled custody only when the Gate 1 brief requires it |
+| High Assurance | Critical systems, security-sensitive changes, release qualification | Two gates plus any explicitly required independent review | Operator-controlled custody, independent evidence and candidate-specific qualification, as the brief states |
+
+Independent custody is proportional to risk and to explicit requirements; privileged preparation is never a default for ordinary missions. A governance or acceptance-policy change always needs human Gate 2, whatever the profile.
+
 ## Autonomy between the two gates
 
 | Control | Grants | Never grants |
@@ -293,6 +309,8 @@ Order: authorized task or issue, Gate 1, scoped implementation, verification and
 A pull-request checklist is advisory and human-reviewed unless a mechanism enforces it. GitHub's approving-review count (zero for the current one-maintainer model) is separate from the human acceptance recorded at Gate 2. This is the AI-SDLC Lite project's own GitHub practice (see [CONTRIBUTING.md](https://github.com/mmontielpz/kuwaken/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/CONTRIBUTING.md)); the framework contracts do not require GitHub, and any Git platform with equivalent mechanisms satisfies them. Before starting work, verify the authorized baseline and recover context from the canonical records, never from earlier conversations.
 
 Permission to implement does not imply permission to commit, push, or create a PR. The approved brief can explicitly authorize those actions together within scope; do not ask again for authority already granted. A Gate 2 acceptance of an exact SHA includes its guarded merge and closure unless the owner withholds merge; release remains separate. Repository permissions and required reviews/checks still apply; release authority remains separate. No GitHub CLI, CI, templates, or additional tooling is required by this mapping.
+
+**Canonical state and supersession.** A later explicit owner-authorized decision supersedes earlier planning records. Canonical state reflects the effective decision while preserving historical traceability: record the amendment, rationale and provenance, keep the previous revision, and never silently rewrite historical evidence.
 
 ## Reuse and optional Skill
 
