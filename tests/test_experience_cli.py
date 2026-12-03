@@ -28,7 +28,7 @@ BASELINE_USAGE = (
     '  adapter list|validate|matrix read-only provider adapter declarations (see adapters/README.md)\n'
     '  delivery plan|verify|report|execute|recover  delivery preflight, local commit, and observe-only recovery (docs/DELIVERY_CONTRACT.md)\n'
     '  result-template --repo PATH --out F [--baseline-record F] generate fail-closed result.json template\n'
-    '  init --repo PATH            preview offline Skill setup; --apply to write; --check to verify\n'
+    '  init                        set up offline Skills in the current Git repository\n'
 )
 # Baseline (develop @ 53e3788) digests of files EXP-01A must not touch. A deliberate future change to one of
 # these files must update the constant in the same reviewed change.
