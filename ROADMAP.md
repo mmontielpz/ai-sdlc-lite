@@ -2,7 +2,7 @@
 
 ## Canonical milestone sequence M00–M09 (owner-ratified 2026-12-03; aligned by KUWAKEN-STRATEGIC-ALIGNMENT-001)
 
-Planning record only: it authorizes no implementation, merge, release, publication or KARASU work, and each mission needs its own authorization. The canonical roadmap and capability backlog are kept outside the repository; this section mirrors their effective state (canonical roadmap sha256 `fdb00654…`, backlog sha256 `257013c4…`). Milestone identities, capability IDs, dependencies, accepted priorities and historical limitations are unchanged. Historical identifiers (`ST-00`–`ST-06`, `M-01`–`M-14`) below are preserved and never renamed.
+Planning record only: it authorizes no implementation, merge, release, publication or KARASU work, and each mission needs its own authorization. The canonical roadmap and capability backlog are kept outside the repository; this section mirrors their effective state (canonical roadmap sha256 `80633d0c…` (labels amended 2026-12-03; previous revision preserved), backlog sha256 `257013c4…`). Milestone identities, capability IDs, dependencies, accepted priorities and historical limitations are unchanged. Historical identifiers (`ST-00`–`ST-06`, `M-01`–`M-14`) below are preserved and never renamed.
 
 | ID | Milestone (aligned label) | State |
 |---|---|---|

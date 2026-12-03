@@ -125,7 +125,7 @@ Research candidates only (OD-18). They are **hypotheses until tested**; they aut
 
 It sharpens `HY-01`–`HY-10` and adds no experiment, instrumentation, analytics platform or authority. Measurements reuse the [measurement contract](../MEASUREMENT_CONTRACT.md) and the existing Experience capabilities; an unavailable measurement is recorded as `UNKNOWN`, never as zero.
 
-**Delivery metrics (DORA).** Applicable DORA metrics are reported as the DORA definitions state them, only where the mission has the corresponding delivery pipeline: change lead time, deployment frequency, change fail rate, failed deployment recovery time and rework rate. This repository does not deploy. Its missions report merge-based proxies, explicitly labelled as proxies and never as DORA values.
+**Delivery metrics (DORA).** Applicable DORA metrics are reported as the DORA definitions state them, only where the mission has the corresponding delivery pipeline: change lead time, deployment frequency, change fail rate, failed deployment recovery time and rework rate. Where a project performs actual deployments, deployment metrics are taken from those deployments. Where a mission ends at merge without a deployment, it reports merge-based proxies, explicitly labelled as proxies and never as DORA values. Merging is not deploying.
 
 **KUWAKEN experimental metrics (not DORA).**
 
@@ -163,7 +163,7 @@ Source: the M03-01 mission records (Gate 1 proposal, remediation and acceptance 
 |---|---|---|
 | Many prompts and repeated instructions | More than ten separate owner instruction messages for one mission; exact count not telemetered (`UNKNOWN`) | `K-010`, `K-014` (+`K-015`), `K-021` |
 | Acceptance criteria not fully applied at first implementation | The first candidate omitted AC-1, AC-3, AC-4 and AC-5 | `K-002`, `K-009` |
-| Repeated remediation cycles | Four exact candidates before acceptance; each new candidate invalidated the previous Gate 2 | `K-002`, `K-009` |
+| Repeated remediation cycles | Four exact candidate revisions occurred before the final Gate 2 acceptance. No earlier candidate had owner approval; each new candidate replaced the previous one as the review target | `K-002`, `K-009` |
 | Manual baseline and custody preparation | Operator `sudo` verification script, revised after static review; the baseline was reconstructed after implementation, so `HISTORICAL_BASELINE_CUSTODY=NOT_ESTABLISHED` | `K-005`, `K-003` |
 | Late scope verification | Scope verification ran only after the final candidate | `K-005`, `K-006` |
 | Provider identity discrepancy | Observed binary `1.0.120` against session-declared `1.0.119` | `K-013` (+`K-018`) |

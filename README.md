@@ -39,7 +39,7 @@ KUWAKEN solves this without replacing your agent or introducing heavy infrastruc
 
 **Target domains** (none is qualified beyond what the [qualification matrix](QUALIFICATION_MATRIX.md) records): software and web applications, mobile applications, machine learning and AI systems, research software, and robotics and Physical AI.
 
-**Relationship to KARASU.** KUWAKEN is a standalone framework that owns portable engineering state, governance, contracts and verification. KARASU is a separate, complementary product for session orchestration, context transfer, adaptive provider and model selection, quota management and interactive developer experience. KARASU integration is on hold and is not part of this repository's alpha.
+**Relationship to KARASU.** KUWAKEN is a standalone framework that owns the engineering lifecycle, governance, verification, evidence and engineering measurement. KARASU is a separate, complementary product for adaptive orchestration, model routing, session management and execution resources. KARASU integration is on hold and is not part of this repository's alpha. Persistent agent identity, memory and collective evolution are separate future research concerns, not part of this roadmap.
 
 Strategy, research question and hypotheses: [VISION.md](https://github.com/mmontielpz/kuwaken/blob/main/VISION.md), [Research Agenda](https://github.com/mmontielpz/kuwaken/blob/main/docs/research/RESEARCH_AGENDA.md) and [ROADMAP.md](https://github.com/mmontielpz/kuwaken/blob/main/ROADMAP.md). Repository workflow: [CONTRIBUTING.md](https://github.com/mmontielpz/kuwaken/blob/main/CONTRIBUTING.md#branch--release-governance-d04).
 

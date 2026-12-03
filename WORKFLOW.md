@@ -45,6 +45,10 @@ Policy-based acceptance is valid **only** when explicitly authorized by the owne
 5. **Independent review preserved:** where independent review is required by the policy or repository rules, an independent reviewer or independent check must supply it. **Self-review is not independent review.**
 6. **No self-authorization:** changes to governance contracts, acceptance policies, security rules, or framework authorization logic (including `2.0.0.dev3` itself) are ineligible for policy-based self-acceptance and always require human Gate 2.
 
+### Agentic Engineering Life Cycle (proposed reference model)
+
+`Define → Bound → Execute → Verify → Deliver → Evolve` is a proposed reference model, not a mandatory sequence or a new layer. BOV and the two ordinary gates are unchanged: `Define` and `Bound` end at Gate 1, `Execute` and `Verify` run autonomously within scope (with bounded corrective iteration, at most two retries of the same failure), and `Deliver` ends at exact-candidate Gate 2, merge, and reconciliation. `Evolve` turns recorded evidence and measurements into improvements between missions. It does not authorize autonomous changes to policies, permissions or security controls, which always need explicit owner authorization. No claim of scientific novelty or standardization is made. See [VISION.md](https://github.com/mmontielpz/kuwaken/blob/main/VISION.md).
+
 ### Proposed risk-proportional execution profiles (target, not implemented)
 
 Profiles are proposed presets over the existing tiers, custody options and checks, not a new layer. No profile is enforced by code today, and none changes the safety invariants above. Observed facts, policy declarations and technically enforced controls stay distinct in every profile.
