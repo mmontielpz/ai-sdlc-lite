@@ -4,33 +4,46 @@
 
 # KUWAKEN
 
-**Engineering the agentic era.**
+**Agentic Engineering Framework — Engineering the agentic era.**
 
 [![CI](https://github.com/mmontielpz/kuwaken/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mmontielpz/kuwaken/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-An open-source Agentic Engineering Framework for reliable, efficient, and verifiable software engineering with AI agents.
+> **Maximum reliable autonomy. Minimum necessary human intervention.**
+>
+> *Build with AI agents. Engineer with confidence.*
 
-Compatible with **Claude Code**, **Codex**, **Antigravity**, and **GitHub Copilot CLI**.
+KUWAKEN is an open-source Agentic Engineering Framework for reliable, efficient, and verifiable software engineering with AI coding agents. It wraps the agent you already use — **Claude Code**, **Codex**, **Antigravity**, or **GitHub Copilot CLI** — in explicit task contracts, progressive engineering knowledge, risk-based governance, and offline deterministic verification.
 
-**Experimental Alpha** (`2.0.0a1`) · **MIT License**
+**Experimental Alpha** (`2.0.0a1`) · **MIT License** · **Source distribution only** (no PyPI package or formal GitHub release tag published yet).
 
-> **Pre-release notice:** Experimental source distribution only — no PyPI package or formal GitHub release tag has been published yet (`kuwaken` is built and installed from source).
-
-**[Website](https://mmontielpz.github.io/kuwaken/)** · **[Quickstart](docs/QUICKSTART.md)** · **[Methodology](WORKFLOW.md)** · **[Compatibility](docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md)** · **[Roadmap](https://github.com/mmontielpz/kuwaken/blob/main/docs/PUBLIC_ROADMAP.md)** · **[Contributing](https://github.com/mmontielpz/kuwaken/blob/main/CONTRIBUTING.md)**
+**[Website](https://mmontielpz.github.io/kuwaken/)** · **[Quickstart](docs/QUICKSTART.md)** · **[Methodology](WORKFLOW.md)** · **[Qualification](docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md)** · **[Roadmap](https://github.com/mmontielpz/kuwaken/blob/main/docs/PUBLIC_ROADMAP.md)** · **[Contributing](https://github.com/mmontielpz/kuwaken/blob/main/CONTRIBUTING.md)**
 
 ## Why KUWAKEN
 
-AI coding agents can drift out of scope, modify tests or governance files silently, or report success without verifiable evidence. KUWAKEN makes task scope explicit, keeps verification evidence outside the repository, scales governance by risk, and preserves human accountability.
+AI coding agents can drift out of scope, silently edit tests or governance files, or claim completion without verifiable evidence.
 
-It requires only **Python 3.9+** and **Git** — with no daemon, database, external service, or model call of its own.
+KUWAKEN solves this without replacing your agent or introducing heavy infrastructure:
 
-- **Methodology (`Bound -> Observe -> Verify`):** Define scope and checks before edits, execute bounded changes with progressive knowledge disclosure, and verify Git state and external evidence against the exact candidate SHA before acceptance. See [WORKFLOW.md](WORKFLOW.md).
-- **Provider-agnostic:** Ships a canonical Agent Skill (`.agents/skills/kuwaken/`), native provider adapter declarations, and an offline deterministic CLI (`kuwaken`; legacy aliases `forgi` and `ai-sdlc` preserved for migration — see [CHANGELOG.md](https://github.com/mmontielpz/kuwaken/blob/main/CHANGELOG.md)).
+- **Bound → Observe → Verify (BOV):** Agree scope, exclusions, and checks before edits; execute bounded changes with progressive knowledge disclosure; verify Git state and external evidence against the exact candidate SHA before acceptance ([WORKFLOW.md](WORKFLOW.md)).
+- **Minimum Sufficient Engineering (MSE):** Deterministic checks first, risk-proportionate governance, bounded corrective loops, and zero unnecessary ceremony.
+- **Adaptive Engineering Knowledge:** Ships a canonical Agent Skill (`.agents/skills/kuwaken/`) with progressive `references/` modules loaded only when relevant.
+- **Progressive Autonomy & Experience Evolution:** Starts human-supervised by default (`Gate 1` plan approval, `Gate 2` exact-SHA acceptance) with explicit paths toward higher autonomy backed by empirical evidence — never bypassing branch protection or independent review.
+- **Zero Runtime Dependencies:** Pure Python 3.9+ standard library and Git. No daemon, database, telemetry, or model API calls.
+
+## Verified Engineering Evidence
+
+- **913 automated deterministic tests** passing on Python 3.9 & 3.14 + CodeQL in [CI](https://github.com/mmontielpz/kuwaken/actions/workflows/ci.yml).
+- **4 native Linux CLI providers qualified** (`ST-03` PASS on shared fixture, subscription-only, zero API keys): Claude Code `2.1.333`, Codex `0.172.0`, Antigravity `1.5.22`, GitHub Copilot CLI `1.0.117`.
+- **Independent human clean-room qualification (`G3`/`G10`)** `CLOSED_ACCEPTED` on Linux `x86_64` (operator-verified `PASS` exit `0` and controlled out-of-scope `BLOCKED` exit `2`).
+- **Reproducible offline wheel builds** verified byte-for-byte with SHA-256 checksums.
+- **Zero runtime dependencies** in the core CLI and verifier.
+
+*Research hypotheses (token/cost Pareto efficiency, multi-agent delegation, adaptive routing) are explicitly separated from demonstrated capabilities in [RESEARCH_AGENDA.md](https://github.com/mmontielpz/kuwaken/blob/main/docs/research/RESEARCH_AGENDA.md). No comparative benchmark has been run.*
 
 ## Install from source
 
-Build the reproducible wheel offline from a reviewed commit (requires `setuptools`, plus `wheel` if `setuptools < 70.1`; see [Quickstart](docs/QUICKSTART.md)):
+KUWAKEN is currently available as an experimental source distribution (PyPI publication is deferred). Build and install the reproducible wheel offline from a reviewed commit (see [Quickstart](docs/QUICKSTART.md)):
 
 ```bash
 umask 022
@@ -49,7 +62,7 @@ pip install --no-index --no-deps dist/kuwaken-*.whl
 kuwaken doctor
 ```
 
-Initialize, verify, upgrade, or uninstall the Skill in a target repository:
+Initialize, verify, or uninstall the Skill in any target repository (legacy CLI aliases `forgi` and `ai-sdlc` remain available for migration — see [CHANGELOG.md](https://github.com/mmontielpz/kuwaken/blob/main/CHANGELOG.md)):
 
 ```bash
 kuwaken init --repo /path/to/repo --target agents --apply       # Codex, Antigravity, Copilot CLI
@@ -77,17 +90,18 @@ kuwaken verify --repo /path/to/repo --result /safe/place/result.json --baseline-
 
 Try the disposable [first-five-minutes example](https://github.com/mmontielpz/kuwaken/blob/main/examples/first-five-minutes/README.md) to observe `PASS` and `BLOCKED` without running an agent.
 
-## Boundaries and limitations
+## What KUWAKEN is not
 
-- **Post-execution verification, not runtime confinement:** `kuwaken verify` detects violations after execution; it is not a sandbox.
-- **No check execution or evidence authentication:** `verify` checks digests and Git state; it does not run test commands or prove who produced evidence. Human Gate 2 review remains required.
-- **Platform scope:** Qualified on **Linux (`x86_64`, Python 3.9 and 3.14)** only; macOS and Windows are untested and deferred.
+- **Not another coding agent or orchestration platform:** KUWAKEN works around your native agent CLI; it makes no model calls.
+- **Not an OS sandbox or runtime confinement layer:** `kuwaken verify` detects violations deterministically *after* execution; runtime sandboxing remains the native provider's responsibility.
+- **Not a test runner or production certification:** `verify` checks digests and Git state rather than executing commands; human Gate 2 review remains required.
+- **Linux `x86_64` only today:** macOS and Windows are untested and deferred.
 
 Details: [SECURITY.md](SECURITY.md) and [RESULT_CONTRACT.md](RESULT_CONTRACT.md).
 
 ## Compatibility and qualification
 
-Minimum experimental multi-provider live qualification (`ST-03`) passed across all four mandatory Linux native CLIs (`Claude Code 2.1.333`, `Codex 0.172.0`, `Antigravity/AGY 1.5.22`, `GitHub Copilot CLI 1.0.117`) on the shared fixture using subscription-only sessions, and independent human clean-room qualification (`G3`/`G10`) is `CLOSED_ACCEPTED` on Linux `x86_64`. No scientific benchmark or production-readiness claim is made.
+Minimum experimental multi-provider live qualification (`ST-03`) passed across all four mandatory Linux native CLIs on the shared fixture using subscription-only sessions, and independent human clean-room qualification (`G3`/`G10`) is `CLOSED_ACCEPTED` on Linux `x86_64`.
 
 | Target | Observed Status (Linux) | Evidence and limits |
 |---|---|---|
@@ -95,7 +109,7 @@ Minimum experimental multi-provider live qualification (`ST-03`) passed across a
 | **Codex** | **ST-03 PASS** (`0.172.0`) | Bounded live qualification PASS within native `--sandbox workspace-write` (`.git` read-only); earlier observation on `0.172.0` (`c3a31d8`). Linux only. |
 | **Antigravity / AGY** | **ST-03 PASS** (`1.5.22`) | Bounded live qualification PASS on Linux. |
 | **GitHub Copilot CLI** | **ST-03 PASS** (`1.0.117`) | Native `copilot skill list` discovery + bounded live qualification PASS on Linux. |
-| **Linux (Python 3.9 & 3.14)** | **Automated CI PASS** | Deterministic test suite and reproducible wheel build in [CI](https://github.com/mmontielpz/kuwaken/actions/workflows/ci.yml). |
+| **Linux (Python 3.9 & 3.14)** | **Automated CI PASS** | 913 deterministic tests and reproducible wheel build in [CI](https://github.com/mmontielpz/kuwaken/actions/workflows/ci.yml). |
 | **macOS and Windows** | **Deferred / NOT TESTED** | Linux only in experimental alpha. |
 
 Full records: [ST-03 Multi-Provider Qualification](docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md), [Qualification Matrix](QUALIFICATION_MATRIX.md), and [Adapter Declarations](adapters/README.md).

@@ -16,7 +16,7 @@ Each word below means a different strength of evidence. A version appears only w
 | Documented | The repository describes how to set it up. Nothing was run to prove it. |
 | Observed | A specific behaviour was seen at the stated version. |
 | Tested | A recorded run with commands and a result. |
-| Qualified | The applicable qualification requirements are met. **No agent is qualified today.** |
+| Linux qualified (ST-03 / G3-G10) | Experimental Linux x86_64 qualification met across all 4 mandatory native CLIs (ST-03 PASS + independent human G3/G10 CLOSED_ACCEPTED on Claude Code). macOS and Windows remain untested. |
 | Not tested | No record. Do not assume it works. |
 
 ## Releases and versions
@@ -25,7 +25,7 @@ Each word below means a different strength of evidence. A version appears only w
 
 <Compatibility part="versions" />
 
-Releases and registries were checked on {distribution.checkedOn}. The <a href={distribution.unrelated.url}><code>{distribution.unrelated.package}</code></a> package on {distribution.unrelated.name} belongs to an unrelated project: installing it does not install AI-SDLC Lite.
+Releases and registries were checked on {distribution.checkedOn}. The <a href={distribution.unrelated.url}><code>{distribution.unrelated.package}</code></a> package on {distribution.unrelated.name} belongs to an unrelated project: installing it does not install KUWAKEN.
 
 ## Agents
 
@@ -33,11 +33,11 @@ Releases and registries were checked on {distribution.checkedOn}. The <a href={d
 
 The synthetic observations used framework commit <code>c3a31d8</code>. The accepted internal build is <code>9318309</code>. The <a href={doc('README.md#compatibility-and-qualification')}>repository compatibility notes</a> link to its exact identity.
 
-AI-SDLC Lite is not a plugin and does not start these agents. Sources: <a href={doc('QUALIFICATION_MATRIX.md')}>qualification matrix</a>, <a href={doc('QUALIFICATION.md')}>historical qualification records</a> and the <a href={doc('adapters/README.md')}>adapter declarations</a>.
+KUWAKEN is not a plugin and does not start these agents. Sources: <a href={doc('QUALIFICATION_MATRIX.md')}>qualification matrix</a>, <a href={doc('QUALIFICATION.md')}>historical qualification records</a> and the <a href={doc('adapters/README.md')}>adapter declarations</a>.
 
 ## Model providers
 
-These names describe the wider landscape. **They are not integrations**: the command-line tool calls no model and no provider. Which models your agent can use is decided by that agent, and AI-SDLC Lite has qualified none. Independence from any one provider is a design aim, not a tested result.
+These names describe the wider landscape. **They are not integrations**: the command-line tool calls no model and no provider. Which models your agent can use is decided by that agent, and KUWAKEN qualifies native agent CLIs (not underlying commercial model APIs).
 
 <Compatibility part="providers" />
 
