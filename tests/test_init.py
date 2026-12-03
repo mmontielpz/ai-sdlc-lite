@@ -54,14 +54,96 @@ class InitTests(unittest.TestCase):
         (self.repo / 'AGENTS.md').write_text('Preserve project rules.\n')
         (self.repo / 'TASK.md').write_text('Preserve the authoritative task.\n')
 
-    def invoke(self, *args, repo=None):
+    def invoke(self, *args, repo=None, automatic=False):
         out, err = io.StringIO(), io.StringIO()
+        argv = list(args) if automatic else ['--repo', str(repo or self.repo), *args]
         with redirect_stdout(out), redirect_stderr(err), \
                 patch('subprocess.run', side_effect=AssertionError('subprocess forbidden')), \
                 patch.object(socket, 'socket', side_effect=AssertionError('network forbidden')):
-            code = init.main(['--repo', str(repo or self.repo), *args])
+            code = init.main(argv)
         self.assertEqual(self.outside_before, snapshot(self.outside))
         return code, out.getvalue(), err.getvalue()
+
+    def invoke_auto(self, *args, providers=(), cwd=None):
+        with tempfile.TemporaryDirectory(dir=self.base) as bin_dir:
+            for name in providers:
+                launcher = Path(bin_dir) / name
+                launcher.write_text('#!/bin/sh\nexit 97\n')
+                launcher.chmod(0o755)
+            with patch.dict(os.environ, PATH=bin_dir), patch.object(Path, 'cwd', return_value=cwd or self.repo):
+                return self.invoke(*args, automatic=True)
+
+    def test_auto_preview_and_install_deduplicate_targets_in_nested_working_directory(self):
+        child = self.repo / 'nested'
+        child.mkdir()
+        exclude = self.repo / '.git/info/exclude'
+        existing = b'# Preserve this comment and rule\r\n/local-only'
+        exclude.write_bytes(existing)
+        exclude.chmod(0o640)
+        providers = ('codex', 'agy', 'copilot', 'claude')
+        before = snapshot(self.repo)
+        code, out, err = self.invoke_auto('--dry-run', cwd=child, providers=providers)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.count('Would install'), 2)
+        self.assertEqual(before, snapshot(self.repo))
+        code, out, err = self.invoke_auto(cwd=child, providers=providers)
+        self.assertEqual(code, 0, err)
+        self.assertIn('Installed and verified .agents/skills/kuwaken/', out)
+        self.assertIn('Installed and verified .claude/skills/kuwaken/', out)
+        self.assertEqual(exclude.read_bytes(), existing + b'\n/.agents/skills/kuwaken/\n/.claude/skills/kuwaken/\n')
+        self.assertEqual(stat.S_IMODE(exclude.stat().st_mode), 0o640)
+        for name in ('AGENTS.md', 'TASK.md'):
+            self.assertEqual(snapshot(self.repo)[name], before[name])
+        git = ['git', '-C', str(self.repo)]
+        subprocess.run(git + ['check-ignore', '-q', '.agents/skills/kuwaken/SKILL.md'], check=True, timeout=5)
+        subprocess.run(git + ['check-ignore', '-q', '.claude/skills/kuwaken/SKILL.md'], check=True, timeout=5)
+        visible = subprocess.run(git + ['check-ignore', '-q', '.agents/skills/another/SKILL.md'], timeout=5)
+        self.assertEqual(visible.returncode, 1)
+        after = snapshot(self.repo)
+        code, out, err = self.invoke_auto(cwd=child, providers=providers)
+        self.assertEqual(code, 0, err)
+        self.assertIn('RESULT: UNCHANGED', out)
+        self.assertEqual(after, snapshot(self.repo))
+
+    def test_auto_preflights_conflicting_second_target_and_git_excludes(self):
+        claude = self.repo / '.claude/skills/kuwaken'
+        claude.mkdir(parents=True)
+        (claude / 'SKILL.md').write_text('Keep the user-managed Skill.')
+        before = snapshot(self.repo)
+        code, _, err = self.invoke_auto(providers=('codex', 'claude'))
+        self.assertEqual(code, 2, err)
+        self.assertIn('--target claude-code --upgrade --dry-run', err)
+        self.assertEqual(before, snapshot(self.repo))
+
+        exclude = self.repo / '.git/info/exclude'
+        exclude.unlink()
+        exclude.symlink_to(self.outside / 'canary')
+        before = snapshot(self.repo)
+        self.assertEqual(self.invoke_auto()[0], 2)
+        self.assertEqual(before, snapshot(self.repo))
+        exclude.unlink()
+        lock = exclude.with_name('exclude.lock')
+        lock.write_text('another writer')
+        before = snapshot(self.repo)
+        code, _, err = self.invoke_auto()
+        self.assertEqual(code, 2, err)
+        self.assertIn('git_exclude_locked', err)
+        self.assertEqual(before, snapshot(self.repo))
+
+    def test_auto_no_provider_uses_agents_and_declines_legacy_migration(self):
+        self.install_v1()
+        before = snapshot(self.repo)
+        code, _, err = self.invoke_auto()
+        self.assertEqual(code, 2, err)
+        self.assertIn('--target agents --upgrade --dry-run', err)
+        self.assertEqual(before, snapshot(self.repo))
+        self.assertEqual(self.invoke('--upgrade')[0], 0)
+        code, out, err = self.invoke_auto()
+        self.assertEqual(code, 0, err)
+        self.assertIn('none (agents target selected)', out)
+        self.assertFalse((self.repo / '.claude').exists())
+        self.assertEqual(self.invoke('--uninstall')[0], 0)
+        self.assertIn(b'/.agents/skills/kuwaken/\n', (self.repo / '.git/info/exclude').read_bytes())
 
     def install(self):
         code, out, err = self.invoke('--apply')

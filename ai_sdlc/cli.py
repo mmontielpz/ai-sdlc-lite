@@ -5,7 +5,7 @@ Commands:
   doctor                              read-only environment and framework check; unknown facts are UNKNOWN
   status [--repo PATH]                read-only description of a repository's HEAD and active task pointer
   adapter list|validate|matrix        read-only provider adapter declarations (declarative; nothing is executed)
-  init --repo PATH                   offline Skill preview; --apply writes, --check verifies local integrity
+  init                               set up offline Skills in the current Git repository
   measure new|import|validate|...    offline measurement records (EXPERIMENTAL; writes only a named new file)
 
 Boundaries (honest):
@@ -55,7 +55,7 @@ USAGE = (
     '  adapter list|validate|matrix read-only provider adapter declarations (see adapters/README.md)\n'
     '  delivery plan|verify|report|execute|recover  delivery preflight, local commit, and observe-only recovery (docs/DELIVERY_CONTRACT.md)\n'
     '  result-template --repo PATH --out F [--baseline-record F] generate fail-closed result.json template\n'
-    '  init --repo PATH            preview offline Skill setup; --apply to write; --check to verify\n'
+    '  init                        set up offline Skills in the current Git repository\n'
     '  experience validate --journal F  EXPERIMENTAL offline Experience journal check (read-only)\n'
     '  measure new|import|validate|aggregate|export  EXPERIMENTAL offline measurement records\n'
     '  --version                    print the installed CLI version\n'
