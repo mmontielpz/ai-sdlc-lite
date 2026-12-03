@@ -1,32 +1,124 @@
 {
   "schema": "ai-sdlc-adapter/1",
   "provider": "claude-code",
-  "provider_version": {"observed": "2.1.327", "compatibility_claim": "none"},
-  "platforms_observed": ["linux"],
-  "instruction_files": [],
-  "skill": {"source_path": ".agents/skills/kuwaken/SKILL.md"},
-  "capabilities": {
-    "version_detect": {"status": "SUPPORTED", "basis": "observed", "evidence": ["docs/qualification/CLAUDE-C1B-runtime-discovery.md"], "note": "claude --version reported 2.1.327 on Linux; this records an observed string only."},
-    "skill_install": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "No evidence file is cited. QUALIFICATION_MATRIX.md records installs in the 2026-11-21 smoke and a 2026-11-29 observation; this status is unchanged."},
-    "skill_discovery": {"status": "SUPPORTED", "basis": "observed", "evidence": ["docs/qualification/CLAUDE-C1B-runtime-discovery.md"], "note": "2.1.327 (-p): a synthetic Skill in .claude/skills/ resolved, one in .agents/skills/ did not. Matrix notes add a smoke on 2.1.329 (earlier bundle) and one later-turn listing on 2.1.332 (four-file bundle)."},
-    "skill_invocation": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Status unchanged. The matrix 2026-11-29 note records one agent invocation on 2.1.332 that loaded the four-file Skill; behaviour was not validated."},
-    "instruction_file": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "The verifier protects CLAUDE.md as a governance path; that is scope protection, not evidence about this provider."},
-    "noninteractive_run": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "structured_output": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "resume": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "cancellation": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "timeout": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "native_sandbox": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "native_approval": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "usage_reporting": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."}
+  "provider_version": {
+    "observed": "2.1.333",
+    "compatibility_claim": "none"
   },
-  "qualification": {"smoke": "NOT_RUN", "deep": "NOT_RUN"},
+  "platforms_observed": [
+    "linux"
+  ],
+  "instruction_files": [],
+  "skill": {
+    "source_path": ".agents/skills/kuwaken/SKILL.md"
+  },
+  "capabilities": {
+    "version_detect": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/CLAUDE-C1B-runtime-discovery.md",
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "claude --version reported 2.1.333 on Linux in ST-03 (earlier 2.1.327 in C1B); observed string only."
+    },
+    "skill_install": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "kuwaken init --target claude-code --apply and --check verified on Linux in ST-03."
+    },
+    "skill_discovery": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/CLAUDE-C1B-runtime-discovery.md",
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "Observed .claude/skills/kuwaken/SKILL.md discovery and reading on Linux (2.1.327 C1B and 2.1.333 ST-03)."
+    },
+    "skill_invocation": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "Loaded SKILL.md, references/INDEX.md, and quality-and-security.md and completed bounded ST-03 task with kuwaken verify PASS."
+    },
+    "instruction_file": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "The verifier protects CLAUDE.md as a governance path; that is scope protection, not evidence about this provider."
+    },
+    "noninteractive_run": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "claude -p --permission-mode acceptEdits --no-session-persistence completed cleanly (exit 0, 33s) on Linux."
+    },
+    "structured_output": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "--output-format json returned structured JSON result metadata and output."
+    },
+    "resume": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "cancellation": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "timeout": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "native_sandbox": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "native_approval": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "usage_reporting": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "JSON output reported token usage and list-rate USD estimate on Pro subscription."
+    }
+  },
+  "qualification": {
+    "smoke": "NOT_RUN",
+    "deep": "NOT_RUN"
+  },
   "limitations": [
     "Long-term target: no qualification is recorded.",
     "qualification.smoke is always NOT_RUN in a declaration: it cannot record or grant qualification. It does not say that nothing ran.",
     "QUALIFICATION_MATRIX.md (2026-11-21) records an operator-orchestrated experimental smoke on 2.1.329 (Linux) with a bundle that predates the four-file distribution. It is not a qualification.",
     "A 2026-11-29 load observation of the four-file bundle on 2.1.332 is recorded there. It is not a smoke run, behaviour validation or qualification.",
-    "No compatibility with any version is claimed; 2.1.327 is only the version the recorded discovery experiment ran on."
+    "No compatibility with any version is claimed; 2.1.327 is only the version the recorded discovery experiment ran on.",
+    "ST-03 observed bounded live qualification on Linux (2.1.333); independent human G3/G10 and non-Linux platforms remain pending."
   ],
   "execution_authorized": false
 }

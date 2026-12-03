@@ -48,6 +48,7 @@
     "docs/QUICKSTART.md",
     "docs/qualification/CLAUDE-C1B-runtime-discovery.md",
     "docs/qualification/CODEX-002-summary.md",
+    "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md",
     "scripts/install_skill.py",
     "scripts/verify_scope.py",
     "templates/RESULT.md",

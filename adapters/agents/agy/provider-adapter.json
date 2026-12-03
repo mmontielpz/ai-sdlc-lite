@@ -1,31 +1,123 @@
 {
   "schema": "ai-sdlc-adapter/1",
   "provider": "agy",
-  "provider_version": {"observed": "1.5.22", "compatibility_claim": "none"},
-  "platforms_observed": ["linux"],
-  "instruction_files": [],
-  "skill": {"source_path": ".agents/skills/kuwaken/SKILL.md"},
-  "capabilities": {
-    "version_detect": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Observed host CLI version 1.5.22 recorded during ST-01 launch readiness; no dedicated qualification evidence file yet."},
-    "skill_install": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Uses .agents/skills/kuwaken/ via kuwaken init --target agents; live ST-03 qualification pending."},
-    "skill_discovery": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Live ST-03 qualification pending."},
-    "skill_invocation": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Live ST-03 qualification pending."},
-    "instruction_file": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "AGENTS.md is protected as a governance path; live ST-03 qualification pending."},
-    "noninteractive_run": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "structured_output": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "resume": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "cancellation": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "timeout": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "native_sandbox": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "native_approval": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."},
-    "usage_reporting": {"status": "UNKNOWN", "basis": "none", "evidence": [], "note": "Not recorded."}
+  "provider_version": {
+    "observed": "1.5.22",
+    "compatibility_claim": "none"
   },
-  "qualification": {"smoke": "NOT_RUN", "deep": "NOT_RUN"},
+  "platforms_observed": [
+    "linux"
+  ],
+  "instruction_files": [],
+  "skill": {
+    "source_path": ".agents/skills/kuwaken/SKILL.md"
+  },
+  "capabilities": {
+    "version_detect": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "agy --version reported 1.5.22 on Linux in ST-03."
+    },
+    "skill_install": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "kuwaken init --target agents --apply and --check verified on Linux in ST-03."
+    },
+    "skill_discovery": {
+      "status": "NOT_QUALIFIED",
+      "basis": "documented",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "Explicit Skill path was read in ST-03; automatic discovery without path reference was not separately tested."
+    },
+    "skill_invocation": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "Loaded .agents/skills/kuwaken/SKILL.md and quality-and-security.md and completed bounded ST-03 task with kuwaken verify PASS."
+    },
+    "instruction_file": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "AGENTS.md is protected as a governance path; live ST-03 qualification pending."
+    },
+    "noninteractive_run": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "agy --mode auto --add-dir ... --print=... completed cleanly (exit 0, 107s) on Linux."
+    },
+    "structured_output": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "--output-format json returned structured JSON response with conversation_id, status, duration_seconds, and usage."
+    },
+    "resume": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "cancellation": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "timeout": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "--print-timeout 240s accepted and honored during ST-03 run."
+    },
+    "native_sandbox": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "native_approval": {
+      "status": "UNKNOWN",
+      "basis": "none",
+      "evidence": [],
+      "note": "Not recorded."
+    },
+    "usage_reporting": {
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md"
+      ],
+      "note": "JSON output reported input/output/thinking/cache_read/total tokens; subscription dollar cost remains UNKNOWN."
+    }
+  },
+  "qualification": {
+    "smoke": "NOT_RUN",
+    "deep": "NOT_RUN"
+  },
   "limitations": [
     "Mandatory P0 experimental alpha provider (Antigravity / AGY); no live qualification is recorded yet.",
     "qualification.smoke is always NOT_RUN in a declaration: it cannot record or grant qualification.",
     "Active internal dogfooding is not a formal qualification; ST-03 will execute the shared live qualification protocol.",
-    "No compatibility with any version is claimed; 1.5.22 is an observed host CLI version string only."
+    "No compatibility with any version is claimed; 1.5.22 is an observed host CLI version string only.",
+    "ST-03 observed bounded live qualification on Linux (1.5.22); independent human G3/G10 and non-Linux platforms remain pending."
   ],
   "execution_authorized": false
 }
