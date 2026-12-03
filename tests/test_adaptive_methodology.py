@@ -75,7 +75,7 @@ class AdaptiveMethodologyContractTests(unittest.TestCase):
         state = '\n'.join(state_lines)
         self.assertIn('Master Roadmap V3', state)
         self.assertIn('PR #69', state)
-        self.assertIn('KUWAKEN-OSS-READINESS-001', state)
+        self.assertIn('KUWAKEN-ST05A-PUBLIC-PRESENCE-001', state)
 
     def test_me03_result_template_enforces_fail_closed_defaults(self):
         with tempfile.TemporaryDirectory(prefix='forgi-me03-') as tmp:

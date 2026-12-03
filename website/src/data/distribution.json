@@ -1,11 +1,11 @@
 {
-  "checkedOn": "2026-11-28",
+  "checkedOn": "2026-12-02",
   "note": "Read by hand from the public services on the date above. The website calls no external API.",
   "githubReleases": 0,
   "gitTags": 0,
   "registries": [
-    { "name": "PyPI", "package": "ai-sdlc-lite", "published": false },
-    { "name": "npm", "package": "ai-sdlc-lite", "published": false }
+    { "name": "PyPI", "package": "kuwaken", "published": false },
+    { "name": "npm", "package": "kuwaken", "published": false }
   ],
   "unrelated": { "name": "PyPI", "package": "ai-sdlc", "url": "https://pypi.org/project/ai-sdlc/" }
 }
