@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -797,31 +798,35 @@ class PreflightRemediation(unittest.TestCase):
         with mock.patch.object(self.pf, '_bounded_run', return_value=('OK', b'\xff\xfe', b'')):
             self.assertEqual(self.pf._version_probe(path), ('ENCODING', None))
         with mock.patch.object(self.pf, '_bounded_run', return_value=('OK', b'\x1b]0;pwn\x07tool 1.2.3\n', b'')):
-            status, detail = self.pf._version_probe(path)
-        self.assertEqual(status, 'OK')
-        self.assertNotRegex(detail, r'[^ -~]')
+            self.assertEqual(self.pf._version_probe(path), ('OK', '1.2.3'))
+        with mock.patch.object(self.pf, '_bounded_run', return_value=('OK', b'\x1b[31mno number\n', b'')):
+            self.assertEqual(self.pf._version_probe(path), ('NO_VERSION', None))
+        self.assertEqual(self.pf._version_number('GNU bash, version 5.3.20(1)-release'), '5.3.20')
         for failure in ('TIMEOUT', 'NONZERO', 'OUTPUT_LIMIT', 'ERROR'):
             with mock.patch.object(self.pf, '_bounded_run', return_value=(failure, b'', b'')):
                 self.assertEqual(self.pf._version_probe(path), (failure, None))
 
     def test_shell_semantic_equivalence_is_validated_and_normalized(self):
         with tempfile.TemporaryDirectory() as fixture:
-            good = f'fixture=capability-preflight\n{fixture}\noperation=print-and-cwd\n'
+            def sample(directory):
+                return f'fixture=capability-preflight\n{directory}\nquoted=a  b\noperation=print-and-cwd\n'
+
+            good = sample(fixture)
             link = Path(fixture).parent / ('kuwaken-link-' + os.path.basename(fixture))
             link.symlink_to(fixture)
             try:
-                logical = f'fixture=capability-preflight\n{link}\noperation=print-and-cwd\n'
+                logical = sample(link)
                 bash = self.pf._normalize_fixture(good, fixture)
                 fish = self.pf._normalize_fixture(logical, fixture)
             finally:
                 link.unlink()
             self.assertEqual(self.pf._classify_equivalence(bash, fish), 'PASS')
-            for bad in ('', '\n', 'garbage\n', good + 'extra\n', None, 'fixture=other\nx\noperation=print-and-cwd\n'):
+            for bad in ('', '\n', 'garbage\n', good + 'extra\n', None, 'fixture=other\nx\nquoted=a  b\noperation=print-and-cwd\n',
+                        'fixture=capability-preflight\nx\nquoted=ab\noperation=print-and-cwd\n'):
                 self.assertIsNone(self.pf._normalize_fixture(bad, fixture))
             self.assertEqual(self.pf._classify_equivalence(None, None), 'UNKNOWN')
             with tempfile.TemporaryDirectory() as elsewhere:
-                wrong = self.pf._normalize_fixture(
-                    f'fixture=capability-preflight\n{elsewhere}\noperation=print-and-cwd\n', fixture)
+                wrong = self.pf._normalize_fixture(sample(elsewhere), fixture)
             self.assertEqual(self.pf._classify_equivalence(bash, wrong), 'MISMATCH')
             self.assertEqual(self.pf._classify_equivalence(wrong, wrong), 'UNKNOWN')
 
@@ -843,9 +848,11 @@ class PreflightRemediation(unittest.TestCase):
         self.assertEqual(self.pf._classify_identity('1.0.120', '1.0.119'), 'MISMATCH')
         self.assertEqual(self.pf._classify_identity('1.0.120', None), 'UNKNOWN')
         self.assertEqual(self.pf._classify_identity(None, '1.0.119'), 'UNKNOWN')
-        self.assertEqual(self.pf.parse_arguments(['--declared', 'agy=1.5.22']), {'agy': '1.5.22'})
+        self.assertEqual(self.pf.parse_arguments(['--declared', 'agy=1.5.22']), ({'agy': '1.5.22'}, []))
+        self.assertEqual(self.pf.parse_arguments(['--path', '.git']), ({}, ['.git']))
         for bad in (['--declared'], ['--declared', 'agy'], ['--declared', 'agy=x'], ['--declared', 'nope=1.0'],
-                    ['--declared', 'agy=1.0', '--declared', 'agy=1.1'], ['--json']):
+                    ['--declared', 'agy=1.0', '--declared', 'agy=1.1'], ['--json'], ['--path'], ['--path', ''],
+                    sum((['--path', str(n)] for n in range(5)), [])):
             self.assertIsNone(self.pf.parse_arguments(bad))
         with mock.patch.object(self.pf, '_validated_executable', return_value=None):
             text = '\n'.join(self.pf.run({'copilot': '1.0.119'}))
@@ -888,6 +895,138 @@ class PreflightRemediation(unittest.TestCase):
         default = run_cli('doctor')[1].decode()
         self.assertIn('RESULT: READY', default)
         self.assertNotIn('fact.', default)
+
+    @staticmethod
+    def process_alive(pid):
+        try:
+            with open('/proc/%d/stat' % pid) as handle:
+                return handle.read().rsplit(')', 1)[1].split()[0] != 'Z'
+        except FileNotFoundError:
+            return False
+        except OSError:
+            pass
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        return True
+
+    def test_descendant_holding_pipes_is_bounded_and_cleaned_up(self):
+        sleeper = 'import time; time.sleep(60)'
+        code = ('import subprocess, sys; p = subprocess.Popen([sys.executable, "-c", %r]); '
+                'print(p.pid, flush=True)' % sleeper)
+        bystander = subprocess.Popen([sys.executable, '-c', sleeper])
+        try:
+            started = time.monotonic()
+            status, out, _ = self.python_run(code, timeout=1)
+            self.assertEqual(status, 'TIMEOUT')
+            self.assertLess(time.monotonic() - started, 5)
+            descendant = int(out.split()[0])
+            deadline = time.monotonic() + 3
+            while self.process_alive(descendant) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertFalse(self.process_alive(descendant))
+            self.assertIsNone(bystander.poll())
+        finally:
+            bystander.kill()
+            bystander.wait()
+
+    def test_provider_probe_hides_environment_and_arbitrary_output(self):
+        secret = 'SYNTHETIC-NOT-A-REAL-CREDENTIAL-12345'
+        script = ('#!/bin/sh\nif [ -n "$SYNTHETIC_TOKEN" ]; then echo "codex 1.1.1 $SYNTHETIC_TOKEN"; '
+                  'else echo "codex 2.2.2 token=sk-synthetic-0000 $HOME"; fi\necho "$SYNTHETIC_TOKEN" >&2\n')
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / 'codex'
+            fake.write_text(script)
+            fake.chmod(0o755)
+            with mock.patch.dict(os.environ, {'SYNTHETIC_TOKEN': secret}), \
+                    mock.patch.object(self.pf, '_validated_executable', return_value=fake):
+                lines = self.pf._provider_lines({}, directory)
+        text = '\n'.join(lines)
+        self.assertIn('fact.provider.codex.version=2.2.2', text)
+        for forbidden in (secret, 'sk-synthetic', 'token='):
+            self.assertNotIn(forbidden, text)
+
+    def test_missing_fish_does_not_make_implementation_unready(self):
+        def only_bash(name):
+            return None if name == 'fish' else Path('/bin/true')
+
+        with mock.patch.object(self.pf, '_validated_executable', side_effect=only_bash), \
+                mock.patch.object(self.pf, '_bounded_run', return_value=('OK', b'v 1.0\n', b'')):
+            text = '\n'.join(self.pf.run())
+        self.assertIn('fact.shell.fish=UNKNOWN', text)
+        self.assertIn('classification.shell.semantic_equivalence=UNKNOWN', text)
+        self.assertIn('classification.prerequisite.implementation=READY', text)
+
+    def test_capability_states_and_negative_control_rules(self):
+        self.assertEqual(self.pf.STATES, ('OBSERVED', 'POLICY_ONLY', 'TECHNICALLY_ENFORCED', 'UNKNOWN',
+                                          'NOT_SUPPORTED'))
+        with self.assertRaises(ValueError):
+            self.pf._state('ENFORCED')
+        classify = self.pf._classify_restriction
+        self.assertEqual(classify('ALLOWED', False, False), 'POLICY_ONLY')
+        self.assertEqual(classify('DENIED:EACCES', True, True), 'TECHNICALLY_ENFORCED')
+        self.assertEqual(classify('DENIED:EACCES', False, True), 'UNKNOWN')
+        self.assertEqual(classify('ALLOWED', False, True), 'UNKNOWN')
+        self.assertEqual(classify('ERROR:ENOENT', True, True), 'UNKNOWN')
+        self.assertTrue(self.pf._control_established('ALLOWED', 'DENIED:EACCES'))
+        self.assertFalse(self.pf._control_established('DENIED:EACCES', 'DENIED:EACCES'))
+        self.assertFalse(self.pf._control_established('ALLOWED', 'ALLOWED'))
+
+    def test_fixture_git_probes_name_the_boundary_and_stay_inside_the_fixture(self):
+        git = self.pf._validated_executable('git')
+        with tempfile.TemporaryDirectory() as root:
+            probes = self.pf._filesystem_probes(root, git)
+            lines = self.pf._filesystem_lines(probes)
+            self.assertNotIn('.kuwaken-probe', os.listdir(os.path.join(root, 'locked', '.git')))
+            self.assertNotIn('.kuwaken-probe', os.listdir(os.path.join(root, 'open')))
+            self.assertEqual(self.pf._create_probe(root, str(ROOT / '.git')), 'ERROR:OUTSIDE_FIXTURE')
+            self.assertEqual(self.pf._create_probe(root, root), 'ERROR:OUTSIDE_FIXTURE')
+        text = '\n'.join(lines)
+        self.assertEqual(probes['open']['git'], 'ALLOWED')
+        self.assertIn('fixture_git_write_restriction.open=POLICY_ONLY', text)
+        self.assertEqual(probes['locked']['git_mode'], '0500')
+        self.assertEqual(probes['locked']['worktree'], 'ALLOWED')
+        if os.geteuid() == 0:
+            self.assertIn('fixture.negative_control=NOT_ESTABLISHED', text)
+            self.assertIn('fixture_git_write_restriction.locked=UNKNOWN', text)
+            self.assertIn('failing_boundary=NONE_OBSERVED', text)
+        else:
+            self.assertIn('fact.fixture.locked.git.operation.create_file=DENIED:EACCES', text)
+            self.assertIn('fixture.negative_control=ESTABLISHED', text)
+            self.assertIn('fixture_git_write_restriction.locked=TECHNICALLY_ENFORCED', text)
+            self.assertIn('failing_boundary=resource=git_metadata operation=create_file '
+                          'boundary=permission-denied errno=EACCES', text)
+
+    def test_every_enforcement_label_is_valid_and_fixture_bounded(self):
+        text = '\n'.join(self.pf.run(paths=[str(ROOT / '.git'), '/nonexistent/kuwaken', 'a\x1b[31mb']))
+        for line in text.splitlines():
+            if line.startswith(('classification.capability.', 'classification.path.')):
+                self.assertIn(line.split('=', 1)[1], self.pf.STATES)
+        if 'TECHNICALLY_ENFORCED' in text:
+            self.assertIn('fact.fixture.negative_control=ESTABLISHED', text)
+            self.assertNotIn('classification.path.1.write_restriction=TECHNICALLY_ENFORCED', text)
+        self.assertIn('classification.enforcement=UNKNOWN', text)
+        self.assertIn('production enforcement is not established', text)
+        self.assertNotRegex(text, r'[^\x20-\x7e\n]')
+        self.assertIn('fact.path.2.exists=NO_OR_UNKNOWN', text)
+
+    def test_operator_paths_are_checked_without_mutation_or_enforcement_claims(self):
+        with tempfile.TemporaryDirectory() as root:
+            locked = Path(root) / 'locked'
+            locked.mkdir()
+            writable = '\n'.join(self.pf._path_lines(1, root))
+            locked.chmod(0o500)
+            try:
+                restricted = '\n'.join(self.pf._path_lines(2, str(locked)))
+            finally:
+                locked.chmod(0o700)
+            self.assertEqual(os.listdir(str(locked)), [])
+        self.assertIn('classification.path.1.write_restriction=POLICY_ONLY', writable)
+        self.assertNotIn('TECHNICALLY_ENFORCED', restricted)
+        if os.geteuid() != 0:
+            self.assertIn('fact.path.2.access.write=NO', restricted)
+            self.assertIn('classification.path.2.write_restriction=UNKNOWN', restricted)
 
     def test_preflight_output_is_identical_under_available_shells(self):
         shells = [path for path in (shutil.which('bash'), shutil.which('fish')) if path]
