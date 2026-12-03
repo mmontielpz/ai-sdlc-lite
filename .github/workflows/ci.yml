@@ -104,24 +104,6 @@ jobs:
           if problems:
               raise SystemExit('; '.join(problems))
           PY
-      - name: Stock Ubuntu 24.04 wheel build is reproducible
-        if: matrix.python == '3.14'
-        run: |
-          docker run --rm -v "$PWD:/src:ro" \
-            ubuntu:24.04@sha256:24737cef17f4e22b1977df7d9a05e77c4e28b7da5b8911f8d8ccda136bf3573c bash -euc '
-              export DEBIAN_FRONTEND=noninteractive
-              apt-get update -qq >/dev/null
-              apt-get install -y -qq git python3-pip python3-venv python3-setuptools python3-wheel >/dev/null
-              git config --global --add safe.directory "*"
-              umask 022
-              for n in 1 2; do
-                git clone -q --no-hardlinks /src /w$n && cd /w$n
-                SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 -m pip wheel -q --no-build-isolation --no-deps -w /d$n .
-                cd /
-              done
-              cmp /d1/*.whl /d2/*.whl && sha256sum /d1/*.whl
-              python3 -m venv /v && /v/bin/pip install -q --no-index --no-deps /d1/*.whl && /v/bin/ai-sdlc --version
-            '
       - name: Codex declaration validator (runtime NOT_RUN)
         run: >-
           python -B adapters/agents/codex/validate_adapter.py
@@ -146,6 +128,106 @@ jobs:
           git diff --exit-code
           git diff --cached --exit-code
           test -z "$(git ls-files --others --exclude-standard)"
+
+  distribution:
+    name: distribution builder (${{ matrix.builder }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        builder: [1, 2]
+    env:
+      BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      REFERENCE_SHA: ba2d5835b87fc568ffb5c4761710938fa6a8d25f
+      PYTHONHASHSEED: '0'
+      PYTHONDONTWRITEBYTECODE: '1'
+      LC_ALL: C.UTF-8
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Stage the existing build backend
+        shell: bash
+        run: |
+          printf '%s\n' 'setuptools==84.2.1 --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2' > "$RUNNER_TEMP/distribution-build.txt"
+          python -m pip --isolated --disable-pip-version-check download --require-hashes --only-binary=:all: \
+            --no-deps --index-url https://pypi.org/simple -r "$RUNNER_TEMP/distribution-build.txt" \
+            -d "$RUNNER_TEMP/distribution-build-inputs"
+      - name: Build and record exact distribution inputs
+        shell: bash
+        env:
+          BUILDER: ${{ matrix.builder }}
+          PIP_NO_INDEX: '1'
+        run: |
+          umask 022
+          test "$(git rev-parse HEAD)" = "$BUILD_SHA"
+          python -m venv "$RUNNER_TEMP/distribution-build"
+          python="$RUNNER_TEMP/distribution-build/bin/python"
+          "$python" -m pip --isolated --disable-pip-version-check install --no-index --no-deps \
+            --require-hashes --find-links "$RUNNER_TEMP/distribution-build-inputs" -r "$RUNNER_TEMP/distribution-build.txt"
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$BUILD_SHA")"
+          out="$RUNNER_TEMP/distribution"
+          source="$RUNNER_TEMP/distribution-source"
+          mkdir -p "$out/wheel" "$source"
+          git archive "$BUILD_SHA" | tar -x -C "$source"
+          {
+            git rev-parse "$BUILD_SHA" "$BUILD_SHA^{tree}"
+            printf 'SOURCE_DATE_EPOCH=%s\nLC_ALL=%s\nTZ=%s\numask=%s\nPYTHONHASHSEED=%s\n' \
+              "$SOURCE_DATE_EPOCH" "$LC_ALL" "$TZ" "$(umask)" "$PYTHONHASHSEED"
+          } > "$out/source.txt"
+          {
+            printf 'ImageOS=%s\nImageVersion=%s\n' "$ImageOS" "$ImageVersion"
+            "$python" -B -c '
+          import hashlib
+          import platform
+          import sys
+          import zlib
+          from importlib.metadata import version
+          from pathlib import Path
+
+          if sys.version_info[:3] != (3, 14, 10) or version("setuptools") != "84.2.1":
+              raise SystemExit("unexpected release toolchain")
+          print(platform.python_version(), platform.machine(), platform.libc_ver(), zlib.ZLIB_RUNTIME_VERSION)
+          for executable in (sys.executable, zlib.__file__):
+              print(hashlib.sha256(Path(executable).read_bytes()).hexdigest())
+          print("pip=" + version("pip"), "setuptools=" + version("setuptools"))
+          '
+            cat "$RUNNER_TEMP/distribution-build.txt"
+          } > "$out/build-inputs.txt"
+          printf 'run=%s\nattempt=%s\nbuilder=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$BUILDER" > "$out/run.txt"
+
+          build_wheel() {
+            (cd "$1" && "$python" -B -c 'from setuptools.build_meta import build_wheel; import sys; build_wheel(sys.argv[1])' "$2")
+          }
+          build_wheel "$source" "$out/wheel"
+          if [[ "$BUILDER" = 1 ]]; then
+            mkdir "$out/sdist" "$out/rebuilt" "$out/prospective-baseline" "$RUNNER_TEMP/distribution-unpacked" "$RUNNER_TEMP/distribution-reference"
+            (cd "$source" && "$python" -B -c 'from setuptools.build_meta import build_sdist; import sys; build_sdist(sys.argv[1])' "$out/sdist")
+            tar -xzf "$out"/sdist/*.tar.gz -C "$RUNNER_TEMP/distribution-unpacked"
+            build_wheel "$RUNNER_TEMP"/distribution-unpacked/* "$out/rebuilt"
+            git archive "$REFERENCE_SHA" | tar -x -C "$RUNNER_TEMP/distribution-reference"
+            reference_epoch="$(git show -s --format=%ct "$REFERENCE_SHA")"
+            SOURCE_DATE_EPOCH="$reference_epoch" build_wheel "$RUNNER_TEMP/distribution-reference" "$out/prospective-baseline"
+            {
+              git rev-parse "$REFERENCE_SHA" "$REFERENCE_SHA^{tree}"
+              printf 'SOURCE_DATE_EPOCH=%s\nhistorical_ST03=BLOCKED\n' "$reference_epoch"
+            } > "$out/prospective-baseline/source.txt"
+          fi
+          (cd "$out" && find . -type f \( -name '*.whl' -o -name '*.tar.gz' \) -print0 |
+            sort -z | xargs -0 sha256sum) > "$out/artifacts.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distribution-${{ matrix.builder }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/distribution/
+          if-no-files-found: error
 
   website:
     name: website
@@ -199,13 +281,52 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [deterministic, website]
+    needs: [deterministic, website, distribution]
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions: {}
+    timeout-minutes: 10
     env:
       TESTS: ${{ needs.deterministic.result }}
       WEBSITE: ${{ needs.website.result }}
+      DISTRIBUTION: ${{ needs.distribution.result }}
     steps:
       - name: Single stable required check
-        run: test "$TESTS" = success && test "$WEBSITE" = success
+        run: test "$TESTS" = success && test "$WEBSITE" = success && test "$DISTRIBUTION" = success
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: distribution-*-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/distribution-comparison
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Compare the two independent wheel builds
+        shell: bash
+        env:
+          BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$BUILD_SHA"
+          reference_source="$RUNNER_TEMP/distribution-reference"
+          mkdir "$reference_source"
+          reference_sha=ba2d5835b87fc568ffb5c4761710938fa6a8d25f
+          git archive "$reference_sha" | tar -x -C "$reference_source"
+          cd "$RUNNER_TEMP/distribution-comparison"
+          first="distribution-1-$GITHUB_RUN_ATTEMPT"
+          second="distribution-2-$GITHUB_RUN_ATTEMPT"
+          for builder in "$first" "$second"; do
+            test "$(head -n1 "$builder/source.txt")" = "$BUILD_SHA"
+            (cd "$builder" && sha256sum --check --strict artifacts.sha256)
+          done
+          cmp "$first/source.txt" "$second/source.txt"
+          cmp "$first/build-inputs.txt" "$second/build-inputs.txt"
+          cmp "$first"/wheel/*.whl "$second"/wheel/*.whl
+          cmp "$first"/wheel/*.whl "$first"/rebuilt/*.whl
+          test "$(head -n1 "$first/prospective-baseline/source.txt")" = "$reference_sha"
+          expected=$(sha256sum "$second"/wheel/*.whl)
+          printf 'Expected candidate wheel from builder 2: %s\n' "$expected"
+          python -B "$GITHUB_WORKSPACE/tests/test_distribution.py" --verify-release-artifacts \
+            "$first" "$reference_source" "${expected%% *}"

@@ -21,6 +21,14 @@
 
 ---
 
+### Candidate distribution evidence
+
+The distribution check builds the exact candidate head on two GitHub-hosted Ubuntu x64 jobs. Each job uses the same Python patch release and hash-pinned setuptools wheel. It records the runner image, interpreter and compression inputs, source SHA and tree, and build settings. The required `ci-gate` compares both wheel files and the wheel rebuilt from the sdist. It also retains the existing deterministic and website checks. Rerun all jobs together if either build needs a retry.
+
+The candidate evidence includes sdist completeness, offline installation against the expected digest, installed manifest and frozen verifier checks, and refusal of a same-version wheel with a different digest. A wheel built from the recorded baseline serves as a separately identified prospective replacement and rollback fixture. It carries no qualification credit for the unavailable authenticated ST-03 wheel. Those historical lifecycle checks remain blocked.
+
+Matching bytes establish repeatability within the recorded build scope. The hosted receipts share a GitHub administrative boundary and use candidate workflow code. Independent review and operator-controlled expected digests remain necessary for acceptance. Candidate artifacts are CI evidence. Publication and any attestations require separate approval and must identify the exact reviewed bytes.
+
 ## 2. OSS Governance, Third-Party Attributions & Asset Provenance
 
 - **License & Governance:** MIT (`LICENSE`), `CONTRIBUTING.md`, `SECURITY.md` (private vulnerability reporting enabled), `CITATION.cff` (`KUWAKEN`, MIT), `.github/ISSUE_TEMPLATE/{bug_report.yml,proposal.yml,config.yml}`, `.github/pull_request_template.md`, `.github/dependabot.yml`.
