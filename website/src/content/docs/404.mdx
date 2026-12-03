@@ -1,0 +1,14 @@
+---
+title: Page not found
+description: This address has no page.
+template: splash
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+import { basePath, page } from '../../lib/links.mjs';
+
+<a href={`${basePath}/`}>Go to the homepage</a> or <a href={page('getting-started')}>read the documentation</a>.
