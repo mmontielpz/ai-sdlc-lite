@@ -1,11 +1,15 @@
 """Targeted tests for `ai-sdlc result-template`."""
 
+import contextlib
+import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -181,6 +185,130 @@ class ResultTemplateTests(unittest.TestCase):
         res_sym = run_cli('result-template', '--repo', str(self.repo), '--out', str(symlink_out))
         self.assertEqual(res_sym.returncode, 2)
         self.assertFalse((self.meta / 'target.json').exists())
+
+    def preparation_args(self, path):
+        return ['--repo', str(self.repo), '--prepare-dir', str(path), '--task-id', 'M03-02',
+                '--attempt-id', 'a1', '--classification', 'internal']
+
+    def test_preparation_captures_local_evidence_with_unknown_measurements(self):
+        outside = self.meta / 'capture'
+        before = git(self.repo, 'status', '--porcelain')
+        res = run_cli('result-template', *self.preparation_args(outside))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(set(p.name for p in outside.iterdir()),
+                         {'baseline.json', 'result.json', 'measurement.json', 'RECEIPT.md'})
+        self.assertEqual(outside.stat().st_mode & 0o777, 0o700)
+        receipt = (outside / 'RECEIPT.md').read_text(encoding='utf-8')
+        for name in ('baseline.json', 'result.json', 'measurement.json'):
+            artifact = outside / name
+            raw = artifact.read_bytes()
+            self.assertEqual(artifact.stat().st_mode & 0o777, 0o600)
+            self.assertIn(str(artifact), receipt)
+            self.assertIn(f'{len(raw)} bytes', receipt)
+            self.assertIn(hashlib.sha256(raw).hexdigest(), receipt)
+        self.assertIn('Worker-observed local capture', receipt)
+        self.assertIn('Independent custody and technical enforcement UNKNOWN', receipt)
+        self.assertIn('Owner acceptance PENDING', receipt)
+        self.assertIn('monotonic elapsed', receipt)
+        self.assertIn('Total mission time UNKNOWN', receipt)
+        result = json.loads((outside / 'result.json').read_bytes())
+        self.assertEqual((result['task_id'], result['baseline_sha']), ('M03-02', self.base_sha))
+        self.assertEqual((result['claimed_status'], result['execution_state']), ('BLOCKED', 'in_progress'))
+        self.assertNotIn('baseline_ignored_paths', result)
+        record = json.loads((outside / 'measurement.json').read_bytes())
+        self.assertEqual(record['attempt']['start_revision'], self.base_sha)
+        self.assertEqual(record['attempt']['baseline_state'], 'clean')
+        self.assertEqual(record['provenance']['recorded_by'], 'tool')
+        self.assertEqual(record['usage']['permission_prompts'], {'unknown': 'not_collected'})
+        self.assertEqual(record['cost'], {'unknown': 'not_collected'})
+        self.assertIsNone(record['outcome']['decision'])
+        validated = run_cli('measure', 'validate', str(outside / 'measurement.json'))
+        self.assertEqual(validated.returncode, 0, validated.stderr)
+        verify = run_cli('verify', '--repo', str(self.repo), '--result', str(outside / 'result.json'),
+                         '--baseline-record', str(outside / 'baseline.json'))
+        self.assertEqual(verify.returncode, 2)
+        self.assertEqual(json.loads(verify.stdout)['status'], 'BLOCKED')
+        collision = run_cli('result-template', *self.preparation_args(outside))
+        self.assertEqual(collision.returncode, 2, collision.stdout)
+        self.assertEqual((outside / 'RECEIPT.md').read_text(encoding='utf-8'), receipt)
+        self.assertEqual(git(self.repo, 'status', '--porcelain'), before)
+
+    def test_operator_baseline_is_byte_pinned_and_referenced_without_copying(self):
+        source = self.meta / 'operator.json'
+        (self.repo / 'existing.txt').write_text('preserve\n', encoding='utf-8')
+        res = run_cli('baseline', '--repo', str(self.repo), '--out', str(source))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = source.read_bytes()
+        expected = hashlib.sha256(data).hexdigest()
+        outside = self.meta / 'prepared'
+        args = ['result-template', *self.preparation_args(outside), '--baseline-record', str(source)]
+        for flags in ([], ['--expected-baseline-sha256', '0' * 64]):
+            with self.subTest(flags=flags):
+                attempt = run_cli(*args, *flags)
+                self.assertEqual(attempt.returncode, 2, attempt.stdout)
+                self.assertFalse(outside.exists())
+        res = run_cli(*args, '--expected-baseline-sha256', expected)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse((outside / 'baseline.json').exists())
+        self.assertEqual(source.read_bytes(), data)
+        receipt = (outside / 'RECEIPT.md').read_text(encoding='utf-8')
+        self.assertIn(expected, receipt)
+        self.assertIn('Operator-supplied provenance (declared)', receipt)
+        self.assertIn('Independent custody and technical enforcement UNKNOWN', receipt)
+        result = json.loads((outside / 'result.json').read_bytes())
+        self.assertEqual(result['baseline_dirty_paths'], ['existing.txt'])
+        record = json.loads((outside / 'measurement.json').read_bytes())
+        self.assertEqual(record['attempt']['baseline_state'], 'dirty')
+        self.assertEqual((self.repo / 'existing.txt').read_text(encoding='utf-8'), 'preserve\n')
+
+    def test_preparation_refuses_unsafe_destinations_and_inputs(self):
+        other = self.meta / 'other'
+        other.mkdir()
+        git(other, 'init', '-q')
+        alias = self.meta / 'alias'
+        alias.symlink_to(self.meta, target_is_directory=True)
+        dangling = self.meta / 'dangling'
+        dangling.symlink_to(self.meta / 'uncreated')
+        for path in (self.repo / 'inside', other / 'inside', alias / 'via-link', dangling,
+                     self.meta / 'missing' / 'child', self.meta / '..' / 'outside'):
+            with self.subTest(path=path):
+                res = run_cli('result-template', *self.preparation_args(path))
+                self.assertEqual(res.returncode, 2, res.stdout)
+                self.assertFalse(path.exists())
+        self.assertTrue(dangling.is_symlink())
+        source = self.meta / 'invalid.json'
+        payload = b'{"digest": "one", "digest": "two"}\n'
+        source.write_bytes(payload)
+        outside = self.meta / 'rejected'
+        res = run_cli('result-template', *self.preparation_args(outside), '--baseline-record', str(source),
+                      '--expected-baseline-sha256', hashlib.sha256(payload).hexdigest())
+        self.assertEqual(res.returncode, 2, res.stdout)
+        self.assertIn('duplicate field', res.stderr)
+        self.assertFalse(outside.exists())
+
+    def test_interrupted_preparation_does_not_publish_receipt_or_resume_over_output(self):
+        from ai_sdlc import result_template
+
+        outside = self.meta / 'partial'
+        write = result_template._write_prepared_file
+
+        def interrupt(directory, filename, data):
+            if filename == '.receipt.pending':
+                write(directory, filename, data[:12])
+                raise KeyboardInterrupt
+            write(directory, filename, data)
+
+        with patch.object(result_template, '_write_prepared_file', side_effect=interrupt):
+            with contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(result_template.main(self.preparation_args(outside)), 2)
+        self.assertIn('incomplete preparation', errors.getvalue())
+        self.assertFalse((outside / 'RECEIPT.md').exists())
+        self.assertTrue((outside / 'result.json').is_file())
+        self.assertTrue((outside / '.receipt.pending').is_file())
+        before = {p.name: p.read_bytes() for p in outside.iterdir()}
+        res = run_cli('result-template', *self.preparation_args(outside))
+        self.assertEqual(res.returncode, 2, res.stdout)
+        self.assertEqual({p.name: p.read_bytes() for p in outside.iterdir()}, before)
 
 
 class WebsiteGeneratedArtifactTests(unittest.TestCase):

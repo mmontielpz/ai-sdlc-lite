@@ -137,6 +137,21 @@ If the repository is already dirty, capture `kuwaken baseline` before the task a
 
 `result.json` (`ai-sdlc-lite-result/1`) is the machine-verifiable artifact (`schema`, `task_id`, `baseline_sha`, `baseline_dirty_paths`, `allowed_paths`, `modified_paths`, `verification`, `claimed_status` mandatory; `modified_paths` and `verification[].exit_code` must come from observed evidence). `RESULT.md` is optional human-readable documentation. Commands recorded in `result.json` are **never** executed by `verify`, and unverified claims never produce `PASS`.
 
+### Prepare evidence in one command
+
+Before edits, use a new directory under an existing, writable parent outside Git repositories:
+
+```bash
+kuwaken result-template --repo /path/to/repo --prepare-dir /safe/place/attempt-1 \
+  --task-id TASK-1 --attempt-id attempt-1 --classification internal
+```
+
+This captures a local baseline and creates a blocked, in-progress result draft, a measurement draft and `RECEIPT.md`. The receipt lists their paths, sizes, SHA-256 digests and the preparation time through artifact readback. Unknown mission measurements remain unknown. The command needs no administrator privileges. Local evidence is writable by the capturing account.
+
+If the task requires independent custody, have the operator capture the baseline outside worker write access. For preparation from a readable, protected baseline, supply `--baseline-record FILE --expected-baseline-sha256 HEX` together. The receipt records declared operator provenance and the matched byte digest. It leaves custody unverified. The command references the input in place and does not copy it into worker storage.
+
+Only a complete `RECEIPT.md` marks preparation complete. Keep any partial directory and use a fresh directory if preparation is interrupted. Preparation runs no task checks and grants no approval. Continue with the existing result and verification steps using the recorded baseline.
+
 ## 6. Interpreting Outcomes
 
 | Status | Exit Code | Meaning |
