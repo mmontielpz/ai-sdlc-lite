@@ -14,7 +14,7 @@ const excerpt = (output, prefixes) => {
   });
 };
 const command = (name) => [
-  ['$ ai-sdlc verify --repo repo \\', 'plain'], [`--result result.${name}.json \\`, 'option'],
+  ['$ kuwaken verify --repo repo \\', 'plain'], [`--result result.${name}.json \\`, 'option'],
   ['--baseline-record baseline.json \\', 'option'], ['--format summary', 'option'],
 ];
 const panels = [
