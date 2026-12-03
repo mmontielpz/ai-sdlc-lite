@@ -372,14 +372,16 @@ def _discover_targets():
     return providers, sorted(targets or {'agents'})
 
 
-def _update_excludes(git, skills, preview):
-    """Append anchored rules using an exclusive sibling lock and atomic replacement."""
+@contextmanager
+def _stage_excludes(git, skills, preview):
+    """Prepare anchored rules in an exclusive lock, then publish after bundle verification."""
     try:
         with _directory(git, ('info',)):
             pass
     except FileNotFoundError:
         if preview:
-            return False
+            yield False
+            return
     with _directory(git, ('info',), create=not preview) as info:
         try:
             original = _read(info, 'exclude', MAX_MANIFEST)
@@ -389,7 +391,8 @@ def _update_excludes(git, skills, preview):
         rules = [('/' + skill.as_posix() + '/').encode('ascii') for skill in skills]
         missing = [rule for rule in rules if rule not in original.splitlines()]
         if not missing or preview:
-            return False
+            yield False
+            return
         separator = b'\n' if original and not original.endswith(b'\n') else b''
         updated = original + separator + b'\n'.join(missing) + b'\n'
         if len(updated) > MAX_MANIFEST:
@@ -406,6 +409,7 @@ def _update_excludes(git, skills, preview):
                 stream.write(updated)
                 stream.flush()
                 os.fsync(stream.fileno())
+            yield True
             try:
                 current = _read(info, 'exclude', MAX_MANIFEST)
             except FileNotFoundError:
@@ -416,7 +420,6 @@ def _update_excludes(git, skills, preview):
         except BaseException:
             os.unlink('exclude.lock', dir_fd=info)
             raise
-        return True
 
 
 def _installation_layout(fd, installer, target):
@@ -453,21 +456,27 @@ def _auto_initialize(preview):
                         raise Refused('legacy_installation_present')
                     plans[skill] = _existing(fd, content, hashes, installer, skill)
                 target = None
-                with _directory(anchor, common.parts[1:]) as git:
-                    started = _update_excludes(git, plans, preview)
-                if not preview:
-                    for skill, exists in plans.items():
-                        if not exists:
-                            started = True
-                            _apply(fd, content, installer, skill)
-                            if not _existing(fd, content, hashes, installer, skill):
-                                raise Refused('installation_missing')
+                with _directory(anchor, common.parts[1:]) as git, _stage_excludes(git, plans, preview) as pending:
+                    if not preview:
+                        for skill, exists in plans.items():
+                            if not exists:
+                                started = True
+                                _apply(fd, content, installer, skill)
+                                if not _existing(fd, content, hashes, installer, skill):
+                                    raise Refused('installation_missing')
+                started = started or pending
         finally:
             os.close(anchor)
-    except Exception as error:
-        reason = str(error) if isinstance(error, Refused) else 'validation_or_io_failure'
+    except (Exception, KeyboardInterrupt) as error:
+        if isinstance(error, KeyboardInterrupt):
+            reason = 'interrupted'
+        else:
+            reason = str(error) if isinstance(error, Refused) else 'validation_or_io_failure'
         print('RESULT: %s reason=%s' % ('PARTIAL' if started else 'BLOCKED', reason), file=sys.stderr)
-        if target:
+        if started:
+            print('Check the selected targets with --check before retrying. See automatic install recovery '
+                  'in docs/QUICKSTART.md.', file=sys.stderr)
+        elif target:
             print('Inspect the %s target. From the repository root, preview migration of an intact older bundle with '
                   'kuwaken init --repo . --target %s --upgrade --dry-run.' % (target, target), file=sys.stderr)
         elif reason == 'invalid_git_root':

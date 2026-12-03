@@ -64,7 +64,7 @@ kuwaken init
 
 Setup checks PATH for `codex`, `agy`, `copilot` and `claude` without running them. Codex, Antigravity and Copilot share `.agents/skills/kuwaken/`. Claude Code uses `.claude/skills/kuwaken/`. If none are found, setup selects the shared `agents` target. PATH detection establishes executable presence only. Setup is offline and requires no API keys. See the [qualification matrix](../QUALIFICATION_MATRIX.md) for separate native Skill discovery and runtime evidence.
 
-Setup verifies all selected bundles and adds exact, root-anchored rules to the local Git `info/exclude` file. Linked worktrees share that file. Git's higher-priority ignore rules still apply, and already-tracked files remain tracked. Setup preserves project instructions and stops on conflicting installations. Use `kuwaken init --dry-run` to preview the automatic target selection.
+Setup publishes exact, root-anchored rules to the local Git `info/exclude` file after all selected bundles verify. Linked worktrees share that file. Git's higher-priority ignore rules still apply, and already-tracked files remain tracked. Setup preserves project instructions and stops on conflicting installations. Use `kuwaken init --dry-run` to preview the automatic target selection.
 
 Use explicit commands to choose one target, check it, migrate an intact older managed bundle, or remove it. The explicit interface manages bundle files only. The local exclusion rules remain after uninstall and can be removed from `info/exclude` if desired. When migrating from an older `ai-sdlc-lite` or `forgi-sdlc` Python distribution, use a fresh environment or uninstall the legacy distribution first to avoid shared package ownership.
 
@@ -87,7 +87,11 @@ Keep the previous offline wheel. The preview lists removed paths. Edited files, 
 
 An interrupted upgrade can leave a sibling `.ai-sdlc-lite-upgrade` directory. Further managed operations on that target stop. With other writers stopped, preserve the recovery directory and current target together outside the project. Inspect `previous` (the original bundle), `next` (the staged replacement) and the current target with their matching offline tools. Restore an intact v1 under the original target name or reinstall from your retained wheel into an empty destination, verify with `--check`, then retry. Keep ambiguous files for owner inspection.
 
-After an interrupted automatic install, check each selected target with `--check`. Preserve any incomplete destination outside the working tree before retrying. If `info/exclude.lock` remains, confirm that no process is updating exclusions before preserving the stale lock elsewhere.
+### Recover an interrupted automatic install
+
+A reported `PARTIAL` (exit 1) can leave complete or incomplete bundles. Git keeps the original `info/exclude` until setup publishes the prepared rules, so Skill files may be visible to Git while recovery is pending.
+
+From the repository root, run `kuwaken init --repo . --target agents --check` or use `--target claude-code` for that target. Leave verified bundles and missing destinations alone. With other writers stopped, move any incomplete destination outside the working tree for inspection. If `info/exclude.lock` remains, confirm that no process owns it before moving the stale lock out of Git metadata. Run `kuwaken init` again to reuse intact bundles, install missing targets, and add the exclusions.
 
 > **Runtime boundaries & limitations:** Post-execution verification is not runtime confinement, independent command execution is not automatic (re-run required checks at Gate 2), human approval remains required, macOS and Windows qualification is deferred (Linux only), and Experience schema `/1` refuses dotted/leading-symbol `task_id`s or `BLOCKED`/`PARTIAL` reports with empty `failure_reasons`.
 

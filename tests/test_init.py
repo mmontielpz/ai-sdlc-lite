@@ -130,6 +130,51 @@ class InitTests(unittest.TestCase):
         self.assertIn('git_exclude_locked', err)
         self.assertEqual(before, snapshot(self.repo))
 
+    def test_auto_interrupted_second_target_keeps_exclusions_unpublished_and_recovers(self):
+        providers = ('codex', 'claude')
+        exclude = self.repo / '.git/info/exclude'
+        exclude_before = b'# Keep this rule\n/local-only\n'
+        exclude.write_bytes(exclude_before)
+        claude = self.repo / self.installer.SKILL_TARGETS['claude-code']
+        apply_bundle, write_file = init._apply, init._write_file
+
+        def interrupt_write(fd, name, data):
+            if name == 'framework/LICENSE':
+                raise KeyboardInterrupt
+            write_file(fd, name, data)
+
+        def apply_or_interrupt(fd, content, installer, skill):
+            if skill == self.installer.SKILL_TARGETS['claude-code']:
+                self.assertEqual(exclude.read_bytes(), exclude_before)
+                self.assertTrue(exclude.with_name('exclude.lock').is_file())
+                with patch.object(init, '_write_file', side_effect=interrupt_write):
+                    apply_bundle(fd, content, installer, skill)
+            else:
+                apply_bundle(fd, content, installer, skill)
+
+        with patch.object(init, '_apply', side_effect=apply_or_interrupt):
+            code, _, err = self.invoke_auto(providers=providers)
+        self.assertEqual(code, 1, err)
+        self.assertIn('RESULT: PARTIAL reason=interrupted', err)
+        self.assertEqual(exclude.read_bytes(), exclude_before)
+        self.assertFalse(exclude.with_name('exclude.lock').exists())
+        self.assertEqual(self.invoke('--check')[0], 0)
+        self.assertTrue((claude / 'SKILL.md').exists())
+        self.assertEqual(self.invoke('--target', 'claude-code', '--check')[0], 2)
+
+        before_retry = snapshot(self.repo)
+        self.assertEqual(self.invoke_auto(providers=providers)[0], 2)
+        self.assertEqual(before_retry, snapshot(self.repo))
+        intact = snapshot(self.destination)
+        claude.rename(self.base / 'preserved-claude')
+        code, out, err = self.invoke_auto(providers=providers)
+        self.assertEqual(code, 0, err)
+        self.assertIn('Verified .agents/skills/kuwaken/', out)
+        self.assertEqual(snapshot(self.destination), intact)
+        self.assertEqual(self.invoke('--target', 'claude-code', '--check')[0], 0)
+        self.assertEqual(exclude.read_bytes(), exclude_before +
+                         b'/.agents/skills/kuwaken/\n/.claude/skills/kuwaken/\n')
+
     def test_auto_no_provider_uses_agents_and_declines_legacy_migration(self):
         self.install_v1()
         before = snapshot(self.repo)
