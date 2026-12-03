@@ -10,14 +10,17 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+from shutil import which
 import stat
 import sys
 
 from ._root import framework_root
 
 ROOT = framework_root()
-USAGE = ('usage: python3 -B -m ai_sdlc init --repo PATH [--target agents|claude-code] [--dry-run | --apply | --check | --upgrade [--dry-run] | --uninstall]\n'
-         'Default: read-only preview of the agents target (.agents/skills/kuwaken).\n'
+USAGE = ('usage: kuwaken init [--dry-run]\n'
+         '       kuwaken init --repo PATH [--target agents|claude-code] [--dry-run | --apply | --check | --upgrade [--dry-run] | --uninstall]\n'
+         'Without --repo, initialize the current repository using providers on PATH; --dry-run previews.\n'
+         'With --repo and no action, preview the selected target (default: agents).\n'
          '--target claude-code selects .claude/skills/kuwaken; the bundle is identical.\n'
          '--apply creates only the offline Skill bundle; --upgrade replaces an intact older managed bundle; add --dry-run to preview.\n'
          '--uninstall removes only an intact manifest-verified bundle.\n'
@@ -27,6 +30,13 @@ USAGE = ('usage: python3 -B -m ai_sdlc init --repo PATH [--target agents|claude-
          'failure adds one stderr line "JOURNAL: <code>" and never changes the exit code.\n')
 MAX_MANIFEST = 1 << 20
 MAX_ENTRIES = 20000
+# Adapter declarations point to the same framework source. Install it at each provider's native destination.
+NATIVE_LAUNCHERS = {
+    'codex': ('codex', 'agents'),
+    'agy': ('agy', 'agents'),
+    'copilot': ('copilot', 'agents'),
+    'claude': ('claude-code', 'claude-code'),
+}
 
 
 class Refused(Exception):
@@ -113,7 +123,7 @@ def _check_head(git):
 
 
 def _validate_git(anchor, fd, root):
-    """Validate a standard .git directory or a linked Git worktree (<common>/worktrees/<name>) without Git."""
+    """Validate Git metadata without running Git, and return the common directory."""
     try:
         info = os.stat('.git', dir_fd=fd, follow_symlinks=False)
     except FileNotFoundError:
@@ -124,7 +134,7 @@ def _validate_git(anchor, fd, root):
                 _check_head(git)
             if 'commondir' in os.listdir(git):
                 raise Refused('external_git_metadata')
-        return
+        return root / '.git'
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise Refused('invalid_git_root')
     raw = _read(fd, '.git', 1024).decode('ascii').split('\n', 1)[0].strip(' \t\r')
@@ -153,6 +163,7 @@ def _validate_git(anchor, fd, root):
         backlink = _read(git, 'gitdir', 1024).decode('ascii').split('\n', 1)[0].strip(' \t\r')
         if not backlink or Path(os.path.normpath(backlink)) != root / '.git':
             raise Refused('external_git_metadata')
+    return common
 
 
 def _inventory(fd, prefix='', entries=None):
@@ -334,6 +345,156 @@ def _record(journal, target, outcome):
         sys.stderr.write('JOURNAL: %s\n' % _journal_code(error))
 
 
+def _current_repository():
+    cwd = Path.cwd()
+    for directory in (cwd, *cwd.parents):
+        try:
+            (directory / '.git').lstat()
+        except FileNotFoundError:
+            continue
+        return _target(str(directory))
+    raise Refused('invalid_git_root')
+
+
+def _discover_targets():
+    from . import adapters
+
+    providers, targets = [], set()
+    for launcher, (provider, target) in NATIVE_LAUNCHERS.items():
+        executable = which(launcher, path=os.environ.get('PATH', ''))
+        if not executable or not Path(executable).is_file():
+            continue
+        _, declaration = adapters.validate_declaration(ROOT / adapters.default_declaration(provider))
+        if declaration is None or declaration['provider'] != provider:
+            raise Refused('invalid_provider_adapter')
+        providers.append(launcher)
+        targets.add(target)
+    return providers, sorted(targets or {'agents'})
+
+
+@contextmanager
+def _stage_excludes(git, skills, preview):
+    """Prepare anchored rules in an exclusive lock, then publish after bundle verification."""
+    try:
+        with _directory(git, ('info',)):
+            pass
+    except FileNotFoundError:
+        if preview:
+            yield False
+            return
+    with _directory(git, ('info',), create=not preview) as info:
+        try:
+            original = _read(info, 'exclude', MAX_MANIFEST)
+            permissions = stat.S_IMODE(os.stat('exclude', dir_fd=info, follow_symlinks=False).st_mode)
+        except FileNotFoundError:
+            original, permissions = b'', None
+        rules = [('/' + skill.as_posix() + '/').encode('ascii') for skill in skills]
+        missing = [rule for rule in rules if rule not in original.splitlines()]
+        if not missing or preview:
+            yield False
+            return
+        separator = b'\n' if original and not original.endswith(b'\n') else b''
+        updated = original + separator + b'\n'.join(missing) + b'\n'
+        if len(updated) > MAX_MANIFEST:
+            raise Refused('oversized_file')
+        try:
+            lock = os.open('exclude.lock', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                           0o644, dir_fd=info)
+        except FileExistsError:
+            raise Refused('git_exclude_locked') from None
+        try:
+            with os.fdopen(lock, 'wb') as stream:
+                if permissions is not None:
+                    os.fchmod(stream.fileno(), permissions & 0o777)
+                stream.write(updated)
+                stream.flush()
+                os.fsync(stream.fileno())
+            yield True
+            try:
+                current = _read(info, 'exclude', MAX_MANIFEST)
+            except FileNotFoundError:
+                current = None
+            if current != (original if permissions is not None else None):
+                raise Refused('git_exclude_changed')
+            os.replace('exclude.lock', 'exclude', src_dir_fd=info, dst_dir_fd=info)
+        except BaseException:
+            os.unlink('exclude.lock', dir_fd=info)
+            raise
+
+
+def _installation_layout(fd, installer, target):
+    skill = installer.SKILL_TARGETS[target]
+    if _destination_exists(fd, skill.with_name(installer.UPGRADE_DIRECTORY)):
+        print('Upgrade recovery directory present; see docs/QUICKSTART.md.', file=sys.stderr)
+        raise Refused('installation_inventory_conflict')
+    skill_present = _destination_exists(fd, skill)
+    legacy_candidates = installer.ALL_LEGACY_SKILL_TARGETS[target]
+    present_legacies = [candidate for candidate in legacy_candidates if _destination_exists(fd, candidate)]
+    if len(present_legacies) > 1 or (skill_present and present_legacies):
+        raise Refused('duplicate_skill_installation')
+    return skill, present_legacies[0] if present_legacies else None
+
+
+def _auto_initialize(preview):
+    started = False
+    target = None
+    try:
+        if not _supported():
+            raise Refused('unsupported_filesystem_primitives')
+        root = _current_repository()
+        installer = _installer()
+        providers, targets = _discover_targets()
+        content, hashes = installer.bundle_content()
+        anchor = os.open(root.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            with _directory(anchor, root.parts[1:]) as fd:
+                common = _validate_git(anchor, fd, root)
+                plans = {}
+                for target in targets:
+                    skill, legacy = _installation_layout(fd, installer, target)
+                    if legacy:
+                        raise Refused('legacy_installation_present')
+                    plans[skill] = _existing(fd, content, hashes, installer, skill)
+                target = None
+                with _directory(anchor, common.parts[1:]) as git, _stage_excludes(git, plans, preview) as pending:
+                    if not preview:
+                        for skill, exists in plans.items():
+                            if not exists:
+                                started = True
+                                _apply(fd, content, installer, skill)
+                                if not _existing(fd, content, hashes, installer, skill):
+                                    raise Refused('installation_missing')
+                started = started or pending
+        finally:
+            os.close(anchor)
+    except (Exception, KeyboardInterrupt) as error:
+        if isinstance(error, KeyboardInterrupt):
+            reason = 'interrupted'
+        else:
+            reason = str(error) if isinstance(error, Refused) else 'validation_or_io_failure'
+        print('RESULT: %s reason=%s' % ('PARTIAL' if started else 'BLOCKED', reason), file=sys.stderr)
+        if started:
+            print('Check the selected targets with --check before retrying. See automatic install recovery '
+                  'in docs/QUICKSTART.md.', file=sys.stderr)
+        elif target:
+            print('Inspect the %s target. From the repository root, preview migration of an intact older bundle with '
+                  'kuwaken init --repo . --target %s --upgrade --dry-run.' % (target, target), file=sys.stderr)
+        elif reason == 'invalid_git_root':
+            print('Run kuwaken init inside a Git working tree.', file=sys.stderr)
+        else:
+            print('Check Git metadata, exclude.lock and destination permissions. See docs/QUICKSTART.md.', file=sys.stderr)
+        return 1 if started else 2
+
+    print('Providers on PATH: ' + (', '.join(providers) if providers else 'none (agents target selected)'))
+    for skill, exists in plans.items():
+        print('%s %s/' % ('Verified' if exists else 'Would install' if preview else 'Installed and verified', skill))
+    if started and all(plans.values()):
+        print('Updated local Git exclusions.')
+    result = 'PREVIEW' if preview else 'INITIALIZED' if started else 'UNCHANGED'
+    print('RESULT: ' + result)
+    return 0
+
+
 def _parse(args):
     """Returns (repo, mode, target, journal) or None for a usage error. `journal` is None without --journal."""
     repo, mode, seen, target = None, 'preview', set(), 'agents'
@@ -382,7 +543,7 @@ def _parse(args):
 
 
 def _execute(repo, mode, target):
-    """The unchanged init logic. Returns (exit code, outcome) where outcome describes the final result."""
+    """Run the explicit single-target interface and return its exit code and outcome."""
     started = False
     outcome = None
     try:
@@ -390,23 +551,13 @@ def _execute(repo, mode, target):
             raise Refused('unsupported_filesystem_primitives')
         root = _target(repo)
         installer = _installer()
-        skill = installer.SKILL_TARGETS[target]
-        legacy_candidates = getattr(installer, 'ALL_LEGACY_SKILL_TARGETS', {target: (installer.LEGACY_SKILL_TARGETS[target],)})[target]
         content, hashes = installer.bundle_content()
         anchor = os.open(root.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             with _directory(anchor, root.parts[1:]) as fd:
                 _validate_git(anchor, fd, root)
-                if _destination_exists(fd, skill.with_name(installer.UPGRADE_DIRECTORY)):
-                    print('Upgrade recovery directory present; see docs/QUICKSTART.md.', file=sys.stderr)
-                    raise Refused('installation_inventory_conflict')
-                skill_present = _destination_exists(fd, skill)
-                present_legacies = [cand for cand in legacy_candidates if _destination_exists(fd, cand)]
-                if len(present_legacies) > 1 or (skill_present and present_legacies):
-                    raise Refused('duplicate_skill_installation')
-                legacy = present_legacies[0] if present_legacies else legacy_candidates[0]
-                legacy_present = bool(present_legacies)
-                if legacy_present and not skill_present:
+                skill, legacy = _installation_layout(fd, installer, target)
+                if legacy:
                     if mode == 'uninstall':
                         print('AI-SDLC INIT 1')
                         print('repository: ' + json.dumps(str(root), ensure_ascii=True))
@@ -525,6 +676,8 @@ def main(argv):
     if args in (['--help'], ['-h']):
         sys.stdout.write(USAGE)
         return 0
+    if args in ([], ['--dry-run']):
+        return _auto_initialize(preview=bool(args))
     parsed = _parse(args)
     if parsed is None:
         sys.stderr.write('BLOCKED: usage\n' + USAGE)

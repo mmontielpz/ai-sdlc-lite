@@ -71,14 +71,13 @@ pip install --no-index --no-deps dist/kuwaken-*.whl
 kuwaken doctor
 ```
 
-Initialize, verify, or uninstall the Skill in any target repository (legacy CLI aliases `forgi` and `ai-sdlc` remain available for migration — see [CHANGELOG.md](https://github.com/mmontielpz/kuwaken/blob/main/CHANGELOG.md)):
+From inside your target Git repository, initialize the Skills and their local Git exclusions in one step:
 
 ```bash
-kuwaken init --repo /path/to/repo --target agents --apply       # Codex, Antigravity, Copilot CLI
-kuwaken init --repo /path/to/repo --target claude-code --apply  # Claude Code
-kuwaken init --repo /path/to/repo --target agents --check       # verify manifest digests
-kuwaken init --repo /path/to/repo --target agents --uninstall   # clean rollback
+kuwaken init
 ```
+
+Setup is offline and detects supported providers on PATH without running them. The [Quickstart](docs/QUICKSTART.md) covers preview, explicit targets, verification, upgrade, and uninstall. The legacy CLI aliases `forgi` and `ai-sdlc` remain available.
 
 ## Verify a bounded task
 

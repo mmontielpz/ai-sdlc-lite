@@ -119,7 +119,8 @@ class BuiltWheelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             source = tmp / 'src'
-            shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns('.git', '__pycache__', 'build', '*.egg-info', 'dist'))
+            shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(
+                '.git', '.venv', 'node_modules', '__pycache__', 'build', '*.egg-info', 'dist'))
             stale = source / 'build/lib/ai_sdlc/_framework/tasks/old/RESULT.md'
             stale.parent.mkdir(parents=True)
             stale.write_text('prior build residue')
@@ -145,12 +146,20 @@ class BuiltWheelTests(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
             env['PYTHONPATH'] = str(site)
             subprocess.run(['git', '-C', str(repo), 'init', '-q'], env=env, check=True)
+            launchers = tmp / 'bin'
+            launchers.mkdir()
+            claude = launchers / 'claude'
+            claude.write_text('#!/bin/sh\nexit 97\n')
+            claude.chmod(0o755)
+            env['PATH'] = str(launchers)
             for command in (['doctor'], ['--version'], ['adapter', 'validate'],
-                            ['init', '--repo', str(repo), '--target', 'claude-code', '--apply'],
+                            ['init'], ['init'],
                             ['init', '--repo', str(repo), '--target', 'claude-code', '--check']):
-                done = subprocess.run([sys.executable, '-B', '-m', 'ai_sdlc', *command], cwd=tmp, env=env,
+                command_env = env if command[0] != 'doctor' else {**env, 'PATH': os.environ['PATH']}
+                done = subprocess.run([sys.executable, '-B', '-m', 'ai_sdlc', *command], cwd=repo, env=command_env,
                                       capture_output=True, text=True)
                 self.assertEqual(done.returncode, 0, ' '.join(command) + done.stdout + done.stderr)
+            self.assertIn(b'/.claude/skills/kuwaken/\n', (repo / '.git/info/exclude').read_bytes())
             self.assertTrue((repo / '.claude' / 'skills' / 'kuwaken' / 'SKILL.md').is_file())
             self.assertTrue((repo / '.claude' / 'skills' / 'kuwaken' / 'references' / 'INDEX.md').is_file())
             self.assertTrue((repo / '.claude' / 'skills' / 'kuwaken' / 'references' / 'use-cases' / 'repository-migration.md').is_file())

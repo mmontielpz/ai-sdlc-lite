@@ -36,7 +36,7 @@ kuwaken --version
 kuwaken doctor
 ```
 
-The wheel carries the CLI and the reviewed Skill bundle, so `kuwaken init --repo /path/to/repo --target claude-code --apply` (section 2) installs the matching Skill, and `kuwaken init --repo /path/to/repo --target claude-code --check` later confirms the installed Skill still matches the installed CLI. An agent that finds no `kuwaken` command must stop and ask you to install it; it never installs packages itself.
+The wheel carries the CLI and the reviewed Skill bundle. An agent that finds no `kuwaken` command must stop and ask you to install it.
 
 From a checkout you can still install in place with `pip install --no-build-isolation --no-deps .`, or run without installing:
 
@@ -46,26 +46,30 @@ python3 -B -m ai_sdlc --help
 
 ### Native `uv` tool lifecycle (optional)
 
-Where `uv` is installed, you can install, upgrade, or remove `kuwaken` directly from an exact reviewed Git commit (or local wheel) without custom wrapper scripts:
+With `uv` and a compatible Python already installed, install or upgrade from a local reviewed wheel. KUWAKEN is awaiting PyPI publication.
 
 ```bash
-uv tool install "git+https://github.com/mmontielpz/kuwaken.git@<reviewed-commit>"
-kuwaken --version && kuwaken doctor
-uv tool install --reinstall "git+https://github.com/mmontielpz/kuwaken.git@<next-reviewed-commit>"
+uv tool install --offline /path/to/reviewed.whl
+uv tool install --offline --reinstall /path/to/next-reviewed.whl
 uv tool uninstall kuwaken
 ```
 
 ## 2. Initialize a Target Repository
 
-Preview what `init` will install (no files are written):
+From anywhere inside the target Git working tree, run:
 
 ```bash
-kuwaken init --repo /path/to/repo
+kuwaken init
 ```
 
-Apply the Skill bundle (`.agents/skills/kuwaken/SKILL.md` and `framework/`, or `--target claude-code` for `.claude/skills/kuwaken/`), verify integrity, upgrade an intact older bundle (including migrating a legacy `forgi` or `ai-sdlc-lite` Skill bundle without creating duplicate active Skills), or uninstall cleanly (standard repositories and linked Git worktrees supported). When migrating from a legacy `ai-sdlc-lite` or `forgi-sdlc` Python distribution to `kuwaken` in an existing virtual environment, uninstall the legacy package before installing `kuwaken` (or use a fresh virtual environment) so distributions do not share file ownership of `ai_sdlc/` and legacy CLI shims:
+Setup checks PATH for `codex`, `agy`, `copilot` and `claude` without running them. Codex, Antigravity and Copilot share `.agents/skills/kuwaken/`. Claude Code uses `.claude/skills/kuwaken/`. If none are found, setup selects the shared `agents` target. PATH detection establishes executable presence only. Setup is offline and requires no API keys. See the [qualification matrix](../QUALIFICATION_MATRIX.md) for separate native Skill discovery and runtime evidence.
+
+Setup publishes exact, root-anchored rules to the local Git `info/exclude` file after all selected bundles verify. Linked worktrees share that file. Git's higher-priority ignore rules still apply, and already-tracked files remain tracked. Setup preserves project instructions and stops on conflicting installations. Use `kuwaken init --dry-run` to preview the automatic target selection.
+
+Use explicit commands to choose one target, check it, migrate an intact older managed bundle, or remove it. The explicit interface manages bundle files only. The local exclusion rules remain after uninstall and can be removed from `info/exclude` if desired. When migrating from an older `ai-sdlc-lite` or `forgi-sdlc` Python distribution, use a fresh environment or uninstall the legacy distribution first to avoid shared package ownership.
 
 ```bash
+kuwaken init --repo /path/to/repo --target claude-code --dry-run
 kuwaken init --repo /path/to/repo --target claude-code --apply
 kuwaken init --repo /path/to/repo --target claude-code --check
 kuwaken init --repo /path/to/repo --target claude-code --upgrade --dry-run
@@ -82,6 +86,12 @@ The v1 project-local `framework/scripts/verify_scope.py` path is deprecated. It 
 Keep the previous offline wheel. The preview lists removed paths. Edited files, extra entries or mismatched hashes stop conversion. On a clean upgrade the new CLI validates both inventories. To roll back, uninstall the intact v2 with its matching CLI and reapply v1 using the previous wheel. Active task records live outside the bundle.
 
 An interrupted upgrade can leave a sibling `.ai-sdlc-lite-upgrade` directory. Further managed operations on that target stop. With other writers stopped, preserve the recovery directory and current target together outside the project. Inspect `previous` (the original bundle), `next` (the staged replacement) and the current target with their matching offline tools. Restore an intact v1 under the original target name or reinstall from your retained wheel into an empty destination, verify with `--check`, then retry. Keep ambiguous files for owner inspection.
+
+### Recover an interrupted automatic install
+
+A reported `PARTIAL` (exit 1) can leave complete or incomplete bundles. Git keeps the original `info/exclude` until setup publishes the prepared rules, so Skill files may be visible to Git while recovery is pending.
+
+From the repository root, run `kuwaken init --repo . --target agents --check` or use `--target claude-code` for that target. Leave verified bundles and missing destinations alone. With other writers stopped, move any incomplete destination outside the working tree for inspection. If `info/exclude.lock` remains, confirm that no process owns it before moving the stale lock out of Git metadata. Run `kuwaken init` again to reuse intact bundles, install missing targets, and add the exclusions.
 
 > **Runtime boundaries & limitations:** Post-execution verification is not runtime confinement, independent command execution is not automatic (re-run required checks at Gate 2), human approval remains required, macOS and Windows qualification is deferred (Linux only), and Experience schema `/1` refuses dotted/leading-symbol `task_id`s or `BLOCKED`/`PARTIAL` reports with empty `failure_reasons`.
 
