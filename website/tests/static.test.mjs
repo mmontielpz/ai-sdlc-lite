@@ -305,3 +305,30 @@ test('publication is manual, from main only, with pinned actions and minimal per
   assert.match(workflow, /if: github\.ref == 'refs\/heads\/main'/);
   assert.deepEqual([...workflow.matchAll(/^ +([a-z-]+): (read|write)$/gm)].map((m) => `${m[1]}:${m[2]}`), ['contents:read', 'pages:write', 'id-token:write']);
 });
+
+test('rendered HTML enforces canonical KUWAKEN identity, CLI commands, URLs, and README consistency', () => {
+  const forbidden = [
+    ['legacy primary CLI command', /\b(?:ai-sdlc|forgi)\s+(?:verify|init|baseline|doctor|result-template|status|adapter|delivery|measure|experience|--version)\b/],
+    ['legacy wheel filename', /\b(?:ai_sdlc_lite|forgi_sdlc)\b/],
+    ['obsolete public product name', /\b(?:AI-SDLC\s+Lite|FORGI)\b/],
+    ['legacy repository or Pages URL', /(?:github\.com\/mmontielpz\/ai-sdlc-lite|mmontielpz\.github\.io\/ai-sdlc-lite)\b/],
+    ['outdated qualification banner', /No agent is qualified|Not independently qualified|No support is scheduled|Smoke observed/],
+    ['unsupported PyPI install command', /\bpip install kuwaken\b/],
+  ];
+  for (const { file, html } of pages) {
+    const rendered = textOf(html);
+    for (const [label, pattern] of forbidden) {
+      assert.doesNotMatch(rendered, pattern, `${file} contains ${label}`);
+    }
+  }
+  const readme = readFileSync(join(repo, 'README.md'), 'utf8');
+  for (const phrase of [
+    'Engineering the agentic era.',
+    'Maximum reliable autonomy. Minimum necessary human intervention.',
+    'Build with AI agents. Engineer with confidence.',
+  ]) {
+    assert.ok(text.includes(phrase), `homepage missing canonical phrase: ${phrase}`);
+    assert.ok(readme.includes(phrase), `README missing canonical phrase: ${phrase}`);
+  }
+  assert.ok(text.includes('kuwaken verify --repo repo'), 'homepage interactive outcome missing canonical kuwaken verify command');
+});

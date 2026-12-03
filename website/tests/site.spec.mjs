@@ -89,11 +89,15 @@ test('keyboard: skip link, installation tabs and verification outcome', async ({
 
   const blocked = page.getByRole('radio', { name: 'Blocked' });
   await expect(blocked).toBeChecked();
+  const outcome = page.getByRole('group', { name: 'Verification outcome' });
+  await expect(outcome).toContainText('$ kuwaken verify --repo repo');
+  await expect(outcome).not.toContainText('ai-sdlc verify');
   await blocked.focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('radio', { name: 'Pass' })).toBeChecked();
-  const outcome = page.getByRole('group', { name: 'Verification outcome' });
   await expect(outcome.getByText('Status: PASS (computed: PASS, claimed: PASS)')).toBeVisible();
+  await expect(outcome).toContainText('$ kuwaken verify --repo repo');
+  await expect(outcome).not.toContainText('ai-sdlc verify');
   await expect(outcome.getByText('Status: BLOCKED', { exact: false })).toBeHidden();
 });
 

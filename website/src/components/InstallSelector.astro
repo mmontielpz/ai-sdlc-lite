@@ -7,7 +7,7 @@ import { doc } from '../lib/links.mjs';
 // Commands are lines of docs/QUICKSTART.md, read at build time.
 const preview = codeBlock('docs/QUICKSTART.md', '2. Initialize a Target Repository', 0);
 const claude = pick(codeBlock('docs/QUICKSTART.md', '2. Initialize a Target Repository', 1),
-  'ai-sdlc init --repo /path/to/repo --target claude-code --apply', 'ai-sdlc init --repo /path/to/repo --target claude-code --check');
+  'kuwaken init --repo /path/to/repo --target claude-code --apply', 'kuwaken init --repo /path/to/repo --target claude-code --check');
 const agents = [
   { label: 'Codex', status: 'Linux qualified (ST-03).', evidence: 'Bounded live qualification PASS on Codex 0.172.0 within native --sandbox workspace-write (.git read-only).' },
   { label: 'Antigravity (AGY)', status: 'Linux qualified (ST-03).', evidence: 'Bounded live qualification PASS on Antigravity/AGY 1.5.22 with canonical .agents/skills/kuwaken/.' },

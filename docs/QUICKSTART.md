@@ -1,4 +1,4 @@
-# First Five Minutes with AI-SDLC Lite
+# First Five Minutes with KUWAKEN
 
 This guide walks from installation to your first verified `PASS` and `BLOCKED` result. The CLI uses Python 3.9+ and Git. Ubuntu 24.04 is the tested platform. macOS and Windows are untested.
 
@@ -31,12 +31,12 @@ The same commit, build tool versions, `umask` and `SOURCE_DATE_EPOCH` give the s
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-pip install --no-index --no-deps /path/to/ai_sdlc_lite-*.whl
-ai-sdlc --version
-ai-sdlc doctor
+pip install --no-index --no-deps /path/to/kuwaken-*.whl
+kuwaken --version
+kuwaken doctor
 ```
 
-The wheel carries the CLI and the reviewed Skill bundle, so `ai-sdlc init --repo /path/to/repo --target claude-code --apply` (section 2) installs the matching Skill, and `ai-sdlc init --repo /path/to/repo --target claude-code --check` later confirms the installed Skill still matches the installed CLI. An agent that finds no `ai-sdlc` command must stop and ask you to install it; it never installs packages itself.
+The wheel carries the CLI and the reviewed Skill bundle, so `kuwaken init --repo /path/to/repo --target claude-code --apply` (section 2) installs the matching Skill, and `kuwaken init --repo /path/to/repo --target claude-code --check` later confirms the installed Skill still matches the installed CLI. An agent that finds no `kuwaken` command must stop and ask you to install it; it never installs packages itself.
 
 From a checkout you can still install in place with `pip install --no-build-isolation --no-deps .`, or run without installing:
 
@@ -46,7 +46,7 @@ python3 -B -m ai_sdlc --help
 
 ### Native `uv` tool lifecycle (optional)
 
-Where `uv` is installed, you can install, upgrade, or remove `ai-sdlc` directly from an exact reviewed Git commit (or local wheel) without custom wrapper scripts:
+Where `uv` is installed, you can install, upgrade, or remove `kuwaken` directly from an exact reviewed Git commit (or local wheel) without custom wrapper scripts:
 
 ```bash
 uv tool install "git+https://github.com/mmontielpz/kuwaken.git@<reviewed-commit>"
@@ -60,24 +60,24 @@ uv tool uninstall kuwaken
 Preview what `init` will install (no files are written):
 
 ```bash
-ai-sdlc init --repo /path/to/repo
+kuwaken init --repo /path/to/repo
 ```
 
 Apply the Skill bundle (`.agents/skills/kuwaken/SKILL.md` and `framework/`, or `--target claude-code` for `.claude/skills/kuwaken/`), verify integrity, upgrade an intact older bundle (including migrating a legacy `ai-sdlc-lite` Skill bundle without creating duplicate active Skills), or uninstall cleanly (standard repositories and linked Git worktrees supported). When migrating from the legacy `ai-sdlc-lite` Python distribution to `forgi-sdlc` in an existing virtual environment, uninstall `ai-sdlc-lite` before installing `forgi-sdlc` (or use a fresh virtual environment) so both distributions do not share file ownership of `ai_sdlc/` and `bin/ai-sdlc`:
 
 ```bash
-ai-sdlc init --repo /path/to/repo --target claude-code --apply
-ai-sdlc init --repo /path/to/repo --target claude-code --check
-ai-sdlc init --repo /path/to/repo --target claude-code --upgrade --dry-run
-ai-sdlc init --repo /path/to/repo --target claude-code --upgrade
-ai-sdlc init --repo /path/to/repo --target claude-code --uninstall
+kuwaken init --repo /path/to/repo --target claude-code --apply
+kuwaken init --repo /path/to/repo --target claude-code --check
+kuwaken init --repo /path/to/repo --target claude-code --upgrade --dry-run
+kuwaken init --repo /path/to/repo --target claude-code --upgrade
+kuwaken init --repo /path/to/repo --target claude-code --uninstall
 ```
 
 ### Existing installations
 
-A v2 target contains exactly `SKILL.md`, `framework/LICENSE`, `.install-manifest.json` and `framework/README.md`. The last file preserves existing task-record links. For detailed contracts, templates, adapter evidence and the standalone verifier, run `ai-sdlc doctor` and use its offline framework root.
+A v2 target contains exactly `SKILL.md`, `framework/LICENSE`, `.install-manifest.json` and `framework/README.md`. The last file preserves existing task-record links. For detailed contracts, templates, adapter evidence and the standalone verifier, run `kuwaken doctor` and use its offline framework root.
 
-The v1 project-local `framework/scripts/verify_scope.py` path is deprecated. It remains available throughout the migration period while you keep the v1 installation and matching wheel. Ordinary install never converts v1. Update scripts to call `ai-sdlc verify` (or Python on `<framework root>/scripts/verify_scope.py`) before explicitly upgrading each target. Source checkouts and single-file native Skills have no managed receipt. A native provider smoke observation has its recorded platform/version and qualification limits.
+The v1 project-local `framework/scripts/verify_scope.py` path is deprecated. It remains available throughout the migration period while you keep the v1 installation and matching wheel. Ordinary install never converts v1. Update scripts to call `kuwaken verify` (or Python on `<framework root>/scripts/verify_scope.py`) before explicitly upgrading each target. Source checkouts and single-file native Skills have no managed receipt. A native provider smoke observation has its recorded platform/version and qualification limits.
 
 Keep the previous offline wheel. The preview lists removed paths. Edited files, extra entries or mismatched hashes stop conversion. On a clean upgrade the new CLI validates both inventories. To roll back, uninstall the intact v2 with its matching CLI and reapply v1 using the previous wheel. Active task records live outside the bundle.
 
@@ -88,8 +88,8 @@ An interrupted upgrade can leave a sibling `.ai-sdlc-lite-upgrade` directory. Fu
 ## 3. Diagnose Environment and Repository State
 
 ```bash
-ai-sdlc doctor
-ai-sdlc status --repo /path/to/repo
+kuwaken doctor
+kuwaken status --repo /path/to/repo
 ```
 
 `doctor` and `status` are read-only and never execute repository Git hooks or filters.
@@ -111,10 +111,10 @@ Autonomous E2E lifecycle: `Intent -> Plan -> Implement -> Test -> Analyze -> Cor
 Store `baseline.json`, `result.json`, and test output (`out.txt`) outside the repository so they do not pollute workspace diffs:
 
 ```bash
-ai-sdlc baseline --repo /path/to/repo --out /safe/place/baseline.json   # prints a short summary
-ai-sdlc result-template --repo /path/to/repo --out /safe/place/result.json --baseline-record /safe/place/baseline.json
-ai-sdlc verify --repo /path/to/repo --result /safe/place/result.json --baseline-record /safe/place/baseline.json
-ai-sdlc verify --repo /path/to/repo --result /safe/place/result.json --baseline-record /safe/place/baseline.json --format summary
+kuwaken baseline --repo /path/to/repo --out /safe/place/baseline.json   # prints a short summary
+kuwaken result-template --repo /path/to/repo --out /safe/place/result.json --baseline-record /safe/place/baseline.json
+kuwaken verify --repo /path/to/repo --result /safe/place/result.json --baseline-record /safe/place/baseline.json
+kuwaken verify --repo /path/to/repo --result /safe/place/result.json --baseline-record /safe/place/baseline.json --format summary
 ```
 
 `result-template` populates repository-derived fields (`schema`, `baseline_sha`, `baseline_dirty_paths`, `modified_paths`, and `baseline_ignored_paths` when no `--baseline-record` is given; with a record the verifier reads the ignored list from the record, so the template stays small and prints a short summary of the ignored directories instead) and sets fail-closed defaults (`verification: []`, `claimed_status: "BLOCKED"`, `execution_state: "in_progress"`). Before running `verify`, the developer or agent must fill in `task_id`, `allowed_paths`, `modified_paths` (if further changes occurred), observed `verification` entries (`command`, `exit_code`, `evidence`), `claimed_status`, and `execution_state: "complete"`.
@@ -123,7 +123,7 @@ By default `verify` prints machine-readable JSON (`--format json`). Add `--forma
 
 **Untracked files are not read by default.** `baseline` and `verify` list their names only, so an untracked file that already existed cannot be shown unchanged: outside `allowed_paths` it is `BLOCKED`, inside it the result stays `PARTIAL`. To compare such files by content, pass `--hash-untracked` to both `baseline` and `verify`; that authorizes reading them. Evidence files inside the repository that Git does not track are also refused without that flag.
 
-If the repository is already dirty, capture `ai-sdlc baseline` before the task and pass it with `--baseline-record`. Pre-existing dirty files that stay exactly as recorded (content, index entry, executable bit, symlink target) keep the result at `PARTIAL` instead of `BLOCKED`; any change to them, an older baseline record without `baseline_dirty_state`, or no record at all is treated as before (`BLOCKED` unless the path is allowed). Re-take the baseline with the current tool if you want this behavior.
+If the repository is already dirty, capture `kuwaken baseline` before the task and pass it with `--baseline-record`. Pre-existing dirty files that stay exactly as recorded (content, index entry, executable bit, symlink target) keep the result at `PARTIAL` instead of `BLOCKED`; any change to them, an older baseline record without `baseline_dirty_state`, or no record at all is treated as before (`BLOCKED` unless the path is allowed). Re-take the baseline with the current tool if you want this behavior.
 
 `result.json` (`ai-sdlc-lite-result/1`) is the machine-verifiable artifact (`schema`, `task_id`, `baseline_sha`, `baseline_dirty_paths`, `allowed_paths`, `modified_paths`, `verification`, `claimed_status` mandatory; `modified_paths` and `verification[].exit_code` must come from observed evidence). `RESULT.md` is optional human-readable documentation. Commands recorded in `result.json` are **never** executed by `verify`, and unverified claims never produce `PASS`.
 
@@ -141,9 +141,9 @@ If the repository is already dirty, capture `ai-sdlc baseline` before the task a
 After verification passes, create a sealed delivery plan (`operations: ["commit"]`), verify it, and execute a local-only commit with an external journal and interactive terminal confirmation:
 
 ```bash
-ai-sdlc delivery plan --repo /path/to/repo --input /safe/place/delivery-request.json > /safe/place/delivery-plan.json
-ai-sdlc delivery verify --repo /path/to/repo --input /safe/place/delivery-plan.json
-ai-sdlc delivery execute --repo /path/to/repo --input /safe/place/delivery-plan.json \
+kuwaken delivery plan --repo /path/to/repo --input /safe/place/delivery-request.json > /safe/place/delivery-plan.json
+kuwaken delivery verify --repo /path/to/repo --input /safe/place/delivery-plan.json
+kuwaken delivery execute --repo /path/to/repo --input /safe/place/delivery-plan.json \
   --journal /safe/place/delivery-journal.jsonl --author-name "Owner" --author-email "owner@example.com"
 ```
 
@@ -154,7 +154,7 @@ Interactive TTY confirmation is an operational safeguard, not cryptographic huma
 To reconcile an interrupted local delivery from its external journal without re-running Git mutations or rolling back automatically:
 
 ```bash
-ai-sdlc delivery recover --repo /path/to/repo --journal /safe/place/delivery-journal.jsonl \
+kuwaken delivery recover --repo /path/to/repo --journal /safe/place/delivery-journal.jsonl \
   --repository https://example.invalid/owner/repo --branch feature/branch
 ```
 
