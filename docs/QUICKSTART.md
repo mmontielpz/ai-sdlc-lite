@@ -63,7 +63,7 @@ Preview what `init` will install (no files are written):
 kuwaken init --repo /path/to/repo
 ```
 
-Apply the Skill bundle (`.agents/skills/kuwaken/SKILL.md` and `framework/`, or `--target claude-code` for `.claude/skills/kuwaken/`), verify integrity, upgrade an intact older bundle (including migrating a legacy `ai-sdlc-lite` Skill bundle without creating duplicate active Skills), or uninstall cleanly (standard repositories and linked Git worktrees supported). When migrating from the legacy `ai-sdlc-lite` Python distribution to `forgi-sdlc` in an existing virtual environment, uninstall `ai-sdlc-lite` before installing `forgi-sdlc` (or use a fresh virtual environment) so both distributions do not share file ownership of `ai_sdlc/` and `bin/ai-sdlc`:
+Apply the Skill bundle (`.agents/skills/kuwaken/SKILL.md` and `framework/`, or `--target claude-code` for `.claude/skills/kuwaken/`), verify integrity, upgrade an intact older bundle (including migrating a legacy `forgi` or `ai-sdlc-lite` Skill bundle without creating duplicate active Skills), or uninstall cleanly (standard repositories and linked Git worktrees supported). When migrating from a legacy `ai-sdlc-lite` or `forgi-sdlc` Python distribution to `kuwaken` in an existing virtual environment, uninstall the legacy package before installing `kuwaken` (or use a fresh virtual environment) so distributions do not share file ownership of `ai_sdlc/` and legacy CLI shims:
 
 ```bash
 kuwaken init --repo /path/to/repo --target claude-code --apply
@@ -96,7 +96,7 @@ kuwaken status --repo /path/to/repo
 
 ## 4. Run the Bounded Example
 
-See [examples/first-five-minutes/README.md](https://github.com/mmontielpz/ai-sdlc-lite/blob/9d086d439af29f05a140f0dc69e59b2c35a1a37c/examples/first-five-minutes/README.md) for a self-contained disposable example that:
+See [examples/first-five-minutes/README.md](https://github.com/mmontielpz/kuwaken/blob/main/examples/first-five-minutes/README.md) for a self-contained disposable example that:
 
 1. Initializes a temporary Git repository.
 2. Makes one permitted change in `src/greeter.py`.

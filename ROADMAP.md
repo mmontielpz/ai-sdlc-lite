@@ -1,4 +1,4 @@
-# AI-SDLC Lite: roadmap
+# KUWAKEN: roadmap
 
 ## KUWAKEN Experimental Alpha Operational Roadmap (`ST-00`–`ST-06`, owner-approved 2026-12-02)
 

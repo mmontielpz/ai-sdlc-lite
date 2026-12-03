@@ -156,5 +156,71 @@ class BuiltWheelTests(unittest.TestCase):
             self.assertTrue((repo / '.claude' / 'skills' / 'kuwaken' / 'references' / 'use-cases' / 'repository-migration.md').is_file())
 
 
+class RepositoryPublicIdentityTest(unittest.TestCase):
+    """Guard active public-facing repository files against obsolete identity regressions.
+
+    Legitimate compatibility aliases (pyproject.toml, scripts/install_skill.py),
+    frozen /1 schema identifiers, internal Python namespace (ai_sdlc), and
+    historical records (CHANGELOG.md, QUALIFICATION*.md, tasks/) are intentionally
+    excluded from these active-surface checks.
+    """
+
+    ACTIVE_PUBLIC_DOCS = (
+        '.github/ISSUE_TEMPLATE/config.yml',
+        'README.md',
+        'CONTRIBUTING.md',
+        'SECURITY.md',
+        'AGENTS.md',
+        'WORKFLOW.md',
+        'RESULT_CONTRACT.md',
+        'VISION.md',
+        'ARCHITECTURE.md',
+        'docs/PUBLIC_ROADMAP.md',
+        'docs/QUICKSTART.md',
+        'docs/EXPERIENCE_CONTRACT.md',
+        'docs/MEASUREMENT_CONTRACT.md',
+        'docs/research/RESEARCH_AGENDA.md',
+        'templates/RESULT.md',
+        'adapters/README.md',
+        'website/README.md',
+        'website/scripts/brand-png.mjs',
+        '.agents/skills/kuwaken/references/INDEX.md',
+    )
+
+    def test_active_public_surfaces_use_canonical_urls_and_cli(self):
+        legacy_url = re.compile(
+            r'https://(?:github\.com/mmontielpz/ai-sdlc-lite|mmontielpz\.github\.io/ai-sdlc-lite)\b'
+        )
+        legacy_cli = re.compile(
+            r'\b(?:ai-sdlc|forgi)\s+(?:verify|init|baseline|doctor|result-template|status|delivery|measure|experience)\b'
+        )
+        legacy_heading = re.compile(
+            r'^#\s+(?:Working with AI-SDLC Lite|AI-SDLC Lite\b|Agent operating contract \(FORGI\)|FORGI Contextual)',
+            re.MULTILINE,
+        )
+        violations = []
+        for rel in self.ACTIVE_PUBLIC_DOCS:
+            text = (ROOT / rel).read_text(encoding='utf-8')
+            for label, rx in (
+                ('legacy repo/Pages URL', legacy_url),
+                ('legacy primary CLI invocation', legacy_cli),
+                ('obsolete public heading', legacy_heading),
+            ):
+                for m in rx.finditer(text):
+                    line_no = text[:m.start()].count('\n') + 1
+                    violations.append(f'{rel}:{line_no} [{label}] {m.group(0)!r}')
+        self.assertEqual(violations, [], 'Obsolete public identity found:\n' + '\n'.join(violations))
+
+    def test_github_security_and_readme_canonical_links(self):
+        issue_cfg = (ROOT / '.github/ISSUE_TEMPLATE/config.yml').read_text(encoding='utf-8')
+        self.assertIn('https://github.com/mmontielpz/kuwaken/security/advisories/new', issue_cfg)
+        security = (ROOT / 'SECURITY.md').read_text(encoding='utf-8')
+        self.assertIn('https://github.com/mmontielpz/kuwaken/security/advisories/new', security)
+        self.assertIn('2.0.0a1', security)
+        readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('https://mmontielpz.github.io/kuwaken/', readme)
+        self.assertIn('kuwaken verify --repo', readme)
+
+
 if __name__ == '__main__':
     unittest.main()

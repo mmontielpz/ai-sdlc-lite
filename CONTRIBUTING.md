@@ -1,6 +1,6 @@
 # Contributing
 
-AI-SDLC Lite is in early development toward V1.0.0. Small documentation improvements and reports of confusing steps are useful. Keep the core beginner-friendly, tool-agnostic, and free of mandatory dependencies or services.
+KUWAKEN is an experimental alpha (`2.0.0a1`) open-source project. Small documentation improvements and reports of confusing steps are useful. Keep the core beginner-friendly, tool-agnostic, and free of mandatory dependencies or services.
 
 ## Propose a bounded change
 
@@ -24,10 +24,10 @@ git diff --check
 
 If a `copilot` executable is on your `PATH`, two native tests run it; remove it from `PATH` to match CI. CI additionally fixes the set of test modules and allowed skips, requires that the Copilot CLI is absent, runs the declaration validators and builds the wheel twice to compare it; see [`.github/workflows/ci.yml`](.github/workflows/ci.yml). If you change the website, or a file it reads, follow [website/README.md](website/README.md) or rely on the hosted `website` job.
 
-If you installed the project Skill in this checkout, Git ignores `.claude/skills/ai-sdlc-lite/` and `verify` does not inspect changes inside it. Check its integrity explicitly before you rely on it and before handoff, with the CLI from an installed wheel:
+If you installed the project Skill in this checkout, verify its integrity explicitly before you rely on it and before handoff, with the CLI from an installed wheel:
 
 ```bash
-ai-sdlc init --repo . --target claude-code --check
+kuwaken init --repo . --target claude-code --check
 ```
 
 It must report `CHECK_OK`; it compares the installed files with the bundle of that wheel. It does not show that an agent loads or follows them.

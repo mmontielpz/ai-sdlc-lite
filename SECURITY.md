@@ -1,10 +1,10 @@
 # Security
 
-AI-SDLC Lite contains process documents and a small example. It does not enforce agent permissions or provide a security boundary. Use repository access controls, tool permissions, and human review.
+KUWAKEN contains an Agentic Engineering Framework, governance contracts, and a deterministic offline CLI verifier. It does not enforce agent permissions or provide a security boundary. Use repository access controls, tool permissions, and human review.
 
 ## What is and is not enforced
 
-AI-SDLC Lite does **not** sandbox, authorize or stop an agent. Its controls fall into four classes; do not read a higher class into a lower one.
+KUWAKEN does **not** sandbox, authorize or stop an agent. Its controls fall into four classes; do not read a higher class into a lower one.
 
 | Class | Controls | Evidence |
 |---|---|---|
@@ -50,7 +50,7 @@ Known limits of the verifier: it does not see ignored files comprehensively. New
 
 ## Information classification and data handling
 
-This is the minimum project rule for AI-SDLC Lite's own records (OD-29). It is a procedure, not an enforced control.
+This is the minimum project rule for KUWAKEN's own records (OD-29). It is a procedure, not an enforced control.
 
 | Class | Meaning | Where it may go |
 |---|---|---|
@@ -72,7 +72,7 @@ Pilot evidence stays outside the repository, is classified, is indexed by digest
 
 ## What `baseline` and `verify` read
 
-- By default `ai-sdlc baseline` and `ai-sdlc verify` **do not read the content of files Git does not track** (untracked or ignored). `baseline` hashes the content of tracked paths that differ from `HEAD` (over 10 MiB is recorded as too large; for a tracked symlink the link target is recorded).
+- By default `kuwaken baseline` and `kuwaken verify` **do not read the content of files Git does not track** (untracked or ignored). `baseline` hashes the content of tracked paths that differ from `HEAD` (over 10 MiB is recorded as too large; for a tracked symlink the link target is recorded).
 - `--hash-untracked`, on `baseline` and again on `verify`, authorizes reading non-ignored untracked files that were dirty at baseline, and untracked evidence files inside the repository. Without it such a path cannot be shown unchanged and is treated as changed.
 - Ignored files are listed **by name**; their content is never compared, and each provably new name is judged against the protected paths. Above 200,000 the result is at most `PARTIAL`. A changed file inside an already-ignored dependency tree is not detected.
 - The baseline record and execution declarations are not authenticated, and nothing isolates the evidence from a worker running as the same user (see [RESULT_CONTRACT.md](RESULT_CONTRACT.md)).
@@ -83,9 +83,9 @@ A hash of short or guessable content can be matched by guessing, and file names 
 
 ## Reporting a vulnerability
 
-**Private reporting route: ENABLED for `mmontielpz/ai-sdlc-lite`.** Observed 2026-11-12T21:31:53Z via `gh api repos/mmontielpz/ai-sdlc-lite/private-vulnerability-reporting`, which returned `{"enabled":true}` immediately after enabling it with the same endpoint. The **Report a vulnerability** button was not independently checked in the web interface, and no test report was sent. No release has been made; this project is experimental.
+**Private reporting route: ENABLED for `mmontielpz/kuwaken`.** Verified via `gh api repos/mmontielpz/kuwaken/private-vulnerability-reporting`, which returned `{"enabled":true}` (originally enabled 2026-11-12 on the prior repository slug and re-verified on `mmontielpz/kuwaken` on 2026-12-02). The **Report a vulnerability** button was not independently checked in the web interface, and no test report was sent. No public package release has been made; this project is experimental.
 
-Observed again 2026-11-29 with the same read endpoint: `{"enabled":true}`. Use the repository's **Report a vulnerability** action ([new private report](https://github.com/mmontielpz/ai-sdlc-lite/security/advisories/new)). Availability depends on repository configuration; follow [GitHub's private reporting guidance](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately).
+Use the repository's **Report a vulnerability** action ([new private report](https://github.com/mmontielpz/kuwaken/security/advisories/new)). Availability depends on repository configuration; follow [GitHub's private reporting guidance](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately).
 
 If the **Report a vulnerability** action is unavailable, retain sensitive details privately. You may make a public request for a private reporting channel without describing the vulnerability or affected private systems. Do not include exploit instructions, credentials, personal data, or private project content in public issues or pull requests. No security contact address is currently published.
 
@@ -95,7 +95,7 @@ When a verified private route is available, provide the affected version or snap
 
 | Version or state | Support policy |
 | --- | --- |
-| Current unreleased experimental version (`2.0.0.dev1`) | Best-effort assessment against the identified commit; not a stable supported release. |
+| Current unreleased experimental version (`2.0.0a1`) | Best-effort assessment against the identified commit; not a stable supported release. |
 | Published releases | None exist; no release branch currently receives fixes. |
 | After an authorized stable release | The historical support plan was to assess reports against the latest stable release, with no backports or response-time commitment. The release version and active support policy are decisions for release review. |
 

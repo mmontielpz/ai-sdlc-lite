@@ -1,12 +1,12 @@
-# AI-SDLC Lite — Vision & Strategic Direction
+# KUWAKEN — Vision & Strategic Direction
 
-**Product Name:** AI-SDLC Lite (reference implementation)
+**Product Name:** KUWAKEN (formerly FORGI / AI-SDLC Lite)
 **Research Discipline:** Efficient Agentic Software Engineering
 **Long-Term Strategic Direction:** Efficient Autonomous Software Engineering (an intended evolution, **not** an achieved capability)
 **Core Methodology:** Bound — Observe — Verify (BOV)
-**Engineering Philosophy:** Minimum Sufficient Intelligence (MSI)
+**Engineering Philosophy:** Minimum Sufficient Intelligence (MSI) / Minimum Sufficient Engineering (MSE)
 **Research Vision (unchanged):** *Towards Pareto-efficient and experience-driven agentic software engineering.*
-**Current Status:** `2.0.0.dev1` (`EXPERIMENTAL`; `Q1` PASS, `Q2` PARTIAL, `Q3` NOT_MET; `G3`/`G10` PENDING) (as of 2026-11-21; authority for qualification status: `QUALIFICATION_MATRIX.md`)
+**Current Status:** `2.0.0a1` (`EXPERIMENTAL`; `ST-03` multi-provider Linux qualification PASS, independent human `G3`/`G10` `CLOSED_ACCEPTED`; authority for qualification records: `QUALIFICATION_MATRIX.md` and `docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md`)
 
 > **Boundary Note:** This document separates **Implemented Today** from **Research Hypotheses** and **Long-Term Ambition**. Nothing here claims unverified runtime capabilities, performance gains, autonomous operation or standardization. Owner-defined direction is recorded in the decision register as OD-12 to OD-19 (`docs/product/OWNER_DECISION_AMENDMENTS.md`).
 
@@ -20,7 +20,7 @@
 - **Product goal:** Enable developers, engineering teams, researchers, and AI agents to achieve verifiable software engineering outcomes while minimizing unnecessary token consumption, prompt engineering effort, context redundancy, computational resources, latency, human intervention, and rework.
 - **Engineering philosophy (MSI):** Use the least complex and least resource-intensive combination of deterministic computation, language models, specialized agents, and human intelligence sufficient to achieve the required engineering outcome.
 - **Methodology (BOV):** Establish explicit boundaries, observe execution and evidence, and verify outcomes before acceptance.
-- **Strategic ambition:** Advance AI-SDLC Lite from a lightweight experimental framework into a professionally maintained open source reference implementation and, through reproducible research, interoperability, community participation, and demonstrated adoption, contribute toward an open industry standard for autonomous software engineering.
+- **Strategic ambition:** Advance KUWAKEN from a lightweight experimental framework into a professionally maintained open source reference implementation and, through reproducible research, interoperability, community participation, and demonstrated adoption, contribute toward an open industry standard for autonomous software engineering.
 
 **How to read these statements.** They are direction and ambition, not achieved capabilities: no standard, standards body, certification or external adoption exists, and "increasingly autonomous" means evidence-gated and owner-approved with both human gates kept. "Provider-independent" means a provider-neutral core; qualification stays provider-specific (OD-01: Claude Code first; "supported" only with a dated VERIFIED row, `QUALIFICATION_MATRIX.md`). Quality, security, reliability, accountability and verifiability are constraints on every efficiency goal, and the reductions named in the product goal are hypotheses to measure, not results.
 

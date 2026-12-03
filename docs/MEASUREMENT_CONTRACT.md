@@ -9,11 +9,11 @@ Related contracts are reused, not replaced: the [result contract](../RESULT_CONT
 ## Commands
 
 ```bash
-ai-sdlc measure new --task-id ID --attempt-id ID --classification internal --out record.json
-ai-sdlc measure import --record record.json --fragment fragment.json --out merged.json
-ai-sdlc measure validate RECORD...
-ai-sdlc measure aggregate [--out summary.json] RECORD...
-ai-sdlc measure export [--out table.csv] RECORD...
+kuwaken measure new --task-id ID --attempt-id ID --classification internal --out record.json
+kuwaken measure import --record record.json --fragment fragment.json --out merged.json
+kuwaken measure validate RECORD...
+kuwaken measure aggregate [--out summary.json] RECORD...
+kuwaken measure export [--out table.csv] RECORD...
 ```
 
 Exit 0 is success. Exit 2 is a refusal: `MEASUREMENT-INVALID: <code> (<input position and field>)` or `BLOCKED: usage`. Diagnostics name no file, identifier or value. Files are named explicitly; no directory or session is searched. Outputs are new files and are never overwritten. [Confidentiality](#confidentiality) limits where output may go.
@@ -151,7 +151,7 @@ The transcript layout is not a stable interface.
 
 | Comparison | Distinguishing field |
 | --- | --- |
-| Native agent vs AI-SDLC Lite | `conditions.framework` |
+| Native agent vs KUWAKEN | `conditions.framework` |
 | Fresh vs persistent sessions | `attempt.session` |
 | Current vs optimized governance | `conditions.governance` |
 | Single-agent vs multi-agent | `conditions.topology`, with delegated records |

@@ -1,8 +1,8 @@
-# AI-SDLC Lite roadmap
+# KUWAKEN roadmap
 
-AI-SDLC Lite is an experimental open-source methodology and lightweight reference framework for efficient, governed and verifiable agentic software engineering. The [project roadmap](../ROADMAP.md) holds the canonical horizons, decisions and sequence.
+KUWAKEN is an experimental open-source Agentic Engineering Framework for reliable, efficient, and verifiable software engineering with AI coding agents. The [project roadmap](../ROADMAP.md) holds the canonical horizons, decisions, and sequence.
 
-**Status:** `2.0.0.dev3`, experimental (frozen `2.0.0.dev1` internal baseline preserved at `9318309`). No public release has been published.
+**Status:** `2.0.0a1`, experimental alpha (`ST-03` multi-provider Linux qualification PASS and independent human `G3`/`G10` qualification `CLOSED_ACCEPTED`; frozen `2.0.0.dev1` internal baseline preserved at `9318309`). Source distribution only; PyPI publication and formal GitHub releases are deferred (`ST-05B`).
 
 ## Available today
 
