@@ -254,6 +254,21 @@ class CliDoctorAndStatus(base_tests.Fixture):
         self.assertIn('enforces nothing', text)
         self.assertNotRegex(text, r'sandbox[^\n]*: OK')
 
+    def test_doctor_preflight_reports_separate_facts_and_classifications(self):
+        code, out, err = run_cli('doctor', 'preflight')
+        text = out.decode()
+        self.assertEqual(code, 0)
+        self.assertEqual(err, b'')
+        self.assertRegex(text, re.compile(r'^fact\.interpreter=(?:[A-Za-z0-9_.-]+ [0-9.]+|UNKNOWN)$', re.M))
+        self.assertIn('fact.permission_context=UNKNOWN', text)
+        self.assertIn('classification.enforcement=UNKNOWN', text)
+        self.assertIn('classification.shell.semantic_equivalence=', text)
+        self.assertIn('note=disposable fixture results apply only to this fixture', text)
+        self.assertIn('fact.provider.copilot.version=', text)
+
+    def test_doctor_preflight_rejects_unbounded_arguments(self):
+        self.assertEqual(run_cli('doctor', 'preflight', '--json')[0], 2)
+
     def test_doctor_without_git_is_blocked(self):
         with tempfile.TemporaryDirectory() as empty:
             code, out, _ = run_cli('doctor', env=cli_env(PATH=empty))

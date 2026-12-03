@@ -2,7 +2,7 @@
 
 Commands:
   verify | baseline | seal | codes   pass straight through to scripts/verify_scope.py (same stdout, stderr, exit codes)
-  doctor                              read-only environment and framework check; unknown facts are UNKNOWN
+  doctor [preflight]                 read-only environment check; optional bounded capability preflight
   status [--repo PATH]                read-only description of a repository's HEAD and active task pointer
   adapter list|validate|matrix        read-only provider adapter declarations (declarative; nothing is executed)
   init                               set up offline Skills in the current Git repository
@@ -397,8 +397,13 @@ def main(argv=None):
     if command in PASSTHROUGH:
         return _passthrough(command, rest)
     if command == 'doctor':
+        if rest == ['preflight']:
+            from ai_sdlc import preflight
+            for line in preflight.run():
+                _emit(line + '\n')
+            return 0
         if rest:
-            _err('usage: python3 -m ai_sdlc doctor')
+            _err('usage: python3 -m ai_sdlc doctor [preflight]')
             return 2
         return _doctor()
     if command == 'status':
