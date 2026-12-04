@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -38,14 +39,18 @@ HANDOFF = frozenset((
     'GH_UNAVAILABLE', 'GIT_UNAVAILABLE', 'NATIVE_COMMAND_FAILED', 'NATIVE_COMMAND_OUTCOME_UNKNOWN',
     'GH_WRITE_CAPABILITY_UNVERIFIED', 'NATIVE_CONFIGURED_HOOK', 'NON_INTERACTIVE_APPROVAL_REQUIRED',
     'GIT_WRITE_BLOCKED'))
-WAITING = ('AWAITING_CI', 'AWAITING_CHECKS', 'AWAITING_TRUNK_CHECKS')
+WAITING = ('AWAITING_CI', 'AWAITING_SECURITY_CHECKS', 'AWAITING_CHECKS', 'AWAITING_TRUNK_CHECKS')
+GUIDED_BINDING = ' | KUWAKEN guided checks SHA256 '
 MAX_WAIT, POLL_SECONDS = 3600, 10
 USAGE = (
     'usage: kuwaken mission grant --mission-text TEXT --allow PATH [--allow PATH ...] --check NAME [--check NAME ...]\n'
     '           [--repo PATH] [--mission DIR] [--base BRANCH] [--approver NAME] [--hours 1-168] [--attempts 1-2]\n'
     '       kuwaken mission resume [--repo PATH] [--mission DIR] [--message LINE] [--body LINE] [--executor NAME]\n'
     '           [--wait SECONDS] [--mission-text TEXT --allow PATH --check NAME [--attempts 1-2]]\n'
-    '       kuwaken mission accept [--repo PATH] [--mission DIR] [--retire-branch] [--approver NAME] [--hours 1-168]\n'
+    '       kuwaken mission resume --guided --start-sha SHA --checkout NEW --branch BRANCH --base BRANCH\n'
+    '           --mission-text TEXT --allow PATH --check NAME (--security-check NAME | --no-security-checks)\n'
+    '           --verify-command TEXT [--repo PATH] [--wait SECONDS]\n'
+    '       kuwaken mission accept [--wait SECONDS] [--repo PATH] [--mission DIR] [--retire-branch] [--approver NAME] [--hours 1-168]\n'
     '       kuwaken mission grant --repo PATH --envelope FILE --mission DIR --approver NAME\n'
     '       kuwaken mission status --repo PATH --mission DIR')
 
@@ -213,7 +218,8 @@ def _init_default_directory(repo, directory):
 
 # ---- Gate 1 ----
 
-def grant(repo, directory, text, allowed, checks, base=None, approver=None, hours=72, clock=time.time, attempts=1):
+def grant(repo, directory, text, allowed, checks, base=None, approver=None, hours=72, clock=time.time, attempts=1,
+          guided_checks=None):
     """Derive the envelope from repository facts and capture it through the existing terminal backend."""
     repo = d.safe_path(repo)
     d.require(type(attempts) is int and 1 <= attempts <= m.MAX_CANDIDATES, 'GRANT_ATTEMPT_LIMIT_UNSUPPORTED')
@@ -230,6 +236,9 @@ def grant(repo, directory, text, allowed, checks, base=None, approver=None, hour
     email = _line(repo, 'config', '--get', 'user.email', global_config=True, ok=(0, 1))
     d.require(d.text(name) and d.text(email), 'AUTHOR_IDENTITY_UNKNOWN')
     d.require(checks, 'REQUIRED_CHECKS_MISSING')
+    if guided_checks is not None:
+        d.require(d.text(text) and GUIDED_BINDING not in text, 'USAGE')
+        text += GUIDED_BINDING + d.digest(guided_checks) + ' ' + json.dumps(guided_checks, sort_keys=True)
     envelope = dict(contract=m.GRANT_CONTRACT, gate='gate1', tier='supervised', mission=text, repository=repository,
                     base_sha=_line(repo, 'rev-parse', '--verify', 'HEAD'), branch=branch, pr_base=base,
                     allowed_paths=sorted(set(allowed)), operations=list(m.OPERATIONS),
@@ -245,6 +254,8 @@ def grant(repo, directory, text, allowed, checks, base=None, approver=None, hour
         _init_default_directory(repo, directory)
     captured = m.capture(repo, envelope, directory, approver or name, clock=clock)
     context = dict(contract=CONTEXT_CONTRACT, grant_sha256=captured['digest'], author_name=name, author_email=email)
+    if guided_checks is not None:
+        context.update(guided_checks)
     _write(directory / 'context.json', d.canonical(context) + b'\n')
     return captured, directory
 
@@ -254,7 +265,15 @@ def grant(repo, directory, text, allowed, checks, base=None, approver=None, hour
 def _context(directory, gate1):
     d.require(d.present(directory / 'context.json'), 'MISSION_CONTEXT_MISSING')
     value = _private(directory / 'context.json', 'MISSION_CONTEXT_UNSAFE')
-    d.keys(value, 'contract grant_sha256 author_name author_email')
+    keys = 'contract grant_sha256 author_name author_email'
+    if GUIDED_BINDING in gate1['mission']:
+        keys += ' security_checks verification'
+        checks = {key: value.get(key) for key in ('security_checks', 'verification')}
+        d.require(all(isinstance(items, list) and all(d.text(item) for item in items) for items in checks.values())
+                  and checks['verification']
+                  and gate1['mission'].split(GUIDED_BINDING, 1)[1]
+                  == d.digest(checks) + ' ' + json.dumps(checks, sort_keys=True), 'MISSION_CONTEXT_MISMATCH')
+    d.keys(value, keys)
     d.require(value['contract'] == CONTEXT_CONTRACT and value['grant_sha256'] == gate1['digest'],
               'MISSION_CONTEXT_MISMATCH')
     return value
@@ -307,6 +326,8 @@ def _deliver(repo, directory, message, body):
         attempt, sealed = held.attempt, held._events('sealed')
         observed = held._events('observed')
         path = directory / _names(attempt)[0]
+        if 'security_checks' in context and message is not None and not sealed:
+            _verify_guided(repo, directory, gate1, context)
         if sealed:
             d.require(d.present(path), 'SEALED_PLAN_MISSING')
             if (message is not None and observed and _changed(repo)
@@ -333,6 +354,19 @@ def _deliver(repo, directory, message, body):
                      'CI_FAILED': ('CI_FAILED', None)}.get(receipt['ci'], ('CI_UNKNOWN', 'resume'))
     result = dict(phase=phase, candidate_sha=receipt['commit_sha'], pull_request=receipt['pull_request'],
                   ci=receipt['ci'], reasons=[])
+    if 'security_checks' in context:
+        result['scope_verified'] = True
+    if phase == 'AWAITING_GATE_2' and context.get('security_checks'):
+        remote = native.NativeRemote(repo, d.load(directory / plan_name)['request'], str(directory))
+        checks = remote.commit_checks(receipt['commit_sha'], context['security_checks'])
+        _evidence(directory, 'candidate-security', dict(candidate_sha=receipt['commit_sha'], checks=checks))
+        result['security_checks'] = checks
+        if any(value == 'fail' for value in checks.values()):
+            result.update(phase='CI_FAILED', reasons=['SECURITY_CHECKS_FAILED'])
+            action = None
+        elif any(value != 'pass' for value in checks.values()):
+            result.update(phase='AWAITING_SECURITY_CHECKS', reasons=['SECURITY_CHECKS_PENDING'])
+            action = 'resume'
     if action:
         result['next'] = command(action, repo, directory)
     return result
@@ -364,7 +398,7 @@ def _base_tip(remote, request):
     return remote.ref(remote.destination, 'refs/heads/' + request['pull_request']['base'])
 
 
-def _acceptable(remote, request, accepted, draft):
+def _acceptable(remote, request, accepted, draft, security=()):
     """Fresh remote facts that must hold for the exact candidate before it can be accepted or merged."""
     candidate = accepted['candidate_sha']
     state = remote.pr_state(accepted['pr_number'])
@@ -376,6 +410,10 @@ def _acceptable(remote, request, accepted, draft):
     ci = remote.ci(accepted['pr_number'])
     d.require(ci == 'CI_PASS', {'CI_PENDING': 'REQUIRED_CHECKS_PENDING',
                                 'CI_FAILED': 'REQUIRED_CHECKS_FAILED'}.get(ci, 'REQUIRED_CHECKS_UNKNOWN'))
+    if security:
+        checks = remote.commit_checks(candidate, security)
+        d.require(not any(value == 'fail' for value in checks.values()), 'SECURITY_CHECKS_FAILED')
+        d.require(all(checks.get(name) == 'pass' for name in security), 'SECURITY_CHECKS_PENDING')
 
 
 def accept(repo, directory, retire=False, approver=None, hours=24, clock=time.time):
@@ -407,7 +445,10 @@ def accept(repo, directory, retire=False, approver=None, hours=24, clock=time.ti
     value['digest'] = d.digest(value)
     remote = native.NativeRemote(repo, request, str(directory))
     remote.preflight()
-    _acceptable(remote, request, value, True)
+    security = context.get('security_checks', ())
+    _acceptable(remote, request, value, True, security)
+    if security:
+        print('Review applicable security alerts for this candidate before confirming.', file=sys.stderr)
     print(json.dumps(value, sort_keys=True, indent=2), file=sys.stderr)
     print('Assurance is POLICY_ONLY. This accepts exactly candidate %s and authorizes its guarded merge and closure.'
           % candidate, file=sys.stderr)
@@ -480,6 +521,7 @@ class Closure:
         self.accepted = _acceptance(directory)
         gate1, plan = _plan(directory, self.accepted['gate1_sha256'], repo)
         self.request = plan['request']
+        self.security = _context(directory, gate1).get('security_checks', ())
         d.require(self.accepted['repository'] == gate1['repository'] and self.accepted['branch'] == gate1['branch']
                   and self.accepted['base_sha'] == gate1['base_sha'], 'ACCEPTANCE_GRANT_MISMATCH')
         self.journal = ClosureJournal(directory / 'closure.jsonl', gate1['repository'], repo, create=False)
@@ -551,15 +593,15 @@ class Closure:
             return value['merge_sha']
 
         try:
-            self.step('ready', readied, lambda: _acceptable(remote, request, accepted, True),
+            self.step('ready', readied, lambda: _acceptable(remote, request, accepted, True, self.security),
                       lambda: remote.mark_ready(number))
-            merge = self.step('merge', merged, lambda: _acceptable(remote, request, accepted, False),
+            merge = self.step('merge', merged, lambda: _acceptable(remote, request, accepted, False, self.security),
                               lambda: remote.merge(number, candidate))
             commit = remote.commit_object(merge)
             d.require(commit['parents'] == [accepted['base_sha'], candidate], 'TRUNK_PARENTS_MISMATCH')
             d.require(commit['tree'] == accepted['tree'], 'TRUNK_TREE_MISMATCH')
             d.require(remote.contains(merge, accepted['pr_base']), 'TRUNK_MERGE_NOT_ON_BASE')
-            checks = remote.commit_checks(merge, accepted['required_checks'])
+            checks = remote.commit_checks(merge, sorted(set(accepted['required_checks']) | set(self.security)))
             _evidence(self.directory, 'trunk', dict(merge_sha=merge, checks=checks, observed_at=int(self.clock())))
             if any(v == 'fail' for v in checks.values()):
                 raise d.Rejected('TRUNK_CHECKS_FAILED')
@@ -623,7 +665,7 @@ def resume(repo, directory, message=None, body='', executor=None):
         try:
             return closure.run()
         except d.Rejected as error:
-            if str(error) == 'REQUIRED_CHECKS_PENDING':
+            if str(error) in ('REQUIRED_CHECKS_PENDING', 'SECURITY_CHECKS_PENDING'):
                 return dict(phase='AWAITING_CHECKS', reasons=[str(error)], next=command('resume', repo, directory))
             raise
         finally:
@@ -655,6 +697,127 @@ def wait(repo, directory, seconds, message=None, body='', executor=None, facts=N
         sleep(max(0.0, min(POLL_SECONDS, deadline - clock())))
 
 
+# ---- guided owner invocation ----
+
+def _guided_checkout(source, target, start, branch, base):
+    d.require(sys.stdin.isatty(), 'NON_INTERACTIVE_APPROVAL_REQUIRED')
+    d.require(d.oid(start) and d.ref('refs/heads/' + branch) and d.ref('refs/heads/' + base)
+              and branch != base, 'USAGE')
+    actual = _line(source, 'rev-parse', '--verify', 'HEAD')
+    d.require(actual == start and not _changed(source), 'GUIDED_BASELINE_MISMATCH')
+    origin = _line(source, 'config', '--get', 'remote.origin.url')
+    identity = {key: _line(source, 'config', '--get', key, global_config=True, ok=(0, 1))
+                for key in ('user.name', 'user.email')}
+    d.require(all(d.text(value) for value in identity.values()), 'AUTHOR_IDENTITY_UNKNOWN')
+    d.require(re.fullmatch(r'https://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', origin)
+              and not origin.endswith('/.git'), 'NATIVE_DESTINATION_UNSUPPORTED')
+    from .result_template import _require_external, _vs
+
+    d.safe_path(target.parent)
+    parent = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        _require_external(parent)
+    except _vs.Blocked:
+        raise d.Rejected('GUIDED_CHECKOUT_EXISTS_OR_UNSAFE') from None
+    finally:
+        os.close(parent)
+    d.require(not d.present(target) and target not in source.parents and source not in target.parents,
+              'GUIDED_CHECKOUT_EXISTS_OR_UNSAFE')
+    _git(source, 'clone', '--no-local', '--no-checkout', '--template=', '--', str(source), str(target))
+    _git(target, 'remote', 'set-url', 'origin', origin)
+    for key, value in identity.items():
+        _git(target, 'config', '--local', '--', key, value)
+    _git(target, 'switch', '--no-track', '-c', branch, start)
+    d.require(_line(target, 'rev-parse', '--verify', 'HEAD') == start and not _changed(target),
+              'GUIDED_BASELINE_MISMATCH')
+
+
+def _scope_command(action, repo, directory, **files):
+    # Use the invoking installation's verifier, never an executable from the worker checkout.
+    from .cli import VERIFIER
+
+    argv = [sys.executable, '-I', str(VERIFIER), action, '--repo', str(repo)]
+    for flag, path in files.items():
+        argv += ['--' + flag.replace('_', '-'), str(path)]
+    done = subprocess.run(argv, cwd=directory, stdin=subprocess.DEVNULL, capture_output=True,
+                          timeout=60, check=False)
+    d.require(done.returncode == 0, 'GUIDED_' + action.upper() + '_FAILED')
+
+
+def _verify_guided(repo, directory, gate1, context):
+    baseline = _private(directory / 'baseline.json', 'GUIDED_BASELINE_UNSAFE')
+    result = directory / 'worker' / 'result.json'
+    d.require(d.present(result), 'GUIDED_RESULT_MISSING')
+    d.require(baseline.get('baseline_sha') == gate1['base_sha'], 'GUIDED_BASELINE_MISMATCH')
+    declaration = d.load(result)
+    d.require(isinstance(declaration, dict) and declaration.get('allowed_paths') == gate1['allowed_paths']
+              and declaration.get('required_verification') == context['verification']
+              and all(path in gate1['allowed_paths'] for path in declaration.get('allowed_sensitive_paths', [])),
+              'GUIDED_RESULT_SCOPE_MISMATCH')
+    _scope_command('verify', repo, directory, result=result, baseline_record=directory / 'baseline.json')
+
+
+def _run_guided_worker(repo, directory, captured, codex, verification):
+    baseline, worker = directory / 'baseline.json', directory / 'worker'
+    worker.mkdir(mode=0o700)
+    objective = captured['mission'].split(GUIDED_BINDING, 1)[0]
+    prompt = (
+        f'Implement this authorized mission: {objective}\n'
+        f'Allowed paths: {json.dumps(captured["allowed_paths"])}. Baseline: {baseline}. '
+        f'The owner handles all Git/GitHub delivery and gates. Do not commit, push, accept, launch '
+        f'another worker, or call mission resume. Run these authorized checks on the final edits: '
+        f'{json.dumps(verification)}. Record their actual evidence and use this exact required_verification '
+        f'list in {worker / "result.json"} under RESULT_CONTRACT.md. '
+        'Use the exact allowed paths above. Finish only after verification.'
+    )
+    argv = [codex, 'exec', '--ephemeral', '--sandbox', 'workspace-write', '--cd', str(repo),
+            '--add-dir', str(worker), '--json', prompt]
+    started = time.monotonic()
+    usage = 'UNKNOWN'
+    with os.fdopen(os.open(worker / 'codex.jsonl', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as log:
+        with subprocess.Popen(argv, cwd=repo, stdin=subprocess.DEVNULL, stdout=log, start_new_session=True) as worker_process:
+            try:
+                exit_code = worker_process.wait(timeout=MAX_WAIT)
+            except (KeyboardInterrupt, subprocess.TimeoutExpired):
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(worker_process.pid, signal.SIGKILL)
+                exit_code = worker_process.wait()
+                _evidence(directory, 'guided-worker', dict(worker_commands=1, exit_code=exit_code,
+                                                          elapsed_ms=int((time.monotonic() - started) * 1000),
+                                                          reported_usage='UNKNOWN', native_approval_prompts='UNKNOWN'))
+                raise d.Rejected('GUIDED_WORKER_INTERRUPTED') from None
+    with (worker / 'codex.jsonl').open('rb') as log:
+        for line in log:
+            with contextlib.suppress(ValueError, UnicodeError):
+                event = json.loads(line)
+                if isinstance(event, dict) and event.get('type') == 'turn.completed':
+                    counts = event.get('usage')
+                    if isinstance(counts, dict) and all(type(n) is int and n >= 0 for n in counts.values()):
+                        usage = counts
+    _evidence(directory, 'guided-worker', dict(worker_commands=1, exit_code=exit_code,
+                                              elapsed_ms=int((time.monotonic() - started) * 1000),
+                                              reported_usage=usage, native_approval_prompts='UNKNOWN'))
+    d.require(exit_code == 0, 'GUIDED_WORKER_FAILED')
+
+
+def _guided(repo, directory, values, seconds):
+    checks = dict(security_checks=sorted(set(values['--security-check'])),
+                  verification=list(dict.fromkeys(values['--verify-command'])))
+    codex = shutil.which('codex')
+    d.require(codex is not None, 'CODEX_UNAVAILABLE')
+    captured, _ = grant(repo, directory, values['--mission-text'], values['--allow'], values['--check'],
+                        base=values['--base'], guided_checks=checks)
+    _scope_command('baseline', repo, directory, out=directory / 'baseline.json')
+    (directory / 'baseline.json').chmod(0o600)
+    _run_guided_worker(repo, directory, captured, codex, checks['verification'])
+    result = wait(repo, directory, seconds, message=values.get('--message', values['--mission-text']))
+    if result['phase'] != 'AWAITING_GATE_2':
+        return result
+    print(render(result, directory), file=sys.stderr, flush=True)
+    accept(repo, directory)
+    return wait(repo, directory, seconds)
+
+
 # ---- terminal summary ----
 # It goes to stderr beside the unchanged JSON result. Journal contents are this mission's own declarations, not
 # fresh remote observations, and nothing rendered here is read back as authority. Rendering never fails a command.
@@ -663,6 +826,7 @@ OUTCOMES = {
     'GATE_1_GRANTED': 'Gate 1 captured for delivery. This is not acceptance.',
     'NEEDS_CANDIDATE': 'Nothing delivered yet; the candidate needs a one-line description.',
     'AWAITING_CI': 'Candidate delivered; required checks are still running.',
+    'AWAITING_SECURITY_CHECKS': 'Candidate security checks are still running.',
     'AWAITING_GATE_2': 'Candidate delivered and required checks pass. It is not accepted.',
     'CI_FAILED': 'Candidate delivered; a required check failed.',
     'CI_UNKNOWN': 'Candidate delivered; the state of required checks is unknown.',
@@ -725,6 +889,10 @@ def _lines(result, directory, failure):
     candidate = result.get('candidate_sha') or observed.get('candidate')
     if candidate:
         lines.append('Candidate:    %s (attempt %s)' % (candidate, attempt or 'UNKNOWN'))
+    if result.get('receipt'):
+        lines.append('Receipt:      %s' % result['receipt'])
+    if result.get('security_checks'):
+        lines.append('Security:     ' + ', '.join('%s=%s' % item for item in sorted(result['security_checks'].items())))
     if result.get('pull_request'):
         lines.append('Pull request: %s' % result['pull_request'])
     checks = result.get('ci') or observed.get('ci')
@@ -732,8 +900,9 @@ def _lines(result, directory, failure):
         checks = 'trunk ' + ', '.join('%s=%s' % item for item in sorted(result['checks'].items()))
     elif result.get('merge_sha') and phase == 'CLOSED':
         checks = 'trunk required checks passed on %s' % result['merge_sha']
-    lines.append('Verification: required checks %s; local verification is not run or recorded by this command'
-                 % (checks or 'NOT_OBSERVED'))
+    lines.append('Verification: required checks %s; %s' %
+                 (checks or 'NOT_OBSERVED', 'scope and supplied local evidence verified'
+                  if result.get('scope_verified') else 'local verification is not run or recorded by this command'))
     if closure:
         accepted = d.present(directory / 'acceptance.json') and bool(_first(closure, 'accept'))
         done = [s for s in ClosureJournal.STEPS if _first(closure, 'done', step=s)]
@@ -814,6 +983,7 @@ def main(argv):
     for name in DROPPED_ENVIRONMENT:
         os.environ.pop(name, None)
     action, repo, directory, failure, facts = argv[0], None, None, None, None
+    guided = False
     try:
         if action == 'grant':
             values = _options(argv[1:], ('--repo', '--mission', '--mission-text', '--base', '--approver', '--hours',
@@ -822,17 +992,38 @@ def main(argv):
             given = (values.get('--mission-text'), values['--allow'], values['--check'])
             facts = given + (values.get('--attempts'),) if all(given) else None
         elif action == 'resume':
-            values = _options(argv[1:], ('--repo', '--mission', '--message', '--body', '--executor', '--wait',
-                                         '--mission-text', '--attempts'), ('--allow', '--check'))
+            guided = '--guided' in argv[1:]
+            if guided:
+                values = _options(argv[1:], ('--repo', '--message', '--wait', '--mission-text', '--start-sha',
+                                             '--checkout', '--branch', '--base'),
+                                  ('--allow', '--check', '--security-check', '--verify-command'),
+                                  ('--guided', '--no-security-checks'))
+                d.require(all(values.get(flag) for flag in ('--mission-text', '--start-sha', '--checkout',
+                                                            '--branch', '--base', '--allow', '--check',
+                                                            '--verify-command')), 'USAGE')
+                d.require(all(d.text(value) for key in ('--security-check', '--verify-command')
+                              for value in values[key]), 'USAGE')
+                d.require(bool(values['--security-check']) != bool(values.get('--no-security-checks')), 'USAGE')
+            else:
+                values = _options(argv[1:], ('--repo', '--mission', '--message', '--body', '--executor', '--wait',
+                                             '--mission-text', '--attempts'), ('--allow', '--check'))
         else:
             d.require(action == 'accept', 'USAGE')
-            values = _options(argv[1:], ('--repo', '--mission', '--approver', '--hours'), switches=('--retire-branch',))
+            values = _options(argv[1:], ('--repo', '--mission', '--approver', '--hours', '--wait'),
+                              switches=('--retire-branch',))
         repo = d.safe_path(values.get('--repo', '.'))
+        if guided:
+            seconds = _count(values.get('--wait'), 900, MAX_WAIT)
+            target = Path(values['--checkout']).expanduser().absolute()
+            _guided_checkout(repo, target, values['--start-sha'], values['--branch'], values['--base'])
+            repo = target
         directory = values.get('--mission')
         if directory is None:
             directory = default_directory(repo, _branch(repo))
         directory = Path(os.path.abspath(os.path.expanduser(str(directory))))
-        if action == 'grant':
+        if guided:
+            result = _guided(repo, directory, values, seconds)
+        elif action == 'grant':
             captured, directory = grant(repo, directory, values['--mission-text'], values['--allow'], values['--check'],
                                         values.get('--base'), values.get('--approver'), _hours(values.get('--hours'), 72),
                                         attempts=_count(values.get('--attempts'), 1, m.MAX_CANDIDATES))
@@ -847,10 +1038,10 @@ def main(argv):
             else:
                 result = resume(repo, directory, *arguments)
         else:
+            seconds = _count(values.get('--wait'), None, MAX_WAIT)
             accept(repo, directory, '--retire-branch' in values, values.get('--approver'),
                    _hours(values.get('--hours'), 24))
-            # The accepting terminal continues straight into closure.
-            result = resume(repo, directory)
+            result = wait(repo, directory, seconds) if seconds else resume(repo, directory)
         phase = result['phase']
         code = 1 if phase in WAITING else 4 if phase == 'CI_FAILED' else 3 if phase == 'CI_UNKNOWN' \
             else 2 if phase == 'NEEDS_CANDIDATE' else 0
@@ -876,9 +1067,12 @@ def main(argv):
                     with contextlib.suppress(d.Rejected):
                         target = default_directory(repo, _branch(repo))
                 result['next'] = grant_command(repo, target, *facts)
-        else:
-            again = 'accept' if action == 'accept' and not d.present(directory / 'acceptance.json') else 'resume'
+        elif not guided or d.present(directory / 'context.json'):
+            pending_accept = action == 'accept' or guided and result['reasons'] == ['APPROVAL_REQUIRED']
+            again = 'accept' if pending_accept and not d.present(directory / 'acceptance.json') else 'resume'
             result['next'] = command(again, repo, directory)
+            if guided and again == 'resume' and not d.present(directory / _names(1)[0]):
+                result['next'] += ' --message ' + shlex.quote(values.get('--message', values['--mission-text']))
             if facts and result['reasons'] == ['GRANT_MISSING']:
                 result['next'] = grant_command(repo, directory, *facts)
     print(render(result, directory, failure), file=sys.stderr, flush=True)
