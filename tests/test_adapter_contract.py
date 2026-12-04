@@ -765,5 +765,173 @@ class LauncherDeclarationParity(unittest.TestCase):
             self.assertEqual(target, 'claude-code' if provider == 'claude-code' else 'agents')
 
 
+class ProviderProfileAndLauncherTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.repo = self.base / 'repo'
+        self.repo.mkdir()
+        subprocess.run(['git', 'init', '-q', str(self.repo)], check=True)
+        subprocess.run(['git', '-C', str(self.repo), 'config', 'user.name', 'Test User'], check=True)
+        subprocess.run(['git', '-C', str(self.repo), 'config', 'user.email', 'test@example.com'], check=True)
+        subprocess.run(['git', '-C', str(self.repo), 'remote', 'add', 'origin', 'https://github.com/org/repo.git'], check=True)
+        (self.repo / 'a.txt').write_text('hello\n', encoding='utf-8')
+        subprocess.run(['git', '-C', str(self.repo), 'add', 'a.txt'], check=True)
+        subprocess.run(['git', '-C', str(self.repo), 'commit', '-q', '-m', 'init'], check=True)
+        subprocess.run(['git', '-C', str(self.repo), 'checkout', '-q', '-b', 'feat/profile'], check=True)
+        self.state = self.base / 'state'
+        self.state.mkdir(mode=0o700)
+        self.evidence = self.base / 'evidence'
+        self.evidence.mkdir(mode=0o700)
+        self.fake_bin = self.base / 'bin'
+        self.fake_bin.mkdir(mode=0o700)
+        self.kuwaken_bin = self.fake_bin / 'kuwaken'
+        self.kuwaken_bin.write_text('#!/bin/sh\n', encoding='utf-8')
+        self.kuwaken_bin.chmod(0o755)
+
+    def _capture_grant(self, mission_dir=None, hours=72):
+        from ai_sdlc import mission_run
+        stdin = io.StringIO('YES\n')
+        with mock.patch.dict(os.environ, {'XDG_STATE_HOME': str(self.state)}), \
+                mock.patch('sys.stdin', stdin), mock.patch.object(stdin, 'isatty', return_value=True), \
+                contextlib.redirect_stderr(io.StringIO()):
+            return mission_run.grant(
+                self.repo, mission_dir, 'Bounded task', ['a.txt'], ['ci-gate'],
+                base='master', approver='Owner', hours=hours, attempts=2)
+
+    def _run_cli_inproc(self, argv, tty=True, which_map=None, run_result=None, run_side_effect=None):
+        from ai_sdlc import cli
+        out, err = io.StringIO(), io.StringIO()
+        stdin = io.StringIO()
+        wmap = which_map if which_map is not None else {'copilot': '/usr/bin/copilot', 'kuwaken': str(self.kuwaken_bin)}
+        completed = run_result if run_result is not None else subprocess.CompletedProcess([], 0)
+        run_mock = mock.MagicMock(return_value=completed, side_effect=run_side_effect)
+        with mock.patch.dict(os.environ, {'XDG_STATE_HOME': str(self.state)}), \
+                mock.patch('sys.stdin', stdin), mock.patch.object(stdin, 'isatty', return_value=tty), \
+                mock.patch.object(out, 'isatty', return_value=tty), \
+                mock.patch.object(cli.shutil, 'which', side_effect=lambda name, **kw: wmap.get(name)), \
+                mock.patch.object(cli.subprocess, 'run', run_mock), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(argv)
+        return code, out.getvalue(), err.getvalue(), run_mock
+
+    def test_derive_profile_observe_and_implement_invariants(self):
+        profile, err = adapters.derive_profile('copilot', self.repo, mode='observe', evidence_dir=self.evidence)
+        self.assertIsNone(err)
+        self.assertEqual((profile['provider'], profile['mode'], profile['assurance']), ('copilot', 'observe', 'POLICY_ONLY'))
+        self.assertFalse(any(a.startswith('write(') for a in profile['args']))
+        self.assertFalse(any(a.startswith('--allow-all') or a == '--yolo' for a in profile['args']))
+        self.assertIn('shell(git push:*)', profile['args'])
+        self.assertFalse(profile['allow_kuwaken'])
+
+        # implement without verified grant_sha256 is refused
+        bad, err = adapters.derive_profile('copilot', self.repo, mode='implement', allowed_paths=['a.txt'])
+        self.assertIsNone(bad)
+        self.assertIn('grant_sha256', err)
+
+        # unsupported provider and unsafe paths are refused
+        self.assertIsNotNone(adapters.derive_profile('codex', self.repo)[1])
+        self.assertIsNotNone(adapters.derive_profile('copilot', self.repo, mode='implement',
+                                                     allowed_paths=['../escape.txt'], grant_sha256='a' * 64)[1])
+
+        # opt-in allow_kuwaken adds bin dir + shell(<bin>:*) and classifies POLICY_ONLY
+        opt, err = adapters.derive_profile('copilot', self.repo, mode='observe',
+                                           kuwaken_bin=str(self.kuwaken_bin), allow_kuwaken=True)
+        self.assertIsNone(err)
+        self.assertIn(str(self.fake_bin), opt['args'])
+        self.assertIn('shell(%s:*)' % self.kuwaken_bin, opt['args'])
+        self.assertTrue(any('POLICY_ONLY' in note and 'kuwaken' in note for note in opt['limitations']))
+
+    def test_adapter_profile_distinguishes_absent_valid_and_invalid_grants(self):
+        # Absent grant -> defaults to observe (zero write rules); --mode implement fails closed
+        code, out, err, run_mock = self._run_cli_inproc(
+            ['adapter', 'profile', '--provider', 'copilot', '--repo', str(self.repo), '--format', 'json'], tty=False)
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data['mode'], data['grant_sha256']), ('observe', None))
+        self.assertFalse(any(a.startswith('write(') for a in data['args']))
+        run_mock.assert_not_called()
+
+        code, _, err, _ = self._run_cli_inproc(
+            ['adapter', 'profile', '--provider', 'copilot', '--repo', str(self.repo), '--mode', 'implement'], tty=False)
+        self.assertEqual(code, 2)
+        self.assertIn('GRANT_MISSING', err)
+
+        # Valid persisted grant -> implement mode bound to grant digest and allowed_paths
+        captured, mdir = self._capture_grant()
+        code, out, err, _ = self._run_cli_inproc(
+            ['adapter', 'profile', '--provider', 'copilot', '--repo', str(self.repo),
+             '--evidence', str(self.evidence), '--format', 'json'], tty=False)
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data['mode'], data['grant_sha256']), ('implement', captured['digest']))
+        self.assertIn('write(%s)' % (self.repo / 'a.txt'), data['args'])
+        self.assertIn('--usage-output-file', data['args'])
+
+        # Altered grant -> rejected without fallback to observe
+        gpath = mdir / 'grant.json'
+        corrupt = json.loads(gpath.read_text(encoding='utf-8'))
+        corrupt['mission'] = 'tampered'
+        gpath.write_text(json.dumps(corrupt), encoding='utf-8')
+        code, _, err, _ = self._run_cli_inproc(
+            ['adapter', 'profile', '--provider', 'copilot', '--repo', str(self.repo)], tty=False)
+        self.assertEqual(code, 2)
+        self.assertIn('rejected without fallback', err)
+
+    def test_kuwaken_copilot_launcher_argv_fail_closed_and_exit_propagation(self):
+        # Absent grant launches copilot in observe mode with structured argv and propagates exit code
+        code, _, err, run_mock = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo), '--evidence', str(self.evidence)],
+            tty=True, run_result=subprocess.CompletedProcess([], 7))
+        self.assertEqual(code, 7, err)
+        self.assertIn('mode=observe', err)
+        called_argv = run_mock.call_args[0][0]
+        self.assertEqual(called_argv[0], '/usr/bin/copilot')
+        self.assertIn('shell(git push:*)', called_argv)
+        self.assertFalse(any(a.startswith('write(') for a in called_argv))
+        self.assertEqual(run_mock.call_args[1]['cwd'], str(self.repo))
+
+        # Non-TTY fails closed without launching
+        code, _, err, run_mock = self._run_cli_inproc(['copilot', '--repo', str(self.repo)], tty=False)
+        self.assertEqual(code, 2)
+        self.assertIn('interactive terminal required', err)
+        run_mock.assert_not_called()
+
+        # Missing executable fails closed without launching
+        code, _, err, run_mock = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo)], tty=True, which_map={})
+        self.assertEqual(code, 2)
+        self.assertIn('not found on PATH', err)
+        run_mock.assert_not_called()
+
+        # OSError / signal handled cleanly as exit 2
+        code, _, err, _ = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo)], tty=True, run_side_effect=OSError('exec failed'))
+        self.assertEqual(code, 2)
+        self.assertIn('OSError', err)
+        code, _, err, _ = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo)], tty=True, run_result=subprocess.CompletedProcess([], -15))
+        self.assertEqual(code, 2)
+        self.assertIn('signal 15', err)
+
+        # Valid grant launches in implement mode; invalid grant fails closed with zero launch
+        captured, mdir = self._capture_grant()
+        code, _, err, run_mock = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo), '--allow-kuwaken'], tty=True)
+        self.assertEqual(code, 0, err)
+        self.assertIn('mode=implement', err)
+        self.assertIn(captured['digest'][:12], err)
+        called_argv = run_mock.call_args[0][0]
+        self.assertIn('write(%s)' % (self.repo / 'a.txt'), called_argv)
+        self.assertIn('shell(%s:*)' % self.kuwaken_bin, called_argv)
+
+        (mdir / 'grant.json').write_text('{bad json', encoding='utf-8')
+        code, _, err, run_mock = self._run_cli_inproc(['copilot', '--repo', str(self.repo)], tty=True)
+        self.assertEqual(code, 2)
+        self.assertIn('rejected without fallback', err)
+        run_mock.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()
