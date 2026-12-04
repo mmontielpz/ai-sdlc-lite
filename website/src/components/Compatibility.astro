@@ -20,7 +20,7 @@ const part = Astro.props.part;
 )}
 {part === 'platforms' && (
   <dl class="facts not-content">
-    <div><dt>Linux</dt><dd>Tested: the automated suite runs on Ubuntu 24.04 with Python {python.join(' and ')}.</dd></div>
+    <div><dt>Linux</dt><dd>Tested: every ordinary automated suite on Ubuntu 24.04 runs with Python {python.primary}. Python {python.compatibility} is the declared compatibility target and runs when the workflow selector requires it.</dd></div>
     <div><dt>Git</dt><dd>Required. The verifier compares a report with what the repository records.</dd></div>
     <div><dt>macOS</dt><dd>Not tested.</dd></div>
     <div><dt>Windows</dt><dd>Not tested. A run under WSL counts as Linux only.</dd></div>

@@ -1,11 +1,25 @@
 name: CI
 
+# kuwaken-ci-python:
+#   primary: "3.14"
+#   compatibility: "3.9"
+# The website reads this record and rejects it unless it matches the
+# deterministic job interpreters below. primary is mandatory. compatibility
+# runs only when py39-classify selects it.
+
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: '17 16 * * 1'
   workflow_dispatch:
+    inputs:
+      certify:
+        description: Run full Python 3.9 certification for this exact SHA
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,14 +29,93 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deterministic:
-    name: deterministic (${{ matrix.python }})
+  py39-classify:
+    name: py39-classify
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ['3.14', '3.9']   # 3.9 stays while pyproject.toml claims it
+    outputs:
+      py39: ${{ steps.decision.outputs.py39 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Classify Python 3.9 obligation
+        id: decision
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          CERTIFY: ${{ github.event_name == 'workflow_dispatch' && inputs.certify == true && 'true' || 'false' }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          python -B - <<'PY'
+          import os
+          import subprocess
+          import sys
+
+          event = os.environ.get('EVENT', '')
+          ref = os.environ.get('REF', '')
+          certify = os.environ.get('CERTIFY', '')
+          base = os.environ.get('BASE_SHA', '')
+          out_path = os.environ['GITHUB_OUTPUT']
+
+          def emit(mode):
+              if mode not in ('run', 'omit'):
+                  sys.exit(1)
+              with open(out_path, 'a', encoding='utf-8') as handle:
+                  handle.write('py39=%s\n' % mode)
+              print('py39=%s' % mode)
+              sys.exit(0)
+
+          if event == 'schedule' or certify == 'true' or ref.startswith('refs/tags/'):
+              emit('run')
+          if not base or base == ('0' * 40):
+              emit('run')
+          diff = subprocess.run(
+              ['git', 'diff', '--name-only', '--no-renames', base, 'HEAD'],
+              text=True, capture_output=True)
+          if diff.returncode != 0:
+              emit('run')
+
+          manifests = {
+              'pyproject.toml', 'setup.py', 'setup.cfg', 'Pipfile', 'poetry.lock',
+              'package.json', 'package-lock.json', 'requirements.txt', 'requirements-dev.txt',
+          }
+          governance = {
+              'AGENTS.md', 'CLAUDE.md', 'WORKFLOW.md', 'RESULT_CONTRACT.md', 'SECURITY.md',
+              'QUALIFICATION.md', 'QUALIFICATION_MATRIX.md', 'CONTRIBUTING.md',
+              'ARCHITECTURE.md', 'VISION.md', 'SKILL.md',
+          }
+          prefixes = (
+              '.github/', '.agents/', 'scripts/', 'tests/', 'docs/release/', 'docs/product/',
+          )
+
+          def sensitive(path):
+              name = path.rsplit('/', 1)[-1]
+              if path.endswith(('.py', '.sh', '.bash')):
+                  return True
+              if name in manifests or name.startswith('requirements'):
+                  return True
+              if name in governance:
+                  return True
+              return path.startswith(prefixes)
+
+          def allowed(path):
+              if sensitive(path):
+                  return False
+              return path.startswith('website/') or path.endswith('.md')
+
+          paths = [line for line in diff.stdout.splitlines() if line]
+          if paths and all(allowed(path) for path in paths):
+              emit('omit')
+          emit('run')
+          PY
+  deterministic-314:
+    name: deterministic (3.14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     env:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
@@ -32,7 +125,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: ${{ matrix.python }}
+          python-version: '3.14'
       - name: Ensure wheel build prerequisites
         run: python -m pip install --quiet setuptools
       - name: Deterministic suite and explicit skip policy
@@ -42,7 +135,28 @@ jobs:
           import os
           import pathlib
           import shutil
+          import time
           import unittest
+
+          class ModuleTimingResult(unittest.TextTestResult):
+              # One clock per test around the existing result callbacks. setUp and tearDown stay inside that interval.
+              def __init__(self, *args, **kwargs):
+                  super().__init__(*args, **kwargs)
+                  self._t0 = {}
+                  self.module_seconds = {}
+
+              def startTest(self, test):
+                  self._t0[id(test)] = time.monotonic()
+                  super().startTest(test)
+
+              def stopTest(self, test):
+                  try:
+                      super().stopTest(test)
+                  finally:
+                      started = self._t0.pop(id(test), None)
+                      if started is not None:
+                          module = test.id().split('.')[0]
+                          self.module_seconds[module] = self.module_seconds.get(module, 0.0) + (time.monotonic() - started)
 
           # No native-agent installation/authentication or inference in this job.
           if shutil.which('copilot') or os.environ.get('UPDATE_GOLDEN'):
@@ -88,7 +202,7 @@ jobs:
           extra = sorted(set(counts) - expected_modules)
           if extra:
               print('NOTICE: modules not in expected_modules (consider adding): ' + ', '.join(extra))
-          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          result = unittest.TextTestRunner(verbosity=2, resultclass=ModuleTimingResult).run(suite)
           skipped = {test.id() for test, reason in result.skipped}
           problems = []
           if not result.wasSuccessful():
@@ -101,6 +215,14 @@ jobs:
               problems.append('unexpected skip set: %s' % sorted(skipped ^ expected_skips))
           print('Discovered=%d Run=%d Skipped=%d Modules=%d' % (len(cases), result.testsRun, len(skipped), len(counts)))
           print('Native runtime qualification: NOT_RUN')
+          print('MODULE_PROFILE_BEGIN')
+          for name in sorted(counts):
+              if name not in result.module_seconds:
+                  problems.append('module without monotonic timing: ' + name)
+              print('MODULE_SECONDS %s %.6f' % (name, result.module_seconds.get(name, 0.0)))
+          print('MODULE_PROFILE_END')
+          slowest = sorted(counts, key=lambda name: (-result.module_seconds.get(name, 0.0), name))
+          print('SLOWEST ' + ', '.join('%s=%.3fs' % (name, result.module_seconds.get(name, 0.0)) for name in slowest[:10]))
           if problems:
               raise SystemExit('; '.join(problems))
           PY
@@ -122,12 +244,214 @@ jobs:
           else
             git show --format= --check HEAD
           fi
+      - name: Bind certification to this exact SHA
+        if: github.event_name == 'workflow_dispatch' && inputs.certify == true
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "compatibility_certification=full"
+          echo "candidate_sha=$(git rev-parse HEAD)"
       - name: Preserve checkout and golden fixtures
         if: always()
         run: |
           git diff --exit-code
           git diff --cached --exit-code
           test -z "$(git ls-files --others --exclude-standard)"
+
+  py39-suite:
+    name: deterministic (3.9)
+    needs: py39-classify
+    if: always() && needs.py39-classify.result != 'cancelled' && needs.py39-classify.outputs.py39 != 'omit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.9'
+      - name: Ensure wheel build prerequisites
+        run: python -m pip install --quiet setuptools
+      - name: Deterministic suite and explicit skip policy
+        run: |
+          python -B - <<'PY'
+          import collections
+          import os
+          import pathlib
+          import shutil
+          import time
+          import unittest
+
+          class ModuleTimingResult(unittest.TextTestResult):
+              # One clock per test around the existing result callbacks. setUp and tearDown stay inside that interval.
+              def __init__(self, *args, **kwargs):
+                  super().__init__(*args, **kwargs)
+                  self._t0 = {}
+                  self.module_seconds = {}
+
+              def startTest(self, test):
+                  self._t0[id(test)] = time.monotonic()
+                  super().startTest(test)
+
+              def stopTest(self, test):
+                  try:
+                      super().stopTest(test)
+                  finally:
+                      started = self._t0.pop(id(test), None)
+                      if started is not None:
+                          module = test.id().split('.')[0]
+                          self.module_seconds[module] = self.module_seconds.get(module, 0.0) + (time.monotonic() - started)
+
+          # No native-agent installation/authentication or inference in this job.
+          if shutil.which('copilot') or os.environ.get('UPDATE_GOLDEN'):
+              raise SystemExit('Copilot must be absent and UPDATE_GOLDEN unset')
+          expected_skips = {
+              'test_install_skill.InstallerTests.test_native_cli_discovery_and_rollback',
+              'test_install_skill.InstallerTests.test_native_cli_recognizes_isolated_sandbox_settings',
+          }
+          # Deleting or renaming a test module must be a reviewed change to this list.
+          # New modules need not be listed; they are reported below and must still pass.
+          expected_modules = {
+              'test_adapter_contract', 'test_autonomous_governance_dev3', 'test_cli', 'test_codex_adapter',
+              'test_controlled_autonomy',
+              'test_delivery', 'test_delivery_execute_cli', 'test_delivery_executor',
+              'test_delivery_native_integration', 'test_delivery_recover_cli', 'test_delivery_reporting',
+              'test_distribution', 'test_experience_cli', 'test_experience_events',
+              'test_experience_journal', 'test_experience_record', 'test_experience_record_verify',
+              'test_first_five_minutes', 'test_godot_adapter', 'test_init', 'test_init_claude_target',
+              'test_init_journal', 'test_init_task_targets', 'test_install_skill',
+              'test_installer_recovery', 'test_micro_cycles', 'test_native_git', 'test_result_template',
+              'test_verify_contract', 'test_verify_foundation', 'test_verify_scope', 'test_verify_summary',
+          }
+
+          def walk(items):
+              for item in items:
+                  if isinstance(item, unittest.TestSuite):
+                      yield from walk(item)
+                  else:
+                      yield item
+
+          suite = unittest.defaultTestLoader.discover('tests')
+          cases = list(walk(suite))
+          if not cases:
+              raise SystemExit('No tests discovered')
+          counts = collections.Counter(case.id().split('.')[0] for case in cases)
+          missing = sorted(expected_modules - set(counts))
+          if missing:
+              raise SystemExit('Expected test modules contributing no tests: ' + ', '.join(missing))
+          on_disk = {path.stem for path in pathlib.Path('tests').glob('test_*.py')}
+          silent = sorted(on_disk - set(counts))
+          if silent:
+              raise SystemExit('Test modules on disk contributing no tests: ' + ', '.join(silent))
+          extra = sorted(set(counts) - expected_modules)
+          if extra:
+              print('NOTICE: modules not in expected_modules (consider adding): ' + ', '.join(extra))
+          result = unittest.TextTestRunner(verbosity=2, resultclass=ModuleTimingResult).run(suite)
+          skipped = {test.id() for test, reason in result.skipped}
+          problems = []
+          if not result.wasSuccessful():
+              problems.append('failures, errors or unexpected successes')
+          if result.testsRun != len(cases):
+              problems.append('ran %d of %d discovered tests' % (result.testsRun, len(cases)))
+          if result.expectedFailures:
+              problems.append('expected failures are not allowed')
+          if skipped != expected_skips:
+              problems.append('unexpected skip set: %s' % sorted(skipped ^ expected_skips))
+          print('Discovered=%d Run=%d Skipped=%d Modules=%d' % (len(cases), result.testsRun, len(skipped), len(counts)))
+          print('Native runtime qualification: NOT_RUN')
+          print('MODULE_PROFILE_BEGIN')
+          for name in sorted(counts):
+              if name not in result.module_seconds:
+                  problems.append('module without monotonic timing: ' + name)
+              print('MODULE_SECONDS %s %.6f' % (name, result.module_seconds.get(name, 0.0)))
+          print('MODULE_PROFILE_END')
+          slowest = sorted(counts, key=lambda name: (-result.module_seconds.get(name, 0.0), name))
+          print('SLOWEST ' + ', '.join('%s=%.3fs' % (name, result.module_seconds.get(name, 0.0)) for name in slowest[:10]))
+          if problems:
+              raise SystemExit('; '.join(problems))
+          PY
+      - name: Codex declaration validator (runtime NOT_RUN)
+        run: >-
+          python -B adapters/agents/codex/validate_adapter.py
+          --config adapters/agents/codex/examples/declaration.json --project .
+      - name: Godot declaration validator (runtime NOT_RUN)
+        run: >-
+          python -B adapters/godot/validate_adapter.py
+          --config adapters/godot/examples/disposable-sample/godot-adapter.json
+          --project adapters/godot/examples/disposable-sample
+      - name: Whitespace across event change range
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+            git diff --check "$BASE_SHA" HEAD
+          else
+            git show --format= --check HEAD
+          fi
+      - name: Bind certification to this exact SHA
+        if: github.event_name == 'workflow_dispatch' && inputs.certify == true
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "compatibility_certification=full"
+          echo "candidate_sha=$(git rev-parse HEAD)"
+      - name: Preserve checkout and golden fixtures
+        if: always()
+        run: |
+          git diff --exit-code
+          git diff --cached --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
+
+  py39-accept:
+    name: py39-accept
+    needs: py39-classify
+    if: needs.py39-classify.result == 'success' && needs.py39-classify.outputs.py39 == 'omit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Explicit Python 3.9 omission
+        env:
+          PY39: ${{ needs.py39-classify.outputs.py39 }}
+        run: |
+          set -euo pipefail
+          test "$PY39" = omit
+          echo "py39_suite=not_executed"
+          echo "py39_acceptance=explicit_omit"
+
+  deterministic:
+    name: deterministic
+    needs: [deterministic-314, py39-classify, py39-suite, py39-accept]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Aggregate Python compatibility evidence
+        env:
+          PY314: ${{ needs.deterministic-314.result }}
+          CLASSIFY: ${{ needs.py39-classify.result }}
+          PY39: ${{ needs.py39-classify.outputs.py39 }}
+          SUITE: ${{ needs.py39-suite.result }}
+          ACCEPT: ${{ needs.py39-accept.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$PY314" != success ]]; then
+            echo "python 3.14 did not succeed: $PY314"
+            exit 1
+          fi
+          if [[ "$CLASSIFY" == success && "$PY39" == omit && "$SUITE" == skipped && "$ACCEPT" == success ]]; then
+            echo "py39_acceptance=explicit_omit"
+            exit 0
+          fi
+          if [[ "$CLASSIFY" == success && "$PY39" == run && "$SUITE" == success && "$ACCEPT" == skipped ]]; then
+            echo "py39_suite=executed"
+            exit 0
+          fi
+          echo "inconsistent py39 evidence classify=$CLASSIFY py39=$PY39 suite=$SUITE accept=$ACCEPT"
+          exit 1
 
   distribution:
     name: distribution builder (${{ matrix.builder }})
@@ -229,21 +553,18 @@ jobs:
           path: ${{ runner.temp }}/distribution/
           if-no-files-found: error
 
-  website:
-    name: website
+  website-classify:
+    name: website-classify
     runs-on: ubuntu-24.04
-    container:
-      # Official Playwright 1.65.1 Ubuntu 24.04 image with preinstalled Chromium, Firefox, WebKit, and OS deps.
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-      options: --ipc=host
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.changes.outputs.relevant }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
-      # The job always runs, so the required gate always gets a result. Node work happens only when the site or a
-      # file it reads or links to changed. An unknown base runs everything; a failing diff fails the job.
+      # Same predicate as before. Unknown base stays relevant. A failing diff fails the job.
       - name: Detect website-relevant changes
         id: changes
         shell: bash
@@ -259,24 +580,100 @@ jobs:
               relevant=false
             fi
           fi
+          case "$relevant" in true|false) ;; *) exit 1 ;; esac
           echo "relevant=$relevant" | tee -a "$GITHUB_OUTPUT"
+
+  website-checks:
+    name: website-checks
+    needs: website-classify
+    if: needs.website-classify.result == 'success' && needs.website-classify.outputs.relevant == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      # Official Playwright 1.65.1 Ubuntu 24.04 image with preinstalled Chromium, Firefox, WebKit, and OS deps.
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      options: --ipc=host
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require the same relevant decision inside the container
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EXPECTED: ${{ needs.website-classify.outputs.relevant }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$PWD"
+          relevant=true
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+            changed=$(git diff --name-only --no-renames "$BASE_SHA" HEAD)
+            if ! grep -qE '^(website/|\.agents/skills/kuwaken/references/|docs/(QUICKSTART|PUBLIC_ROADMAP)\.md$|docs/research/|examples/|adapters/|scripts/verify_scope\.py$|(README|WORKFLOW|VISION|ARCHITECTURE|RESULT_CONTRACT|SECURITY|QUALIFICATION|QUALIFICATION_MATRIX|CONTRIBUTING)\.md$|LICENSE$|pyproject\.toml$|\.github/workflows/(ci|pages)\.yml$)' <<<"$changed"; then
+              relevant=false
+            fi
+          fi
+          test "$relevant" = true
+          test "$EXPECTED" = true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.changes.outputs.relevant == 'true'
         with:
           node-version-file: website/.nvmrc
           cache: 'npm'
           cache-dependency-path: website/package-lock.json
       - name: Locked install
-        if: steps.changes.outputs.relevant == 'true'
         working-directory: website
         run: npm ci --no-audit --no-fund
       - name: Build, links, claims, HTML, accessibility and responsive checks
-        if: steps.changes.outputs.relevant == 'true'
         working-directory: website
         env:
           # Official Playwright container workaround so Firefox launches when $HOME is mounted from the host runner.
           HOME: /root
         run: npm run check
+
+  website-accept:
+    name: website-accept
+    needs: website-classify
+    if: needs.website-classify.result == 'success' && needs.website-classify.outputs.relevant == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Explicit acceptance without a Playwright container
+        env:
+          RELEVANT: ${{ needs.website-classify.outputs.relevant }}
+        run: |
+          set -euo pipefail
+          test "$RELEVANT" = false
+          echo "website_container=not_initialized"
+          echo "website_relevant=false"
+          echo "website_acceptance=explicit_success"
+
+  website:
+    name: website
+    needs: [website-classify, website-checks, website-accept]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Aggregate an explicit website acceptance result
+        env:
+          CLASSIFY: ${{ needs.website-classify.result }}
+          RELEVANT: ${{ needs.website-classify.outputs.relevant }}
+          CHECKS: ${{ needs.website-checks.result }}
+          ACCEPT: ${{ needs.website-accept.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$CLASSIFY" != success ]]; then
+            echo "website classification did not succeed: $CLASSIFY"
+            exit 1
+          fi
+          if [[ "$RELEVANT" == true && "$CHECKS" == success && "$ACCEPT" == skipped ]]; then
+            echo "website_container=initialized website_acceptance=explicit_success"
+          elif [[ "$RELEVANT" == false && "$CHECKS" == skipped && "$ACCEPT" == success ]]; then
+            echo "website_container=not_initialized website_acceptance=explicit_success"
+          else
+            echo "inconsistent website evidence relevant=$RELEVANT checks=$CHECKS accept=$ACCEPT"
+            exit 1
+          fi
 
   ci-gate:
     name: ci-gate
