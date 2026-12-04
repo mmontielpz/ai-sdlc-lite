@@ -309,6 +309,13 @@ class VersionAndSkillTests(unittest.TestCase):
         self.assertIn('pip wheel --no-build-isolation --no-deps', guide)
         self.assertIn('pip install --no-index --no-deps', guide)
 
+    def test_quickstart_documents_the_same_version_skill_remedy(self):
+        guide = (ROOT / 'docs' / 'QUICKSTART.md').read_text(encoding='utf-8')
+        section = guide.split('\n### Existing installations\n', 1)[1].split('\n### ', 1)[0]
+        for needle in ('installation_version_conflict', '--target claude-code --uninstall', '`--apply`', '`--check`',
+                       '--target agents', 'installation_content_conflict', 'installation_inventory_conflict'):
+            self.assertIn(needle, section)
+
     def test_skill_install_guidance_does_not_depend_on_unbundled_files(self):
         content, _ = installer.bundle_content()
         skill = content['SKILL.md'].decode('utf-8')
