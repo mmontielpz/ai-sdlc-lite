@@ -24,7 +24,13 @@ The [release gates](product/RELEASE_GATES_RECONCILED.md) apply unchanged, includ
 
 ## Current milestone sequence
 
-`M00` DX Excellence, `M01` Foundation Audit, `M02` Distribution Provenance and `M03-01` Capability Preflight are closed within their recorded scope. Remaining work: `M03-02` Automatic Evidence & Measurement, `M03-03` Autonomous Delivery & Recovery, `M03-04` Progressive Governance & Permissions, `M04` Zero-friction Onboarding & Migration, `M05` Universal Provider Qualification, `M06` Qualified Alpha Release (not authorized), `M07` KARASU Integration (on hold), `M08` Multi-domain Ecosystem Validation and `M09` Scientific Research & Optimization. The [project roadmap](../ROADMAP.md#canonical-milestone-sequence-m00m09-owner-ratified-2026-12-03-aligned-by-kuwaken-strategic-alignment-001) lists states and capabilities. Target domains beyond software, such as machine learning, research software and robotics, are directions, not qualified support.
+Closed within their recorded scope: `M00` DX Excellence, `M01` Foundation Audit, `M02` Distribution Provenance, `M03-01` Capability Preflight, `M03-03` Autonomous Delivery & Recovery and Adaptive CI, `M04` Installation & Developer Experience and `M04-C` Resumable Engineering Lifecycle. `M03-04` Governance, Harness & Branching is closed partially. `M03-02` Automatic Evidence & Measurement is merged; this page records no closure for it.
+
+Open: `M04-B` Technical Debt & Repository Consolidation and `M04-D` Token & Resource Efficiency.
+
+Not started or not authorized: `M05` Multi-Provider Hardening and Qualification, `M06` Security, Release Readiness and Qualified Alpha (not authorized), `M07` KARASU Integration (on hold), `M08` Multi-Domain Validation and Benchmarking (proposed), `M09` Community Launch (proposed) and `M10` Scientific Publication (proposed).
+
+The [project roadmap](../ROADMAP.md#canonical-milestone-sequence-m00m09-owner-ratified-2026-12-03-aligned-by-kuwaken-strategic-alignment-001) keeps horizons and capabilities; its milestone table may lag this list.
 
 ## Research directions
 

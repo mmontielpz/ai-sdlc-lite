@@ -1,9 +1,19 @@
 name: Publish website
 
 # Manual only: merging never publishes. Needs GitHub Pages enabled with "GitHub Actions" as its source.
+# Each run names exactly one basis: a published release tag on main, or an owner-declared correction reason.
 # Publishing the website is not a framework release or qualification.
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published release tag to publish (leave empty for a correction)
+        type: string
+        default: ''
+      correction_reason:
+        description: Owner-declared reason to publish main outside a release (leave empty for a release)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -13,7 +23,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  authorize:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.basis.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require exactly one publication basis
+        id: basis
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          MAIN_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          CORRECTION_REASON: ${{ inputs.correction_reason }}
+        run: |
+          set -euo pipefail
+          refuse() { echo "publication refused: $1"; exit 1; }
+          reason="${CORRECTION_REASON//[[:space:]]/}"
+          if [[ -n "$RELEASE_TAG" && -n "$reason" ]] || [[ -z "$RELEASE_TAG" && -z "$reason" ]]; then
+            refuse "give exactly one of release_tag or correction_reason"
+          fi
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$ ]] || refuse "unsupported tag name"
+            release=$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" --jq '[.draft, .tag_name] | @tsv') || refuse "no published release"
+            [[ "$release" == "false"$'\t'"$RELEASE_TAG" ]] || refuse "release is a draft or does not match"
+            sha=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}") || refuse "unknown tag"
+            git merge-base --is-ancestor "$sha" "$MAIN_SHA" || refuse "release commit is not on main"
+            basis="release $RELEASE_TAG"
+          else
+            sha="$MAIN_SHA"
+            basis="correction declared by the dispatcher: $CORRECTION_REASON"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          printf 'Publication source %s (%s)\n' "$sha" "$basis" | tee -a "$GITHUB_STEP_SUMMARY"
+
   build:
+    needs: authorize
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     container:
@@ -28,6 +80,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ needs.authorize.outputs.sha }}
           persist-credentials: false
       - name: Register workspace as Git safe.directory
         working-directory: .
@@ -41,7 +94,8 @@ jobs:
       - name: Build and check exactly what will be published
         env:
           HOME: /root
-        run: npm run check
+          SOURCE_SHA: ${{ needs.authorize.outputs.sha }}
+        run: GITHUB_SHA="$SOURCE_SHA" npm run check
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: website/dist

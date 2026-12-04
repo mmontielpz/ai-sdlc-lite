@@ -24,9 +24,15 @@ Replace `<reviewed-commit>` with the commit you reviewed. The clone and any miss
 
 <CodeBlock code={codeBlock('docs/QUICKSTART.md', '1. Install', 1)} />
 
+## Record the reviewed digest
+
+Take the digest from the reviewed artifact record, not from the file you are about to install. Before installing, write `reviewed-requirements.txt` with one line, replacing `/path/to` with the wheel's directory and `<recorded-digest>` with that digest.
+
+<CodeBlock code={codeBlock('docs/QUICKSTART.md', '1. Install', 3)} />
+
 ## Install
 
-Install offline in a Python 3.9+ virtual environment on the tested Linux platform. Replace `/path/to` with the wheel's directory.
+Install offline in a Python 3.9+ virtual environment on the tested Linux platform, from the directory holding `reviewed-requirements.txt`. Pip refuses a missing or different digest.
 
 <CodeBlock code={codeBlock('docs/QUICKSTART.md', '1. Install', 2)} />
 

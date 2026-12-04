@@ -48,70 +48,7 @@ jobs:
           REF: ${{ github.ref }}
           CERTIFY: ${{ github.event_name == 'workflow_dispatch' && inputs.certify == true && 'true' || 'false' }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          set -euo pipefail
-          python -B - <<'PY'
-          import os
-          import subprocess
-          import sys
-
-          event = os.environ.get('EVENT', '')
-          ref = os.environ.get('REF', '')
-          certify = os.environ.get('CERTIFY', '')
-          base = os.environ.get('BASE_SHA', '')
-          out_path = os.environ['GITHUB_OUTPUT']
-
-          def emit(mode):
-              if mode not in ('run', 'omit'):
-                  sys.exit(1)
-              with open(out_path, 'a', encoding='utf-8') as handle:
-                  handle.write('py39=%s\n' % mode)
-              print('py39=%s' % mode)
-              sys.exit(0)
-
-          if event == 'schedule' or certify == 'true' or ref.startswith('refs/tags/'):
-              emit('run')
-          if not base or base == ('0' * 40):
-              emit('run')
-          diff = subprocess.run(
-              ['git', 'diff', '--name-only', '--no-renames', base, 'HEAD'],
-              text=True, capture_output=True)
-          if diff.returncode != 0:
-              emit('run')
-
-          manifests = {
-              'pyproject.toml', 'setup.py', 'setup.cfg', 'Pipfile', 'poetry.lock',
-              'package.json', 'package-lock.json', 'requirements.txt', 'requirements-dev.txt',
-          }
-          governance = {
-              'AGENTS.md', 'CLAUDE.md', 'WORKFLOW.md', 'RESULT_CONTRACT.md', 'SECURITY.md',
-              'QUALIFICATION.md', 'QUALIFICATION_MATRIX.md', 'CONTRIBUTING.md',
-              'ARCHITECTURE.md', 'VISION.md', 'SKILL.md',
-          }
-          prefixes = (
-              '.github/', '.agents/', 'scripts/', 'tests/', 'docs/release/', 'docs/product/',
-          )
-
-          def sensitive(path):
-              name = path.rsplit('/', 1)[-1]
-              if path.endswith(('.py', '.sh', '.bash')):
-                  return True
-              if name in manifests or name.startswith('requirements'):
-                  return True
-              if name in governance:
-                  return True
-              return path.startswith(prefixes)
-
-          def allowed(path):
-              if sensitive(path):
-                  return False
-              return path.startswith('website/') or path.endswith('.md')
-
-          paths = [line for line in diff.stdout.splitlines() if line]
-          if paths and all(allowed(path) for path in paths):
-              emit('omit')
-          emit('run')
-          PY
+        run: python -B tests/impact.py py39
   deterministic-314:
     name: deterministic (3.14)
     runs-on: ubuntu-24.04
@@ -367,29 +304,20 @@ jobs:
     timeout-minutes: 5
     outputs:
       relevant: ${{ steps.changes.outputs.relevant }}
+      browser_candidate: ${{ steps.changes.outputs.browser_candidate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Same predicate as before. Unknown base stays relevant. A failing diff fails the job.
+      # Unknown base stays relevant. A failing diff fails the job.
       - name: Detect website-relevant changes
         id: changes
         shell: bash
         env:
+          EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          set -euo pipefail
-          git config --global --add safe.directory "$PWD"
-          relevant=true
-          if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
-            changed=$(git diff --name-only --no-renames "$BASE_SHA" HEAD)
-            if ! grep -qE '^(website/|\.agents/skills/kuwaken/references/|docs/(QUICKSTART|PUBLIC_ROADMAP)\.md$|docs/research/|examples/|adapters/|scripts/verify_scope\.py$|(README|WORKFLOW|VISION|ARCHITECTURE|RESULT_CONTRACT|SECURITY|QUALIFICATION|QUALIFICATION_MATRIX|CONTRIBUTING)\.md$|LICENSE$|pyproject\.toml$|\.github/workflows/(ci|pages)\.yml$)' <<<"$changed"; then
-              relevant=false
-            fi
-          fi
-          case "$relevant" in true|false) ;; *) exit 1 ;; esac
-          echo "relevant=$relevant" | tee -a "$GITHUB_OUTPUT"
+        run: python3 -B tests/impact.py website
 
   website-checks:
     name: website-checks
@@ -401,6 +329,10 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
       options: --ipc=host
     timeout-minutes: 15
+    outputs:
+      browser: ${{ steps.disposition.outputs.browser }}
+      base_digest: ${{ steps.equivalence.outputs.base_digest }}
+      head_digest: ${{ steps.equivalence.outputs.head_digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -417,7 +349,7 @@ jobs:
           relevant=true
           if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
             changed=$(git diff --name-only --no-renames "$BASE_SHA" HEAD)
-            if ! grep -qE '^(website/|\.agents/skills/kuwaken/references/|docs/(QUICKSTART|PUBLIC_ROADMAP)\.md$|docs/research/|examples/|adapters/|scripts/verify_scope\.py$|(README|WORKFLOW|VISION|ARCHITECTURE|RESULT_CONTRACT|SECURITY|QUALIFICATION|QUALIFICATION_MATRIX|CONTRIBUTING)\.md$|LICENSE$|pyproject\.toml$|\.github/workflows/(ci|pages)\.yml$)' <<<"$changed"; then
+            if ! grep -qE '^(website/|\.agents/skills/kuwaken/references/|docs/(QUICKSTART|PUBLIC_ROADMAP)\.md$|docs/research/|examples/|adapters/|scripts/verify_scope\.py$|tests/impact\.py$|(README|WORKFLOW|VISION|ARCHITECTURE|RESULT_CONTRACT|SECURITY|QUALIFICATION|QUALIFICATION_MATRIX|CONTRIBUTING)\.md$|LICENSE$|pyproject\.toml$|\.github/workflows/(ci|pages)\.yml$)' <<<"$changed"; then
               relevant=false
             fi
           fi
@@ -431,12 +363,83 @@ jobs:
       - name: Locked install
         working-directory: website
         run: npm ci --no-audit --no-fund
-      - name: Build, links, claims, HTML, accessibility and responsive checks
+      - name: Build, links, claims and HTML checks
+        working-directory: website
+        env:
+          HOME: /root
+        run: npm run build && npm run check:static && npm run check:html
+      # The browser checks read only website/ and serve the built output. They are omitted only on a pull request
+      # outside website/, .github/ and the classifier, when two head builds and the base build are byte-identical.
+      # The revision the pages print is fixed for the comparison. Anything uncertain runs the browser checks.
+      - name: Decide whether the browser result can change
+        id: equivalence
+        shell: bash
+        env:
+          CANDIDATE: ${{ needs.website-classify.outputs.browser_candidate }}
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set +e
+          set -uo pipefail
+          decide() { echo "browser=$1" >> "$GITHUB_OUTPUT"; echo "browser=$1 reason=$2"; exit 0; }
+          [[ "$CANDIDATE" == true && "$EVENT" == pull_request && -n "$BASE_SHA" ]] || decide run not-a-candidate
+          changed=$(git diff --name-only --no-renames "$BASE_SHA" HEAD) || decide run diff-failed
+          [[ -n "$changed" ]] || decide run empty-diff
+          grep -qE '^(website/|\.github/|tests/impact\.py$)' <<<"$changed" && decide run guarded-path
+          git diff --quiet HEAD -- || decide run modified-checkout
+          head=$(git rev-parse HEAD) || decide run unknown-head
+          work=$(mktemp -d) || decide run no-workspace
+          mv website/dist "$work/served" || decide run no-served-build
+          build() {
+            git checkout --quiet --force --detach "$1" &&
+              rm -rf website/dist website/.astro website/node_modules/.astro website/node_modules/.vite &&
+              (cd website && HOME=/root GITHUB_SHA=0000000000000000000000000000000000000000 npm run build > "$work/$2.log" 2>&1) &&
+              [[ -z "$(find website/dist ! -type f ! -type d)" ]] &&
+              (cd website/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) > "$work/$2.manifest" &&
+              [[ -s "$work/$2.manifest" ]]
+          }
+          built=false
+          build "$head" first && build "$head" second && build "$BASE_SHA" base && built=true
+          # The checkout and the build the browser checks serve must be restored exactly, or the job fails.
+          git checkout --quiet --force --detach "$head" || exit 1
+          rm -rf website/dist || exit 1
+          mv "$work/served" website/dist || exit 1
+          [[ "$built" == true ]] || decide run build-failed
+          cmp -s "$work/first.manifest" "$work/second.manifest" || decide run nondeterministic-build
+          head_digest=$(sha256sum < "$work/first.manifest" | cut -d' ' -f1)
+          base_digest=$(sha256sum < "$work/base.manifest" | cut -d' ' -f1)
+          echo "base=$BASE_SHA base_digest=$base_digest head=$head head_digest=$head_digest"
+          if ! cmp -s "$work/first.manifest" "$work/base.manifest"; then
+            diff "$work/base.manifest" "$work/first.manifest" | head -20
+            decide run output-differs
+          fi
+          echo "base_digest=$base_digest" >> "$GITHUB_OUTPUT"
+          echo "head_digest=$head_digest" >> "$GITHUB_OUTPUT"
+          decide omitted-equivalent identical-output
+      - name: Browser, accessibility and responsive checks
+        id: browser
+        if: steps.equivalence.outputs.browser != 'omitted-equivalent'
         working-directory: website
         env:
           # Official Playwright container workaround so Firefox launches when $HOME is mounted from the host runner.
           HOME: /root
-        run: npm run check
+        run: npm run check:browser
+      - name: Record the browser disposition
+        id: disposition
+        shell: bash
+        env:
+          DECIDED: ${{ steps.equivalence.outputs.browser }}
+          BROWSER: ${{ steps.browser.outcome }}
+        run: |
+          set -euo pipefail
+          if [[ "$DECIDED" == omitted-equivalent && "$BROWSER" == skipped ]]; then
+            echo "browser=omitted-equivalent" | tee -a "$GITHUB_OUTPUT"
+          elif [[ "$DECIDED" == run && "$BROWSER" == success ]]; then
+            echo "browser=ran" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "inconsistent browser evidence decided=$DECIDED outcome=$BROWSER"
+            exit 1
+          fi
 
   website-accept:
     name: website-accept
@@ -461,9 +464,17 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      browser: ${{ steps.aggregate.outputs.browser }}
     steps:
       - name: Aggregate an explicit website acceptance result
+        id: aggregate
         env:
+          EVENT: ${{ github.event_name }}
+          CANDIDATE: ${{ needs.website-classify.outputs.browser_candidate }}
+          BROWSER: ${{ needs.website-checks.outputs.browser }}
+          BASE_DIGEST: ${{ needs.website-checks.outputs.base_digest }}
+          HEAD_DIGEST: ${{ needs.website-checks.outputs.head_digest }}
           CLASSIFY: ${{ needs.website-classify.result }}
           RELEVANT: ${{ needs.website-classify.outputs.relevant }}
           CHECKS: ${{ needs.website-checks.result }}
@@ -474,10 +485,17 @@ jobs:
             echo "website classification did not succeed: $CLASSIFY"
             exit 1
           fi
-          if [[ "$RELEVANT" == true && "$CHECKS" == success && "$ACCEPT" == skipped ]]; then
+          if [[ "$RELEVANT" == true && "$CHECKS" == success && "$ACCEPT" == skipped && "$BROWSER" == ran ]]; then
             echo "website_container=initialized website_acceptance=explicit_success"
-          elif [[ "$RELEVANT" == false && "$CHECKS" == skipped && "$ACCEPT" == success ]]; then
+            echo "browser=ran" | tee -a "$GITHUB_OUTPUT"
+          elif [[ "$RELEVANT" == true && "$CHECKS" == success && "$ACCEPT" == skipped && "$BROWSER" == omitted-equivalent \
+                  && "$EVENT" == pull_request && "$CANDIDATE" == true && "$BASE_DIGEST" =~ ^[0-9a-f]{64}$ \
+                  && "$BASE_DIGEST" == "$HEAD_DIGEST" ]]; then
+            echo "website_container=initialized website_acceptance=explicit_success output_digest=$HEAD_DIGEST"
+            echo "browser=omitted-equivalent" | tee -a "$GITHUB_OUTPUT"
+          elif [[ "$RELEVANT" == false && "$CHECKS" == skipped && "$ACCEPT" == success && -z "$BROWSER" ]]; then
             echo "website_container=not_initialized website_acceptance=explicit_success"
+            echo "browser=not-relevant" | tee -a "$GITHUB_OUTPUT"
           else
             echo "inconsistent website evidence relevant=$RELEVANT checks=$CHECKS accept=$ACCEPT"
             exit 1
@@ -493,9 +511,23 @@ jobs:
       TESTS: ${{ needs.deterministic.result }}
       WEBSITE: ${{ needs.website.result }}
       DISTRIBUTION: ${{ needs.distribution.result }}
+      WEBSITE_BROWSER: ${{ needs.website.outputs.browser }}
+      EVENT: ${{ github.event_name }}
     steps:
       - name: Single stable required check
-        run: test "$TESTS" = success && test "$WEBSITE" = success && test "$DISTRIBUTION" = success
+        shell: bash
+        run: |
+          set -euo pipefail
+          # One command per line: under set -e a failure inside an && chain would not stop the step.
+          test "$TESTS" = success
+          test "$WEBSITE" = success
+          test "$DISTRIBUTION" = success
+          case "$WEBSITE_BROWSER" in
+            ran|not-relevant) ;;
+            omitted-equivalent) test "$EVENT" = pull_request ;;
+            *) echo "unauthorized browser disposition: $WEBSITE_BROWSER"; exit 1 ;;
+          esac
+          echo "website_browser=$WEBSITE_BROWSER"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: distribution-*-${{ github.run_attempt }}
