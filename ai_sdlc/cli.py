@@ -488,6 +488,9 @@ def main(argv=None):
     if command == 'delivery':
         from ai_sdlc import delivery
         return delivery.main(rest)
+    if command == 'mission':
+        from ai_sdlc import mission
+        return mission.main(rest)
     if command == 'result-template':
         from ai_sdlc import result_template
         return result_template.main(rest)

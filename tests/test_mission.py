@@ -1,0 +1,368 @@
+"""Gate 1 mission grants over the native delivery path. Disposable repositories and the hosted double only."""
+import copy
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_delivery_native_integration as fx  # noqa: E402  (module import: its cases are not collected twice)
+
+from ai_sdlc import delivery as d  # noqa: E402
+from ai_sdlc import mission as m  # noqa: E402
+from ai_sdlc import native_git as ng  # noqa: E402
+
+OPERATIONS = ['stage', 'commit', 'push', 'pull_request']
+# One fresh interpreter per invocation; only the hosted double's state is carried between them.
+CHILD = """
+import io, json, os, sys
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+sys.path[:0] = [sys.argv[1], os.path.join(sys.argv[1], 'tests')]
+import test_delivery_native_integration as fx
+from ai_sdlc import delivery as d
+spec = json.loads(Path(sys.argv[2]).read_text())
+host = fx.HostedDouble(Path(spec['repo']), spec['request'])
+for key, value in spec['host'].items():
+    setattr(host, key, value)
+out = io.StringIO()
+with patch('ai_sdlc.delivery_native.NativeRemote', return_value=host), patch('sys.stdin', io.StringIO()), \\
+        redirect_stdout(out), redirect_stderr(io.StringIO()):
+    code = d.main(spec['argv'])
+spec['host'] = {k: getattr(host, k) for k in ('remote_head', 'pr', 'mutations')}
+spec.update(code=code, result=json.loads(out.getvalue()))
+Path(sys.argv[2]).write_text(json.dumps(spec))
+"""
+
+
+class MissionTests(unittest.TestCase):
+    git = fx.NativeCLITests.git
+    cli = fx.NativeCLITests.cli
+
+    def setUp(self):
+        fx.NativeCLITests.setUp(self)
+        self.directory = self.private / 'mission'
+        self.directory.mkdir(mode=0o700)
+
+    def envelope(self, **changes):
+        value = dict(contract=m.GRANT_CONTRACT, gate='gate1', tier='supervised', mission='Change a',
+                     repository=self.request['repository'], base_sha=self.base, branch='feature/test',
+                     pr_base='master', allowed_paths=['a.txt'], operations=list(OPERATIONS),
+                     required_checks=['ci-gate'], expires_at=int(time.time()) + 3600, attempt_limit=1,
+                     minimum_assurance='POLICY_ONLY')
+        value.update(changes)
+        return value
+
+    def capture(self, envelope=None, directory=None, answer='YES\n', tty=True, **kwargs):
+        stdin = fx.io.StringIO(answer)
+        with patch('sys.stdin', stdin), patch.object(stdin, 'isatty', return_value=tty), \
+                fx.redirect_stderr(fx.io.StringIO()):
+            return m.capture(self.repo, envelope or self.envelope(), directory or self.directory, 'Owner', **kwargs)
+
+    def deliver(self, *more, **kwargs):
+        return self.cli(*more, '--mission', str(kwargs.pop('directory', self.directory)), tty=False, **kwargs)
+
+    def entries(self, event=None):
+        lines = (self.directory / 'mission.jsonl').read_text().splitlines()
+        return [e for e in map(json.loads, lines) if event is None or e['event'] == event]
+
+    def refused(self, reason, *more, **kwargs):
+        code, result, prompts = self.deliver(*more, **kwargs)
+        self.assertEqual((code, result['reasons'], prompts), (2, [reason], ''))
+        self.assertEqual(self.host.mutations, [])
+        self.assertEqual(self.git('rev-parse', 'HEAD').strip(), self.base)
+        self.assertEqual(self.git('diff', '--cached', '--name-only'), '')
+
+    def assert_one_consumption_each(self, grant):
+        consumed = self.entries('consume')
+        self.assertEqual([e['operation'] for e in consumed], OPERATIONS)
+        self.assertEqual({e['grant_sha256'] for e in consumed}, {grant['digest']})
+        self.assertEqual([e['operation'] for e in self.entries('settled')], OPERATIONS)
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+        self.assertEqual(self.git('rev-list', '--count', 'HEAD').strip(), '2')
+
+    def test_one_grant_delivers_without_prompts_and_never_means_acceptance(self):
+        grant = self.capture()
+        code, result, prompts = self.deliver()
+        self.assertEqual((code, result['status'], result['acceptance'], prompts), (1, 'CI_PENDING', 'PENDING', ''))
+        self.assert_one_consumption_each(grant)
+        native = [json.loads(x) for x in self.journal.read_text().splitlines()]
+        self.assertEqual({e['authorization_id'] for e in native if e['event'] == 'begin'},
+                         {'grant-' + grant['digest'][:32]})
+        self.assertEqual([e['source'] for e in self.entries('settled')],
+                         ['local-journal', 'local-git', 'remote-readback', 'remote-readback'])
+        sha = result['commit_sha']
+        before = len(self.entries())
+        self.assertEqual(self.deliver('--candidate', sha)[1]['status'], 'CI_PENDING')
+        self.assertEqual(len(self.entries()), before)
+        for rows, status in (([{'name': 'ci-gate', 'bucket': 'fail'}], 'CI_FAILED'),
+                             (b'authorization unavailable\n', 'CI_UNKNOWN'),
+                             ([{'name': 'ci-gate', 'bucket': 'pass'}], 'DELIVERED')):
+            self.host.ci_rows = rows
+            self.assertEqual(self.deliver('--candidate', sha)[1]['status'], status)
+        self.assertEqual([e['ci'] for e in self.entries('observed')],
+                         ['CI_PENDING', 'CI_FAILED', 'CI_UNKNOWN', 'CI_PASS'])
+        self.host.ref_drift = True
+        self.assertEqual(self.deliver('--candidate', sha)[1]['reasons'], ['REMOTE_HEAD_CHANGED'])
+        self.assertEqual(self.entries('stop')[-1]['reason'], 'REMOTE_HEAD_CHANGED')
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+        with m.Mission(self.repo, self.directory) as held:
+            view = held.declarations()
+            self.assertEqual((view['remote'], view['acceptance'], view['assurance'], view['unsettled']),
+                             ('NOT_OBSERVED', 'PENDING', 'POLICY_ONLY', []))
+            for operation in ('merge', 'ready', 'accept'):
+                with self.assertRaisesRegex(d.Rejected, '^OPERATION_NOT_GRANTED$'):
+                    held.consume(operation, held.journal.entries[2]['plan_digest'], sha)
+
+    def test_without_a_grant_prompts_are_unchanged(self):
+        self.capture()
+        code, result, prompts = self.cli(approvals='YES\n' * 4)
+        self.assertEqual((code, prompts.count('Type YES')), (1, 4))
+        self.assertEqual(self.entries('consume'), [])
+
+    def test_capture_needs_a_terminal_confirmation_and_happens_once(self):
+        for kwargs, reason in ((dict(tty=False), 'NON_INTERACTIVE_APPROVAL_REQUIRED'),
+                               (dict(answer='y\n'), 'APPROVAL_REQUIRED')):
+            with self.assertRaisesRegex(d.Rejected, '^%s$' % reason):
+                self.capture(**kwargs)
+            self.assertEqual(list(self.directory.iterdir()), [])
+        self.refused('GRANT_MISSING')
+        self.capture()
+        with self.assertRaisesRegex(d.Rejected, '^GRANT_EXISTS$'):
+            self.capture()
+
+    def test_ungrantable_envelopes_are_never_captured(self):
+        now = int(time.time())
+        for changes, reason in ((dict(gate='gate2'), 'GRANT_GATE_MISMATCH'),
+                                (dict(operations=['merge']), 'OPERATION_NOT_GRANTABLE'),
+                                (dict(minimum_assurance='TECHNICALLY_ENFORCED'), 'ASSURANCE_UNAVAILABLE'),
+                                (dict(expires_at=now - 1), 'GRANT_EXPIRY_INVALID'),
+                                (dict(expires_at=now + m.MAX_LIFETIME + 60), 'GRANT_EXPIRY_INVALID'),
+                                (dict(allowed_paths=['../a']), 'GRANT_INVALID')):
+            with self.assertRaisesRegex(d.Rejected, '^%s$' % reason):
+                self.capture(self.envelope(**changes))
+        self.assertEqual(list(self.directory.iterdir()), [])
+
+    def test_plan_outside_the_envelope_mutates_nothing(self):
+        cases = (('GRANT_REPOSITORY_MISMATCH', dict(repository='https://github.com/o/other')),
+                 ('GRANT_BASE_MISMATCH', dict(base_sha='f' * 40)),
+                 ('GRANT_BRANCH_MISMATCH', dict(branch='feature/other')),
+                 ('GRANT_BRANCH_MISMATCH', dict(pr_base='release')),
+                 ('GRANT_PATH_OUTSIDE', dict(allowed_paths=['docs/'])),
+                 ('OPERATION_NOT_GRANTED', dict(operations=['stage', 'commit'])),
+                 ('GRANT_CHECKS_MISMATCH', dict(required_checks=[])))
+        for index, (reason, changes) in enumerate(cases):
+            directory = self.private / ('case%d' % index)
+            directory.mkdir(mode=0o700)
+            self.capture(self.envelope(**changes), directory)
+            self.refused(reason, directory=directory)
+        self.capture()
+        self.refused('GRANT_ATTEMPT_EXCEEDED', '--attempt', '2')
+
+    def test_expired_altered_relocated_or_unsafe_grant_mutates_nothing(self):
+        past = int(time.time()) - 1000
+        self.capture(self.envelope(expires_at=past + 10), clock=lambda: past)
+        self.refused('GRANT_EXPIRED')
+        shutil.rmtree(self.directory)
+        self.directory.mkdir(mode=0o700)
+        self.capture()
+        path = self.directory / 'grant.json'
+        original = path.read_bytes()
+
+        def rewrite(reseal, **changes):
+            value = dict(json.loads(original), **changes)
+            if reseal:
+                value['digest'] = d.digest({k: v for k, v in value.items() if k != 'digest'})
+            path.write_bytes(d.canonical(value))
+
+        rewrite(False, allowed_paths=['a.txt', 'b.txt'])
+        self.refused('GRANT_ALTERED')
+        rewrite(True, allowed_paths=['a.txt', 'b.txt'])
+        self.refused('GRANT_ALTERED')
+        rewrite(True, assurance='TECHNICALLY_ENFORCED')
+        self.refused('ASSURANCE_LABEL_UNPROVEN')
+        path.write_bytes(original)
+        copied = self.private / 'copied'
+        shutil.copytree(self.directory, copied)
+        copied.chmod(0o700)
+        self.refused('GRANT_RELOCATED', directory=copied)
+        path.chmod(0o640)
+        self.refused('JOURNAL_PATH_INVALID')
+        path.chmod(0o600)
+        self.directory.chmod(0o755)
+        self.refused('NATIVE_PRIVATE_JOURNAL_REQUIRED')
+        self.directory.chmod(0o700)
+        inside = self.repo / '.git' / 'mission'
+        inside.mkdir(mode=0o700)
+        self.refused('JOURNAL_INSIDE_REPOSITORY', directory=inside)
+        journal = self.directory / 'mission.jsonl'
+        journal.write_bytes(journal.read_bytes().replace(b'"expires_at":', b'"expires_at":1', 1))
+        self.refused('JOURNAL_CHAIN_BROKEN')
+
+    def test_denials_stop_and_are_recorded(self):
+        self.capture()
+        readonly = dict(self.host.gh_response('repo'), viewerPermission='READ')
+        for name, replacement, reason in (
+                ('gh_json', lambda *a: readonly, 'GH_WRITE_CAPABILITY_UNVERIFIED'),
+                ('git_transport', fx.native.d.Rejected('NATIVE_COMMAND_FAILED'), 'NATIVE_COMMAND_FAILED')):
+            with patch.object(self.host, name, side_effect=replacement):
+                self.refused(reason)
+            self.assertEqual(self.entries('stop')[-1]['reason'], reason)
+        self.assertEqual(self.entries('consume'), [])
+
+    def test_plan_cannot_be_sealed_late_or_changed(self):
+        self.capture()
+        self.git('commit', '-am', 'Change a')
+        sha = self.git('rev-parse', 'HEAD').strip()
+        code, result, _ = self.deliver('--candidate', sha)
+        self.assertEqual((code, result['reasons']), (2, ['PLAN_SEALED_AFTER_MUTATION']))
+        self.assertEqual((self.host.mutations, self.entries('sealed')), ([], []))
+        self.git('reset', '--mixed', self.base)
+        self.plan_path.write_bytes(d.canonical(d.plan(self.repo, self.request)[0]))
+        sha = self.deliver()[1]['commit_sha']
+        original = self.plan_path.read_bytes()
+        value = json.loads(original)
+        value['request']['authorization_ref'] = 'MISSION=other'
+        value['digest'] = d.digest({k: v for k, v in value.items() if k != 'digest'})
+        self.plan_path.write_bytes(d.canonical(value))
+        self.assertEqual(self.deliver('--candidate', sha)[1]['reasons'], ['PLAN_CHANGED_AFTER_SEAL'])
+        self.plan_path.write_bytes(original)
+        other = self.private / 'other.jsonl'
+        self.assertEqual(self.deliver('--candidate', sha, journal=other)[1]['reasons'], ['MISSION_JOURNAL_MISMATCH'])
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+
+    def test_spending_rules_for_consumptions(self):
+        self.capture()
+        with m.Mission(self.repo, self.directory) as held:
+            plan = json.loads(self.plan_path.read_text())
+            held.seal(plan, self.base, self.journal, True)
+            held.consume('stage', plan['digest'], self.base)
+            held.consume('stage', plan['digest'], self.base)
+            self.assertEqual(len(held.unsettled()), 1)
+            with self.assertRaisesRegex(d.Rejected, '^MISSION_OUTCOME_UNRESOLVED$'):
+                held.consume('commit', plan['digest'], self.base)
+            held.settle('stage', 'local-journal', 'applied')
+            with self.assertRaisesRegex(d.Rejected, '^MISSION_OPERATION_CONSUMED$'):
+                held.consume('stage', plan['digest'], self.base)
+            self.assertFalse(held.authorization('stage'))
+            held.consume('push', plan['digest'], 'a' * 40)
+            held.settle('push', 'remote-readback', 'a' * 40)
+            with self.assertRaisesRegex(d.Rejected, '^MISSION_CANDIDATE_CHANGED$'):
+                held.consume('pull_request', plan['digest'], 'b' * 40)
+            held.clock = lambda: held.grant['expires_at']
+            with self.assertRaisesRegex(d.Rejected, '^GRANT_EXPIRED$'):
+                held.consume('commit', plan['digest'], self.base)
+
+    def fresh(self):
+        shutil.rmtree(self.private)
+        self.tmp.cleanup()
+        self.setUp()
+
+    def test_interruption_before_the_durable_attempt_resumes_with_the_same_consumption(self):
+        for operation in OPERATIONS:
+            with self.subTest(operation=operation):
+                grant = self.capture()
+                real = m.Mission.consume
+
+                def consume(held, name, *args):
+                    real(held, name, *args)
+                    if name == operation:
+                        raise KeyboardInterrupt
+
+                with patch.object(m.Mission, 'consume', consume):
+                    self.assertEqual(self.deliver()[0], 3)
+                self.assertEqual(self.deliver()[0], 1)
+                self.assert_one_consumption_each(grant)
+                self.fresh()
+
+    def test_interruption_after_each_mutation_reconciles_without_replay(self):
+        for operation in OPERATIONS:
+            with self.subTest(operation=operation):
+                grant = self.capture()
+                if operation in ('stage', 'commit'):
+                    real = ng.Journal.append
+
+                    def append(journal, event, **kw):
+                        if event == 'end' and kw['operation_id'].endswith('-%s-a1' % operation):
+                            raise KeyboardInterrupt
+                        return real(journal, event, **kw)
+
+                    with patch.object(ng.Journal, 'append', append):
+                        self.assertEqual(self.deliver()[0], 3)
+                else:
+                    self.host.interrupt = 'push' if operation == 'push' else 'create'
+                    self.assertEqual(self.deliver()[0], 3)
+                    self.host.interrupt = None
+                self.assertEqual(self.deliver()[0], 1)
+                self.assert_one_consumption_each(grant)
+                self.fresh()
+
+    def test_unresolved_attempts_block_without_retry_or_new_consumption(self):
+        for operation, target, reason in (('stage', 'add', 'OPERATION_NOT_APPLIED'),
+                                          ('commit', 'commit', 'OPERATION_NOT_APPLIED'),
+                                          ('push', '_guarded_push', 'REMOTE_OUTCOME_AMBIGUOUS'),
+                                          ('pull_request', 'create_pr', 'REMOTE_OUTCOME_AMBIGUOUS')):
+            with self.subTest(operation=operation):
+                self.capture()
+                if operation in ('stage', 'commit'):
+                    real = ng.GitAdapter._run
+
+                    def run(adapter, *argv, **kw):
+                        if argv[0] == target:
+                            raise KeyboardInterrupt
+                        return real(adapter, *argv, **kw)
+
+                    interrupted = patch.object(ng.GitAdapter, '_run', run)
+                else:
+                    interrupted = patch.object(self.host, target, side_effect=KeyboardInterrupt)
+                with interrupted:
+                    self.assertEqual(self.deliver()[0], 3)
+                spent, written = len(self.entries('consume')), list(self.host.mutations)
+                head = self.git('rev-parse', 'HEAD')
+                for _ in range(2):
+                    code, result, _ = self.deliver()
+                    self.assertEqual((code, result['reasons']), (2, [reason]))
+                self.assertEqual((len(self.entries('consume')), self.host.mutations, self.git('rev-parse', 'HEAD')),
+                                 (spent, written, head))
+                self.assertEqual(spent, OPERATIONS.index(operation) + 1)
+                self.fresh()
+
+    def test_a_second_process_resumes_from_the_mission_directory(self):
+        grant = self.capture()
+        spec = self.private / 'process.json'
+        argv = ['execute', '--native', '--repo', str(self.repo), '--input', str(self.plan_path), '--journal',
+                str(self.journal), '--author-name', fx.IDENTITY[0], '--author-email', fx.IDENTITY[1],
+                '--mission', str(self.directory)]
+        spec.write_text(json.dumps(dict(repo=str(self.repo), request=self.request, argv=argv,
+                                        host=dict(interrupt='push'))))
+        root = str(Path(__file__).resolve().parents[1])
+
+        def run():
+            subprocess.run([sys.executable, '-B', '-c', CHILD, root, str(spec)], check=True, timeout=120)
+            return json.loads(spec.read_text())
+
+        first = run()
+        self.assertEqual((first['code'], first['host']['mutations']), (3, ['push']))
+        second = run()
+        self.assertEqual((second['code'], second['result']['status']), (1, 'CI_PENDING'))
+        self.host.mutations = second['host']['mutations']
+        self.assert_one_consumption_each(grant)
+
+    def test_command_line_status_reports_declarations_only(self):
+        self.capture()
+        out = fx.io.StringIO()
+        with fx.redirect_stdout(out):
+            self.assertEqual(m.main(['status', '--repo', str(self.repo), '--mission', str(self.directory)]), 0)
+        self.assertEqual(json.loads(out.getvalue())['remote'], 'NOT_OBSERVED')
+        with fx.redirect_stdout(fx.io.StringIO()), fx.redirect_stderr(fx.io.StringIO()):
+            self.assertEqual(m.main(['grant']), 2)
+
+
+if __name__ == '__main__':
+    unittest.main()
