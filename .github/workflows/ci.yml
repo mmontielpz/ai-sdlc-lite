@@ -42,7 +42,28 @@ jobs:
           import os
           import pathlib
           import shutil
+          import time
           import unittest
+
+          class ModuleTimingResult(unittest.TextTestResult):
+              # One clock per test around the existing result callbacks. setUp and tearDown stay inside that interval.
+              def __init__(self, *args, **kwargs):
+                  super().__init__(*args, **kwargs)
+                  self._t0 = {}
+                  self.module_seconds = {}
+
+              def startTest(self, test):
+                  self._t0[id(test)] = time.monotonic()
+                  super().startTest(test)
+
+              def stopTest(self, test):
+                  try:
+                      super().stopTest(test)
+                  finally:
+                      started = self._t0.pop(id(test), None)
+                      if started is not None:
+                          module = test.id().split('.')[0]
+                          self.module_seconds[module] = self.module_seconds.get(module, 0.0) + (time.monotonic() - started)
 
           # No native-agent installation/authentication or inference in this job.
           if shutil.which('copilot') or os.environ.get('UPDATE_GOLDEN'):
@@ -88,7 +109,7 @@ jobs:
           extra = sorted(set(counts) - expected_modules)
           if extra:
               print('NOTICE: modules not in expected_modules (consider adding): ' + ', '.join(extra))
-          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          result = unittest.TextTestRunner(verbosity=2, resultclass=ModuleTimingResult).run(suite)
           skipped = {test.id() for test, reason in result.skipped}
           problems = []
           if not result.wasSuccessful():
@@ -101,6 +122,14 @@ jobs:
               problems.append('unexpected skip set: %s' % sorted(skipped ^ expected_skips))
           print('Discovered=%d Run=%d Skipped=%d Modules=%d' % (len(cases), result.testsRun, len(skipped), len(counts)))
           print('Native runtime qualification: NOT_RUN')
+          print('MODULE_PROFILE_BEGIN')
+          for name in sorted(counts):
+              if name not in result.module_seconds:
+                  problems.append('module without monotonic timing: ' + name)
+              print('MODULE_SECONDS %s %.6f' % (name, result.module_seconds.get(name, 0.0)))
+          print('MODULE_PROFILE_END')
+          slowest = sorted(counts, key=lambda name: (-result.module_seconds.get(name, 0.0), name))
+          print('SLOWEST ' + ', '.join('%s=%.3fs' % (name, result.module_seconds.get(name, 0.0)) for name in slowest[:10]))
           if problems:
               raise SystemExit('; '.join(problems))
           PY
@@ -229,21 +258,18 @@ jobs:
           path: ${{ runner.temp }}/distribution/
           if-no-files-found: error
 
-  website:
-    name: website
+  website-classify:
+    name: website-classify
     runs-on: ubuntu-24.04
-    container:
-      # Official Playwright 1.65.1 Ubuntu 24.04 image with preinstalled Chromium, Firefox, WebKit, and OS deps.
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-      options: --ipc=host
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.changes.outputs.relevant }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
-      # The job always runs, so the required gate always gets a result. Node work happens only when the site or a
-      # file it reads or links to changed. An unknown base runs everything; a failing diff fails the job.
+      # Same predicate as before. Unknown base stays relevant. A failing diff fails the job.
       - name: Detect website-relevant changes
         id: changes
         shell: bash
@@ -259,24 +285,100 @@ jobs:
               relevant=false
             fi
           fi
+          case "$relevant" in true|false) ;; *) exit 1 ;; esac
           echo "relevant=$relevant" | tee -a "$GITHUB_OUTPUT"
+
+  website-checks:
+    name: website-checks
+    needs: website-classify
+    if: needs.website-classify.result == 'success' && needs.website-classify.outputs.relevant == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      # Official Playwright 1.65.1 Ubuntu 24.04 image with preinstalled Chromium, Firefox, WebKit, and OS deps.
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      options: --ipc=host
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require the same relevant decision inside the container
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EXPECTED: ${{ needs.website-classify.outputs.relevant }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$PWD"
+          relevant=true
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+            changed=$(git diff --name-only --no-renames "$BASE_SHA" HEAD)
+            if ! grep -qE '^(website/|\.agents/skills/kuwaken/references/|docs/(QUICKSTART|PUBLIC_ROADMAP)\.md$|docs/research/|examples/|adapters/|scripts/verify_scope\.py$|(README|WORKFLOW|VISION|ARCHITECTURE|RESULT_CONTRACT|SECURITY|QUALIFICATION|QUALIFICATION_MATRIX|CONTRIBUTING)\.md$|LICENSE$|pyproject\.toml$|\.github/workflows/(ci|pages)\.yml$)' <<<"$changed"; then
+              relevant=false
+            fi
+          fi
+          test "$relevant" = true
+          test "$EXPECTED" = true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.changes.outputs.relevant == 'true'
         with:
           node-version-file: website/.nvmrc
           cache: 'npm'
           cache-dependency-path: website/package-lock.json
       - name: Locked install
-        if: steps.changes.outputs.relevant == 'true'
         working-directory: website
         run: npm ci --no-audit --no-fund
       - name: Build, links, claims, HTML, accessibility and responsive checks
-        if: steps.changes.outputs.relevant == 'true'
         working-directory: website
         env:
           # Official Playwright container workaround so Firefox launches when $HOME is mounted from the host runner.
           HOME: /root
         run: npm run check
+
+  website-accept:
+    name: website-accept
+    needs: website-classify
+    if: needs.website-classify.result == 'success' && needs.website-classify.outputs.relevant == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Explicit acceptance without a Playwright container
+        env:
+          RELEVANT: ${{ needs.website-classify.outputs.relevant }}
+        run: |
+          set -euo pipefail
+          test "$RELEVANT" = false
+          echo "website_container=not_initialized"
+          echo "website_relevant=false"
+          echo "website_acceptance=explicit_success"
+
+  website:
+    name: website
+    needs: [website-classify, website-checks, website-accept]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Aggregate an explicit website acceptance result
+        env:
+          CLASSIFY: ${{ needs.website-classify.result }}
+          RELEVANT: ${{ needs.website-classify.outputs.relevant }}
+          CHECKS: ${{ needs.website-checks.result }}
+          ACCEPT: ${{ needs.website-accept.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$CLASSIFY" != success ]]; then
+            echo "website classification did not succeed: $CLASSIFY"
+            exit 1
+          fi
+          if [[ "$RELEVANT" == true && "$CHECKS" == success && "$ACCEPT" == skipped ]]; then
+            echo "website_container=initialized website_acceptance=explicit_success"
+          elif [[ "$RELEVANT" == false && "$CHECKS" == skipped && "$ACCEPT" == success ]]; then
+            echo "website_container=not_initialized website_acceptance=explicit_success"
+          else
+            echo "inconsistent website evidence relevant=$RELEVANT checks=$CHECKS accept=$ACCEPT"
+            exit 1
+          fi
 
   ci-gate:
     name: ci-gate
