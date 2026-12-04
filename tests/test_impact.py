@@ -226,6 +226,8 @@ class Dispositions(Repository):
 FAKE_GH = '''#!/usr/bin/env bash
 case "$2" in
   */releases/tags/v1) printf 'false\\tv1\\n' ;;
+  */releases/tags/annotated) printf 'false\\tannotated\\n' ;;
+  */releases/tags/old) printf 'false\\told\\n' ;;
   */releases/tags/off) printf 'false\\toff\\n' ;;
   */releases/tags/draft) printf 'true\\tdraft\\n' ;;
   *) exit 1 ;;
@@ -236,10 +238,11 @@ esac
 class PublicationBasis(Repository):
     def setUp(self):
         super().setUp()
-        self.git('tag', 'v1')
-        self.git('tag', 'draft')
-        self.git('tag', 'unpublished')
+        self.git('tag', 'old')  # published, but main has moved past it
         main = self.commit({'notes.md': 'main\n'})
+        for name in ('v1', 'draft', 'unpublished'):
+            self.git('tag', name)
+        self.git('tag', '-a', 'annotated', '-m', 'release')
         self.git('checkout', '-q', '--detach', self.base)
         self.commit({'notes.md': 'side\n'})
         self.git('tag', 'off')
@@ -254,17 +257,23 @@ class PublicationBasis(Repository):
                                CORRECTION_REASON=reason, MAIN_SHA=self.main, REPOSITORY='o/r',
                                PATH='%s%s%s' % (self.tmp / 'bin', os.pathsep, os.environ['PATH']))
 
-    def test_one_basis_selects_the_source(self):
-        self.assertEqual(self.authorize(tag='v1')[1], {'sha': self.base})
-        self.assertEqual(self.authorize(reason='fix a wrong command')[1], {'sha': self.main})
+    def test_one_basis_publishes_the_dispatched_main_head(self):
+        for request in ({'tag': 'v1'}, {'tag': 'annotated'}, {'reason': 'fix a wrong command'}):
+            code, _, log = self.authorize(**request)
+            self.assertEqual(code, 0, log)
+            self.assertIn('Publication source %s (' % self.main, log)
 
-    def test_every_other_request_is_refused_before_a_source_exists(self):
+    def test_every_other_request_is_refused(self):
         for request in ({}, {'reason': '   '}, {'tag': 'v1', 'reason': 'both'}, {'tag': 'draft'}, {'tag': 'unpublished'},
-                        {'tag': 'off'}, {'tag': '../v1'}):
-            code, outputs, log = self.authorize(**request)
+                        {'tag': 'old'}, {'tag': 'off'}, {'tag': '../v1'}):
+            code, _, log = self.authorize(**request)
             self.assertNotEqual(code, 0, request)
-            self.assertEqual(outputs, {}, log)
             self.assertIn('publication refused', log)
+            self.assertNotIn('Publication source', log)
+
+    def test_only_the_dispatched_commit_is_checked_out(self):
+        self.assertIsNone(re.search(r'^ +ref:', PAGES, re.M))
+        self.assertIn('    needs: authorize\n', PAGES)
 
 
 if __name__ == '__main__':
