@@ -45,7 +45,8 @@ UNTOUCHED = {
     # Updated by FORGI-ENGINEERING-KNOWLEDGE-IMPLEMENTATION-001 (owner-authorized): added adaptive progressive-disclosure section; was 2ba658b91958.
     # Updated by FORGI-ADAPTIVE-METHODOLOGY-EVOLUTION-001 (owner-authorized): adaptable capabilities, refined MSE, and DECLARED/OBSERVED/DERIVED provenance; was 03af392f3105.
     # Updated by M04-C S2b (owner-authorized Gate 1 amendment): added the mission commands section; was 5be5bb4e9fee.
-    '.agents/skills/kuwaken/SKILL.md': '376f7a599d6e8b75e2848002e2d16f2b4f377a6ace90ffa8157a6d583a3b4853',
+    # Updated by M05-C consolidated DX remediation (owner-authorized Gate 1): session context, root-probe and prompt-count guidance; was 376f7a599d6e.
+    '.agents/skills/kuwaken/SKILL.md': '236f29c38a87c6ce6b2ebe232a91758653e14f0043b0e00ec3def311e12c5199',
     # Updated by FORGI-ENGINEERING-KNOWLEDGE-IMPLEMENTATION-001 (owner-authorized): native references/ bundle support in payload/manifest_files; was ffd9d76d8911.
     'scripts/install_skill.py': '680d893c7d668e5dfbf6ff5251865399a5291d80b786090bdfba585a0e913cc5',
 }

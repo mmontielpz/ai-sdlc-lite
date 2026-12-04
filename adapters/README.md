@@ -31,16 +31,17 @@ loaded. None of these `adapter` commands executes a provider, uses the network, 
 ## Native provider launch
 
 ```bash
-kuwaken copilot [--repo PATH] [--mission DIR] [--evidence DIR] [--allow-kuwaken]
+kuwaken copilot [--repo PATH] [--mission DIR] [--evidence DIR] [--allow-kuwaken] [--no-auto-update]
 ```
 
 `kuwaken copilot` reuses the same read-only General Adapter profile derivation (`derive_profile` in `ai_sdlc/adapters.py`) and launches the resolved native `copilot` CLI in an interactive terminal without touching `~/.copilot/`:
 
 - **Absent grant:** defaults to `observe` (zero `write(...)` rules; never silently escalates permissions).
-- **Valid persisted Gate 1 grant:** selects `implement` (`POLICY_ONLY`, grant-bound `<digest>`) with `write(<abs-path>)` scoped strictly to `grant.json`'s `allowed_paths`.
-- **Invalid/expired/altered/mismatched grant, unsafe path, missing executable, or non-TTY:** fails closed (exit 2) without fallback.
-- **Opt-in `--allow-kuwaken`:** explicitly enables `shell(<kuwaken-bin>:*)` (classified `POLICY_ONLY`, not read-only enforced).
-- **Limits:** absence of `write(...)` rules is not strict read-only technical enforcement; `--sandbox` OS confinement is `NOT VERIFIED` where `slirp4netns` is absent; permission changes require starting a new native session while mission state persists. Future homogeneous providers (`codex`, `claude`, `agy`, `grok`, `opencode`) follow the same contract when qualified.
+- **Valid persisted Gate 1 grant:** selects `implement` (`POLICY_ONLY`, grant-bound `<digest>`) with `write(<abs-path>)` scoped strictly to `grant.json`'s `allowed_paths`, injecting non-authoritative `KUWAKEN_*` session context and placing the active `kuwaken` executable directory at index 0 of child `PATH`.
+- **Invalid/expired/altered/mismatched grant, unsafe path, missing executable, nested `KUWAKEN_SESSION=1`, or non-TTY:** fails closed (exit 2) without fallback.
+- **Opt-in `--allow-kuwaken`:** explicitly enables `shell(kuwaken:*)` and `shell(<kuwaken-bin>:*)` (both classified `POLICY_ONLY`, not read-only enforced).
+- **Opt-in `--no-auto-update`:** passes `--no-auto-update` for controlled qualification runs without permanently disabling CLI updates.
+- **Limits:** absence of `write(...)` rules and `--add-dir` path access are `POLICY_ONLY`, not strict read-only technical enforcement; interactive folder trust confirmation on a new directory is a native Copilot CLI limitation (not bypassed); `--sandbox` OS confinement is `NOT VERIFIED` where `slirp4netns` is absent; permission changes require starting a new native session while mission state persists; noninteractive (`-p`) dogfooding results remain distinct from interactive qualification. Future homogeneous providers (`codex`, `claude`, `agy`, `grok`, `opencode`) follow the same contract when qualified.
 
 ## Capability states
 

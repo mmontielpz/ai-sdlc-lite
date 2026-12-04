@@ -474,7 +474,8 @@ def _safe_abs_file(raw, label):
 
 
 def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha256=None,
-                   evidence_dir=None, kuwaken_bin=None, allow_kuwaken=False, grant=None, mission_dir=None):
+                   evidence_dir=None, kuwaken_bin=None, allow_kuwaken=False, grant=None, mission_dir=None,
+                   no_auto_update=False):
     """Derive a deterministic, session-scoped native CLI argument profile without executing anything."""
     if grant is not None and mode == 'implement':
         allowed_paths = grant.get('allowed_paths', ()) if isinstance(grant, dict) else ()
@@ -530,6 +531,8 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         return None, 'invalid grant_sha256'
 
     args = []
+    if no_auto_update:
+        args.append('--no-auto-update')
     if ev_path is not None:
         args += ['--add-dir', str(ev_path)]
     if mission_path is not None:
@@ -539,6 +542,7 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
     for rule in ('shell(git status:*)', 'shell(git diff:*)', 'shell(git rev-parse:*)', 'shell(sha256sum:*)'):
         args += ['--allow-tool', rule]
     if bin_path is not None:
+        args += ['--allow-tool', 'shell(kuwaken:*)']
         args += ['--allow-tool', 'shell(%s:*)' % bin_path]
     for target in write_targets:
         args += ['--allow-tool', 'write(%s)' % target]
@@ -554,12 +558,13 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         'absence of write rules is not strict read-only technical enforcement',
         '--add-dir grants path access (POLICY_ONLY) and is not technical read-only enforcement',
         'KUWAKEN_* environment variables provide session context only and are not security boundaries',
+        'interactive folder trust confirmation on a new directory is a native Copilot CLI limitation (not bypassed)',
         'OS sandbox enforcement (--sandbox) is NOT VERIFIED on hosts missing slirp4netns',
         'permission mode changes require starting a new native session; mission state persists across sessions',
         'seamless native authorization remains an outstanding DX requirement; gates stay POLICY_ONLY',
     ]
     if allow_kuwaken:
-        limitations.append('opt-in shell(<kuwaken-bin>:*) permits all kuwaken subcommands and is classified POLICY_ONLY')
+        limitations.append('opt-in shell(kuwaken:*) and shell(<kuwaken-bin>:*) permit all kuwaken subcommands and are classified POLICY_ONLY')
     return {
         'contract': PROFILE_SCHEMA,
         'provider': provider,
@@ -567,9 +572,11 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         'assurance': 'POLICY_ONLY',
         'grant_sha256': grant_sha256 if mode == 'implement' else None,
         'allow_kuwaken': bool(allow_kuwaken),
+        'no_auto_update': bool(no_auto_update),
         'repository': str(repo_path),
         'mission_dir': str(mission_path) if mission_path is not None else None,
         'evidence_dir': str(ev_path) if ev_path is not None else None,
+        'authorized_paths': sorted(set(allowed_paths)) if mode == 'implement' else [],
         'usage_file': usage_file,
         'args': args,
         'limitations': limitations,
