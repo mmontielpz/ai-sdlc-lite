@@ -450,6 +450,201 @@ def _version_line():
     return 'kuwaken %s (source tree)' % __version__
 
 
+def _resolve_kuwaken_bin():
+    invoked = sys.argv[0] if sys.argv else ''
+    if os.path.basename(invoked) in ('kuwaken', 'ai-sdlc', 'forgi'):
+        path = Path(os.path.abspath(invoked))
+        try:
+            if stat.S_ISREG(os.lstat(str(path)).st_mode):
+                return str(path)
+        except OSError:
+            pass
+    found = shutil.which('kuwaken')
+    if found:
+        path = Path(os.path.abspath(found))
+        try:
+            if stat.S_ISREG(os.lstat(str(path)).st_mode):
+                return str(path)
+        except OSError:
+            pass
+    return None
+
+
+def _resolve_profile(provider, args, allow_mode_and_format=False):
+    from ai_sdlc import adapters, delivery, mission, mission_run
+
+    repo_arg = '.'
+    mission_arg = evidence_arg = mode_arg = None
+    fmt = 'command'
+    allow_kuwaken = False
+    rest = list(args)
+    while rest:
+        flag = rest.pop(0)
+        if flag == '--allow-kuwaken':
+            allow_kuwaken = True
+        elif flag in ('--repo', '--mission', '--evidence') and rest:
+            val = rest.pop(0)
+            if flag == '--repo':
+                repo_arg = val
+            elif flag == '--mission':
+                mission_arg = val
+            else:
+                evidence_arg = val
+        elif allow_mode_and_format and flag in ('--mode', '--format') and rest:
+            val = rest.pop(0)
+            if flag == '--mode':
+                mode_arg = val
+            else:
+                fmt = val
+        else:
+            return None, None, None, None, 'unknown or incomplete argument %r' % (flag,)
+    if fmt not in ('command', 'json'):
+        return None, None, None, None, 'unsupported format %r (expected command or json)' % (fmt,)
+    if mode_arg is not None and mode_arg not in ('observe', 'implement'):
+        return None, None, None, None, 'unsupported mode %r (expected observe or implement)' % (mode_arg,)
+
+    try:
+        repo = delivery.safe_path(repo_arg)
+    except (delivery.Rejected, OSError) as exc:
+        return None, None, None, None, 'invalid repository path: %s' % exc
+    located = _locate_git(repo)
+    if located is None:
+        return None, None, None, None, 'not a readable Git repository: %s' % repo
+    git_dir, _ = located
+    head_line = _first_line(_read_regular(git_dir, 'HEAD', limit=512))
+    branch = None
+    if head_line.startswith('ref:'):
+        ref = head_line[len('ref:'):].strip(' ')
+        if _ref_ok(ref) and ref.startswith('refs/heads/'):
+            branch = ref[len('refs/heads/'):]
+
+    mission_dir = None
+    if mission_arg is not None:
+        mission_dir = Path(os.path.abspath(os.path.expanduser(mission_arg)))
+    elif branch is not None:
+        mission_dir = mission_run.default_directory(repo, branch)
+
+    grant_present = False
+    if mission_dir is not None:
+        try:
+            is_link = stat.S_ISLNK(os.lstat(str(mission_dir)).st_mode)
+        except OSError:
+            is_link = False
+        if is_link:
+            return None, None, None, None, 'invalid mission directory (symlink rejected; no fallback)'
+        if mission_dir.is_dir():
+            grant_present = delivery.present(mission_dir / 'grant.json') or delivery.present(mission_dir / 'mission.jsonl')
+        elif mission_arg is not None and mission_dir.exists():
+            return None, None, None, None, 'invalid mission path (not a directory; no fallback)'
+
+    grant_data = None
+    if grant_present:
+        try:
+            with mission.Mission(repo, mission_dir) as held:
+                grant_data = held.grant
+        except (delivery.Rejected, OSError, ValueError, KeyError, TypeError) as exc:
+            return None, None, None, None, 'invalid mission grant (%s); rejected without fallback' % exc
+        if branch is not None and grant_data.get('branch') != branch:
+            return None, None, None, None, 'invalid mission grant (GRANT_BRANCH_MISMATCH); rejected without fallback'
+
+    if mode_arg is None:
+        selected_mode = 'implement' if grant_data is not None else 'observe'
+    elif mode_arg == 'implement':
+        if grant_data is None:
+            return None, None, None, None, 'implement mode requires a valid persisted Gate 1 grant (GRANT_MISSING)'
+        selected_mode = 'implement'
+    else:
+        selected_mode = 'observe'
+
+    kuwaken_bin = _resolve_kuwaken_bin() if allow_kuwaken else None
+    profile, err = adapters.derive_profile(
+        provider=provider,
+        repo=repo,
+        mode=selected_mode,
+        grant=grant_data if selected_mode == 'implement' else None,
+        evidence_dir=evidence_arg,
+        kuwaken_bin=kuwaken_bin,
+        allow_kuwaken=allow_kuwaken,
+    )
+    if err:
+        return None, None, None, None, err
+    skill_present = (repo / '.agents' / 'skills' / 'kuwaken' / 'SKILL.md').is_file() and not (
+        repo / '.agents' / 'skills' / 'kuwaken' / 'SKILL.md').is_symlink()
+    return profile, repo, fmt, skill_present, None
+
+
+def _cmd_adapter_profile(rest):
+    from ai_sdlc import adapters
+
+    if rest and rest[0] in ('-h', '--help', 'help'):
+        sys.stdout.write(adapters.USAGE)
+        return 0
+    provider = None
+    filtered = []
+    items = list(rest)
+    while items:
+        flag = items.pop(0)
+        if flag == '--provider' and items:
+            if provider is not None:
+                _err('ai_sdlc adapter profile: --provider given twice')
+                return 2
+            provider = items.pop(0)
+        else:
+            filtered.append(flag)
+    if not provider:
+        _err('ai_sdlc adapter profile: --provider is required')
+        return 2
+    profile, _, fmt, skill_present, err = _resolve_profile(provider, filtered, allow_mode_and_format=True)
+    if err:
+        _err('ai_sdlc adapter profile: BLOCKED: %s' % err)
+        return 2
+    if fmt == 'json':
+        out = dict(profile, skill='PRESENT' if skill_present else 'NOT_SEEN')
+        _emit(json.dumps(out, sort_keys=True) + '\n')
+        return 0
+    _err('KUWAKEN adapter profile: provider=%s mode=%s assurance=%s grant=%s skill=%s' % (
+        profile['provider'], profile['mode'], profile['assurance'],
+        profile['grant_sha256'][:12] if profile['grant_sha256'] else 'none',
+        'PRESENT' if skill_present else 'NOT_SEEN'))
+    _err('Limitations: ' + '; '.join(profile['limitations']))
+    _emit(adapters.format_profile_command(provider, profile) + '\n')
+    return 0
+
+
+def _cmd_copilot(rest):
+    if rest and rest[0] in ('-h', '--help', 'help'):
+        sys.stdout.write(
+            'usage: kuwaken copilot [--repo PATH] [--mission DIR] [--evidence DIR] [--allow-kuwaken]\n')
+        return 0
+    profile, repo, _, skill_present, err = _resolve_profile('copilot', rest, allow_mode_and_format=False)
+    if err:
+        _err('kuwaken copilot: BLOCKED: %s' % err)
+        return 2
+    exe = shutil.which('copilot')
+    if not exe:
+        _err('kuwaken copilot: BLOCKED: native copilot executable not found on PATH')
+        return 2
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        _err('kuwaken copilot: BLOCKED: interactive terminal required')
+        return 2
+    _err('kuwaken copilot: mode=%s assurance=%s grant=%s skill=%s' % (
+        profile['mode'], profile['assurance'],
+        profile['grant_sha256'][:12] if profile['grant_sha256'] else 'none',
+        'PRESENT' if skill_present else 'NOT_SEEN'))
+    _err('Limitations: ' + '; '.join(profile['limitations']))
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        completed = subprocess.run([exe, *profile['args']], cwd=str(repo))
+    except OSError as exc:
+        _err('kuwaken copilot: BLOCKED: could not launch copilot: %s' % exc.__class__.__name__)
+        return 2
+    if completed.returncode < 0:
+        _err('kuwaken copilot: BLOCKED: copilot ended by signal %d.' % (-completed.returncode))
+        return 2
+    return completed.returncode
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
@@ -484,8 +679,12 @@ def main(argv=None):
     if command == 'status':
         return _status(rest)
     if command == 'adapter':
+        if rest and rest[0] == 'profile':
+            return _cmd_adapter_profile(rest[1:])
         from ai_sdlc import adapters  # imported lazily so the other commands are unaffected
         return adapters.main(rest)
+    if command == 'copilot':
+        return _cmd_copilot(rest)
     if command == 'delivery':
         from ai_sdlc import delivery
         return delivery.main(rest)

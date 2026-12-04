@@ -26,13 +26,16 @@ from pathlib import Path
 
 from ._root import framework_root
 
-__all__ = ['main', 'ROOT', 'validate_declaration', 'load_vocabulary', 'render_matrix', 'render_matrix_json']
+__all__ = ['main', 'ROOT', 'validate_declaration', 'load_vocabulary', 'render_matrix', 'render_matrix_json',
+           'derive_profile', 'format_profile_command', 'PROFILE_SCHEMA', 'SUPPORTED_PROFILE_PROVIDERS']
 
 ROOT = framework_root()
 SCHEMA_PARTS = ('adapters', 'adapter-contract.schema.json')
 SCHEMA_ID = 'ai-sdlc-adapter/1'
 REPORT_SCHEMA = 'ai-sdlc-adapter-report/1'
 MATRIX_SCHEMA = 'ai-sdlc-adapter-matrix/1'
+PROFILE_SCHEMA = 'kuwaken-provider-profile/1'
+SUPPORTED_PROFILE_PROVIDERS = ('copilot',)
 SKILL_SOURCE = '.agents/skills/kuwaken/SKILL.md'
 MAX_BYTES = 65536
 MAX_TEXT = 400
@@ -42,7 +45,9 @@ VERSION_RE = re.compile(r'^[0-9]+(\.[0-9]+){1,3}$')
 USAGE = ('usage: python3 -m ai_sdlc adapter <command>\n'
          '  list                                 provider declarations and their state\n'
          '  validate [--config FILE --project DIR]   validate declarations (all three by default)\n'
-         '  matrix [--json]                      capability matrix from the declarations\n')
+         '  matrix [--json]                      capability matrix from the declarations\n'
+         '  profile --provider NAME [--repo PATH] [--mission DIR] [--evidence DIR]\n'
+         '          [--mode observe|implement] [--allow-kuwaken] [--format command|json]\n')
 LEGEND = ('SUPPORTED = previously observed with recorded evidence; NOT_QUALIFIED = documented or configured, not exercised; '
           'UNKNOWN = insufficient evidence; UNSUPPORTED = evidence confirms absence.')
 NOTICE = ('Declarations only: no provider was executed or probed, compatibility with an installed version is not claimed, '
@@ -420,6 +425,145 @@ def render_matrix_json(vocab, results):
 def _counts_text(report):
     counts = report.get('status_counts', {})
     return ' '.join('%s=%d' % (name, counts[name]) for name in counts)
+
+
+# ---- session-scoped provider profile derivation (pure read-only) -------------------------------------------------
+
+_HEX_RE = re.compile(r'^[0-9a-f]{64}$')
+_SHELL_SAFE_RE = re.compile(r'^[A-Za-z0-9_./:=+-]+$')
+
+
+def _shell_quote(value):
+    if value and _SHELL_SAFE_RE.fullmatch(value):
+        return value
+    return "'" + "'\"'\"'".join(value.split("'")) + "'"
+
+
+def _safe_abs_dir(raw, label):
+    if not isinstance(raw, (str, Path)) or not str(raw) or not _display_safe(str(raw)):
+        return None, '%s path is unsafe' % label
+    path = Path(os.path.abspath(str(raw)))
+    current = Path(path.anchor)
+    for part in path.parts[1:]:
+        current = current / part
+        try:
+            mode = os.lstat(str(current)).st_mode
+        except OSError:
+            return None, '%s directory does not exist or is unreadable' % label
+        if stat.S_ISLNK(mode):
+            return None, '%s path traverses a symlink' % label
+    if not stat.S_ISDIR(os.lstat(str(path)).st_mode):
+        return None, '%s is not a directory' % label
+    return path, None
+
+
+def _safe_abs_file(raw, label):
+    if not isinstance(raw, (str, Path)) or not str(raw) or not _display_safe(str(raw)):
+        return None, '%s path is unsafe' % label
+    path = Path(os.path.abspath(str(raw)))
+    parent, err = _safe_abs_dir(path.parent, label + ' parent')
+    if err:
+        return None, err
+    try:
+        mode = os.lstat(str(path)).st_mode
+    except OSError:
+        return None, '%s does not exist or is unreadable' % label
+    if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+        return None, '%s must be a regular non-symlink file' % label
+    return parent / path.name, None
+
+
+def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha256=None,
+                   evidence_dir=None, kuwaken_bin=None, allow_kuwaken=False, grant=None):
+    """Derive a deterministic, session-scoped native CLI argument profile without executing anything."""
+    if grant is not None and mode == 'implement':
+        allowed_paths = grant.get('allowed_paths', ()) if isinstance(grant, dict) else ()
+        grant_sha256 = grant.get('digest') if isinstance(grant, dict) else None
+    if provider not in SUPPORTED_PROFILE_PROVIDERS:
+        return None, 'unsupported provider %s (supported: %s)' % (_q(provider), ', '.join(SUPPORTED_PROFILE_PROVIDERS))
+    if mode not in ('observe', 'implement'):
+        return None, 'unsupported mode %s (expected observe or implement)' % _q(mode)
+    repo_path, err = _safe_abs_dir(repo, 'repository')
+    if err:
+        return None, err
+    ev_path = None
+    if evidence_dir is not None:
+        ev_path, err = _safe_abs_dir(evidence_dir, 'evidence')
+        if err:
+            return None, err
+    bin_path = None
+    if allow_kuwaken:
+        if not kuwaken_bin:
+            return None, '--allow-kuwaken requires a verified kuwaken executable path'
+        bin_path, err = _safe_abs_file(kuwaken_bin, 'kuwaken executable')
+        if err:
+            return None, err
+    write_targets = []
+    if mode == 'implement':
+        if not isinstance(grant_sha256, str) or not _HEX_RE.fullmatch(grant_sha256):
+            return None, 'implement mode requires a verified 64-hex Gate 1 grant_sha256'
+        if not allowed_paths:
+            return None, 'implement mode requires at least one grant-authorized path'
+        seen = set()
+        for rel in sorted(allowed_paths):
+            parts = _safe_parts(rel)
+            if parts is None or parts[0] == '.git':
+                return None, 'unsafe authorized path %s' % _q(rel)
+            cur = repo_path
+            for part in parts:
+                cur = cur / part
+                try:
+                    if stat.S_ISLNK(os.lstat(str(cur)).st_mode):
+                        return None, 'authorized path traverses a symlink: %s' % _q(rel)
+                except OSError:
+                    break
+            target = str(repo_path.joinpath(*parts))
+            if target not in seen:
+                seen.add(target)
+                write_targets.append(target)
+    elif grant_sha256 is not None and (not isinstance(grant_sha256, str) or not _HEX_RE.fullmatch(grant_sha256)):
+        return None, 'invalid grant_sha256'
+
+    args = []
+    if ev_path is not None:
+        args += ['--add-dir', str(ev_path)]
+    if bin_path is not None:
+        args += ['--add-dir', str(bin_path.parent)]
+    for rule in ('shell(git status:*)', 'shell(git diff:*)', 'shell(git rev-parse:*)', 'shell(sha256sum:*)'):
+        args += ['--allow-tool', rule]
+    if bin_path is not None:
+        args += ['--allow-tool', 'shell(%s:*)' % bin_path]
+    for target in write_targets:
+        args += ['--allow-tool', 'write(%s)' % target]
+    for deny in ('shell(git push:*)', 'shell(git commit:*)', 'shell(gh pr:*)', 'shell(copilot:*)'):
+        args += ['--deny-tool', deny]
+    if ev_path is not None:
+        args += ['--usage-output-file', str(ev_path / 'copilot-usage.json')]
+
+    limitations = [
+        'assurance is POLICY_ONLY; no global provider configuration is modified',
+        'absence of write rules is not strict read-only technical enforcement',
+        'OS sandbox enforcement (--sandbox) is NOT VERIFIED on hosts missing slirp4netns',
+        'permission mode changes require starting a new native session; mission state persists across sessions',
+    ]
+    if allow_kuwaken:
+        limitations.append('opt-in shell(<kuwaken-bin>:*) permits all kuwaken subcommands and is classified POLICY_ONLY')
+    return {
+        'contract': PROFILE_SCHEMA,
+        'provider': provider,
+        'mode': mode,
+        'assurance': 'POLICY_ONLY',
+        'grant_sha256': grant_sha256 if mode == 'implement' else None,
+        'allow_kuwaken': bool(allow_kuwaken),
+        'repository': str(repo_path),
+        'args': args,
+        'limitations': limitations,
+    }, None
+
+
+def format_profile_command(executable, profile):
+    parts = [_shell_quote(str(executable))] + [_shell_quote(a) for a in profile['args']]
+    return ' '.join(parts)
 
 
 # ---- command line ------------------------------------------------------------------------------------------------

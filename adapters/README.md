@@ -22,10 +22,25 @@ and the [Godot adapter](https://github.com/mmontielpz/kuwaken/blob/main/adapters
 python3 -m ai_sdlc adapter list
 python3 -m ai_sdlc adapter validate [--config FILE --project DIR]
 python3 -m ai_sdlc adapter matrix [--json]
+kuwaken adapter profile --provider copilot [--repo PATH] [--mission DIR] [--evidence DIR] [--mode observe|implement] [--allow-kuwaken] [--format command|json]
 ```
 
-Exit 0 means every checked declaration is valid; exit 2 means at least one is invalid or the contract cannot be
-loaded. No command executes a provider, shells out, uses the network, writes a file or probes a version.
+Exit 0 means every checked declaration is valid (or a profile was derived safely); exit 2 means at least one is invalid or the contract cannot be
+loaded. None of these `adapter` commands executes a provider, uses the network, writes a file, or modifies global provider configuration.
+
+## Native provider launch
+
+```bash
+kuwaken copilot [--repo PATH] [--mission DIR] [--evidence DIR] [--allow-kuwaken]
+```
+
+`kuwaken copilot` reuses the same read-only General Adapter profile derivation (`derive_profile` in `ai_sdlc/adapters.py`) and launches the resolved native `copilot` CLI in an interactive terminal without touching `~/.copilot/`:
+
+- **Absent grant:** defaults to `observe` (zero `write(...)` rules; never silently escalates permissions).
+- **Valid persisted Gate 1 grant:** selects `implement` (`POLICY_ONLY`, grant-bound `<digest>`) with `write(<abs-path>)` scoped strictly to `grant.json`'s `allowed_paths`.
+- **Invalid/expired/altered/mismatched grant, unsafe path, missing executable, or non-TTY:** fails closed (exit 2) without fallback.
+- **Opt-in `--allow-kuwaken`:** explicitly enables `shell(<kuwaken-bin>:*)` (classified `POLICY_ONLY`, not read-only enforced).
+- **Limits:** absence of `write(...)` rules is not strict read-only technical enforcement; `--sandbox` OS confinement is `NOT VERIFIED` where `slirp4netns` is absent; permission changes require starting a new native session while mission state persists. Future homogeneous providers (`codex`, `claude`, `agy`, `grok`, `opencode`) follow the same contract when qualified.
 
 ## Capability states
 
