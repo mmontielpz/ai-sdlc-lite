@@ -9,10 +9,9 @@ consumes the unchanged `ai-sdlc-delivery/1` sealed plan. The offline commands
 command performs a local stage and commit only: the plan's operations must be
 exactly `commit`, commit signing must be `forbidden`, remote operations are
 refused, and a `YES` approval typed at a trusted terminal is required.
-`delivery recover` is observe-only. Push and pull-request creation exist only in
-the library API described below; the CLI does not expose them. There is no
-provider-specific transport, credential discovery, inference, automatic merge or
-retry loop.
+`delivery recover` remains observe-only. The separate `delivery execute --native`
+mode described below connects the existing executor to Git and GitHub CLI. It
+does not invoke an AI model, merge, or retry ambiguous mutations.
 
 The host invokes `commit()`, `push()` or `pull_request()`. Each mutable operation
 (stage, commit, push, PR creation) requires a separate trusted approval callback
@@ -45,9 +44,10 @@ Identity includes repository, head branch, head SHA and all planned PR metadata.
 The backend must prevent duplicates on concurrent creation, never merge, never
 force push, never log credentials, and expose no raw credential-bearing errors.
 This is a trusted capability boundary, not a sandbox for arbitrary backend code.
-No live backend is shipped or qualified by these tests. Remote readiness and
-production delivery remain unverified. Plans requiring signing or CI checks fail
-closed (`SIGNING_UNSUPPORTED`, `CI_UNSUPPORTED`) rather than claiming evidence.
+The default library entry points still refuse plans requiring signing or CI
+(`SIGNING_UNSUPPORTED`, `CI_UNSUPPORTED`). The opt-in CLI observes CI separately.
+The deterministic tests qualify local and simulated behavior. Live hosted
+permissions and enforcement depend on the operator's exact context.
 
 ## Verification and recovery
 
@@ -101,9 +101,72 @@ mutating Git command itself and adds no second Git implementation.
   identity and branch as the plan. Planned file deletions are refused
   (`ADAPTER_UNSUPPORTED_DELETION`). Commit messages must also satisfy the adapter
   (printable ASCII, no leading or trailing space).
-- **Not added.** Branch creation is a host step through the adapter before planning,
-  not an executor operation. Push and pull-request orchestration is unchanged and still
-  needs its injected remote backend; the adapter has no remote operations.
+- Branch creation is a host step before planning. The Git adapter remains local.
+  An injected backend supplies remote operations.
+
+## Native execution and recovery
+
+From a trusted native terminal, use an ordinary, dedicated mission checkout.
+Prepare and review a sealed delivery plan there using
+[delivery plan](DELIVERY_CONTRACT.md). Provide a private, owner-only journal
+directory outside all Git worktrees and retain the source plan and journal.
+Git and authenticated GitHub CLI must be available. Repository write capability
+and the remote HEAD are checked before staging. The mutation itself is still
+subject to native permissions and server policies.
+
+```sh
+kuwaken delivery execute --native --repo /path/to/mission-checkout --input /path/to/plan.json --journal /path/to/private/journal.jsonl --author-name "Your Name" --author-email "you@example.com"
+```
+
+The plan must bind a canonical HTTPS GitHub repository and a single non-default
+destination branch. Bind the observed old remote SHA for a correction, or
+planned absence for a new branch. Use an authorized draft in the same repository
+and name the required CI checks when applicable. The PR base must be reachable
+from the candidate before a new push or draft creation. The planned local base
+must be the candidate's single parent. Before each mutation the CLI shows the
+plan digest, exact operation, destination and expected state. Confirm on the
+trusted terminal only when authorized. A previously screened conventional
+commit can be supplied with `--candidate SHA` as the final option. Its exact
+parent, planned message, file set, bytes and modes must pass the same proof.
+The runtime plan must have been sealed against the pre-commit inputs.
+
+To resume, run the same invocation in the same checkout with the same plan and
+journal. Reuse the same `--attempt` if specified. The tool proves an already
+applied commit, push or draft without replaying it. Unknown outcomes with no
+positive readback block. Preserve the journal and inspect the operation before
+considering another attempt. A new candidate for an existing PR needs its own
+reviewed plan and journal with the previous remote head pinned.
+
+Git sends a normal single-ref push guarded by the old SHA from the server's
+actual push advertisement. This uses an executable hook in private temporary
+space. Git's ref update also checks the advertised SHA. An existing local hook
+or configured hook path blocks this mode. The guard's disposable files are
+removed after completion or a handled interruption. A hard termination can
+leave a temporary directory. No candidate or recovery record depends on it.
+Git uses the existing GitHub CLI authentication through its credential helper,
+with redirects disabled. The tool neither reads nor prints credential values.
+
+Draft creation uses an explicit head to prevent implicit pushes. The tool
+checks exact branch, repository, draft metadata and head SHA before reuse and
+after creation. Use one trusted writer for the checkout, journal and remote
+branch. GitHub cannot make draft creation atomic with a concurrent ref move.
+The tool checks the postconditions and stops on drift.
+
+The adjacent `.remote.json` sidecar atomically preserves pending intents and the
+last completed observation. A receipt binds the observed remote SHA and exact
+draft. Receipts are worker observations and Gate 2 stays pending.
+
+| Outcome | Exit | Meaning |
+| --- | ---: | --- |
+| DELIVERED | 0 | Exact delivery was observed. Required CI passed if requested. |
+| CI_PENDING | 1 | Exact delivery was observed. Required checks are incomplete or have yet to appear. |
+| BLOCKED | 2 | A validation, authorization or reconciliation check failed. Earlier mutations may have applied. |
+| CI_UNKNOWN or UNKNOWN | 3 | CI observation or execution could not be confirmed. A CI_UNKNOWN receipt still records exact delivery. |
+| CI_FAILED | 4 | Exact delivery was observed and a required check failed or was cancelled. |
+
+Resume uses identical command arguments from any shell. The caller supplies the
+dedicated checkout and the plan. This mode manages only its temporary guard and
+durable journals.
 
 ## Repeatable checks
 

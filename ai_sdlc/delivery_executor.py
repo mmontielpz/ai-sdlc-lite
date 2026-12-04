@@ -76,7 +76,7 @@ class Executor:
                'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null',
                'GIT_TERMINAL_PROMPT': '0', 'GIT_NO_REPLACE_OBJECTS': '1'}
         try:
-            result = subprocess.run([self.git, '-c', 'core.hooksPath=/dev/null',
+            result = subprocess.run([self.git, '--no-optional-locks', '-c', 'core.hooksPath=/dev/null',
                                      '-c', 'core.fsmonitor=false', '-C', str(self.repo), *args],
                                     env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     timeout=60, check=False)
@@ -184,22 +184,7 @@ class Executor:
         d.require(self.request['base_sha'] == base, 'BASE_MISMATCH')
         d.require(self.request['commit']['signing'] == 'forbidden', 'SIGNING_UNSUPPORTED')
         if head != base:
-            # Recovery proves actual commit identity; never trusts a saved receipt.
-            parent = decoded(self._git('rev-list', '--parents', '-n', '1', head), 'ascii').split()
-            d.require(parent == [head, base], 'COMMIT_IDENTITY_MISMATCH')
-            message = decoded(self._git('show', '-s', '--format=%B', head)).rstrip('\n')
-            expected_message = self.request['commit']['message']
-            if self.git_adapter is not None:
-                _, begin = self.git_adapter.journal.operation(self._operation_id('commit'))
-                token = begin['expected_post'].get('provenance') if begin else None
-                d.require(provenance_token(token), 'COMMIT_IDENTITY_MISMATCH')
-                expected_message = expected_message + '\n\n' + PROVENANCE_TRAILER + ': ' + token
-            d.require(message == expected_message, 'COMMIT_IDENTITY_MISMATCH')
-            d.require(self._names('diff-tree', '--no-commit-id', '--name-only', '--no-renames', '-r', '-z', head)
-                      == self.request['authorized_files'], 'COMMIT_FILES_MISMATCH')
-            self._verify_tree(head)
-            d.require(not self._git('status', '--porcelain', '--untracked-files=all'), 'WORKTREE_CHANGED')
-            return head
+            return self.prove_commit(head)
         if self.git_adapter is not None:
             return self._commit_native(head)
         staged = self._staged()
@@ -221,6 +206,29 @@ class Executor:
         self._verify_tree(None)
         self._git('commit', '--no-gpg-sign', '-m', self.request['commit']['message'])
         return self.commit()
+
+    def prove_commit(self, head):
+        """Prove the exact candidate against the plan without staging or committing."""
+        base = self.request['head_sha']
+        d.require(d.oid(head) and head != base and self._state() == head, 'COMMIT_IDENTITY_MISMATCH')
+        d.require(self.request['base_sha'] == base, 'BASE_MISMATCH')
+        d.require(self.request['commit']['signing'] == 'forbidden', 'SIGNING_UNSUPPORTED')
+        # Recovery proves actual commit identity; never trusts a saved receipt.
+        parent = decoded(self._git('rev-list', '--parents', '-n', '1', head), 'ascii').split()
+        d.require(parent == [head, base], 'COMMIT_IDENTITY_MISMATCH')
+        message = decoded(self._git('show', '-s', '--format=%B', head)).rstrip('\n')
+        expected_message = self.request['commit']['message']
+        if self.git_adapter is not None:
+            _, begin = self.git_adapter.journal.operation(self._operation_id('commit'))
+            token = begin['expected_post'].get('provenance') if begin else None
+            d.require(provenance_token(token), 'COMMIT_IDENTITY_MISMATCH')
+            expected_message = expected_message + '\n\n' + PROVENANCE_TRAILER + ': ' + token
+        d.require(message == expected_message, 'COMMIT_IDENTITY_MISMATCH')
+        d.require(self._names('diff-tree', '--no-commit-id', '--name-only', '--no-renames', '-r', '-z', head)
+                  == self.request['authorized_files'], 'COMMIT_FILES_MISMATCH')
+        self._verify_tree(head)
+        d.require(not self._git('status', '--porcelain', '--untracked-files=all'), 'WORKTREE_CHANGED')
+        return head
 
     def _remote_step(self, operation, identity, observe, mutate, desired):
         d.require(operation in self.request['operations'] and self.remote is not None, 'REMOTE_UNAVAILABLE')
@@ -247,7 +255,9 @@ class Executor:
     def push(self):
         d.require('push' in self.request['operations'] and self.remote is not None, 'REMOTE_UNAVAILABLE')
         d.require(not self.request['required_ci'], 'CI_UNSUPPORTED')
-        sha = self.commit()
+        return self._push_candidate(self.commit())
+
+    def _push_candidate(self, sha):
         remote = self.request['remote']
         d.require(remote['expected_ref'] == 'refs/heads/' + self.request['expected_branch'], 'REMOTE_REF_MISMATCH')
         def mutate(actual):
@@ -260,7 +270,9 @@ class Executor:
 
     def pull_request(self):
         d.require('pull_request' in self.request['operations'] and self.remote is not None, 'REMOTE_UNAVAILABLE')
-        sha = self.push()
+        return self._pull_request_candidate(self.push())
+
+    def _pull_request_candidate(self, sha):
         identity = dict(self.request['pull_request'], repository=self.request['repository'],
                         head=self.request['expected_branch'], head_sha=sha)
         def desired(actual):
