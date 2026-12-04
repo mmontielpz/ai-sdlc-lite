@@ -87,7 +87,7 @@ kuwaken init --repo /path/to/repo --target claude-code --uninstall
 
 An installation made by an earlier build can report `installation_version_conflict` even when both builds print the same `kuwaken --version`: the installed bundle differs from the one your CLI ships. `--check` and `--apply` refuse and leave it unchanged. For an intact older installation, run `kuwaken init --repo /path/to/repo --target claude-code --uninstall`, then run the same command with `--apply` and then with `--check`. Use `--target agents` for `.agents/skills/kuwaken/`.
 
-`--uninstall` has no preview. It first verifies the installation against its own manifest: an edited managed file stops it with `installation_content_conflict`, and an added or missing file with `installation_inventory_conflict`. Nothing is removed then. Copy your changes outside the project and inspect them before any retry.
+Add `--dry-run` to `--uninstall` to list what would be removed. Uninstall first verifies the installation against its own manifest: an edited managed file stops it with `installation_content_conflict`, and an added or missing file with `installation_inventory_conflict`. Nothing is removed then. Copy your changes outside the project and inspect them before any retry.
 
 A v2 target contains `SKILL.md`, `framework/LICENSE`, `framework/README.md`, `references/` and `.install-manifest.json`. The manifest lists the exact managed payload. The local framework README preserves existing task-record links. For detailed contracts, templates, adapter evidence and the standalone verifier, run `kuwaken doctor` and use its offline framework root.
 
@@ -201,8 +201,8 @@ kuwaken delivery recover --repo /path/to/repo --journal /safe/place/delivery-jou
 
 For a GitHub repository with an authenticated `gh`, on a new mission branch at the base:
 
-1. At a trusted terminal, grant Gate 1: `kuwaken mission grant --mission-text 'One line' --allow src/ --check <required check>`.
-2. Describe the mission to your native provider. After verification it runs `kuwaken mission resume --message 'One line'`, then `kuwaken mission resume` while checks are pending.
+1. At a trusted terminal, grant Gate 1: `kuwaken mission grant --mission-text 'One line' --allow src/ --check <required check>`. Add `--attempts 2` to allow one corrective candidate.
+2. Describe the mission to your native provider. After verification it runs `kuwaken mission resume --message 'One line'`, with `--wait 600` to stay until checks settle.
 3. At `AWAITING_GATE_2`, review the draft pull request and run `kuwaken mission accept` at a trusted terminal. It accepts that exact commit and closes the mission.
 
 If a session cannot complete a step, it prints the exact command to run elsewhere. Both gates are `POLICY_ONLY`; see [the lifecycle and its limits](DELIVERY_EXECUTOR.md#mission-lifecycle).

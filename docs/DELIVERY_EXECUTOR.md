@@ -289,11 +289,31 @@ required checks. Without `--mission`, the directory is under
 and branch. The envelope form of `grant` is unchanged.
 
 `resume` is the single entry point. Each run observes, advances to the next gate,
-pending check or stop, and exits; there is no daemon. It derives and seals the plan
+pending check or stop, and exits; there is no daemon. `--wait SECONDS` (1 to 3600)
+stays in the foreground while the grant capture or checks are pending, then exits;
+it polls only waiting states and retries no refusal or failure. Without a grant,
+`resume` given `--mission-text`, `--allow` and `--check` prints the complete grant
+command for the owner's terminal. It derives and seals the plan
 from the changed files, drops only inherited `GIT_EDITOR` and `GIT_PAGER`, delivers
 under Gate 1 and reconciles CI. The result is one JSON line with `phase`, `reasons`
 and, where something remains, the exact `next` command. `HANDOFF` means this
-session lacks a capability: run `next` in a session that has it.
+session lacks a capability: run `next` in a session that has it. `next` names the
+launcher that was invoked. A summary on stderr states outcome, verification,
+limitations, decision and next command; after an interruption it names the
+exception class, whether acceptance persisted and which closure steps completed.
+The summary repeats journal declarations and is not a fresh remote observation.
+
+### One correction
+
+`grant --attempts 2` allows one corrective candidate (default 1; never more than
+two). After the first candidate is delivered, edit within the same paths and run
+`resume --message 'One line'`. The correction is a child commit on the same branch
+and draft pull request, with its own `mission-2.jsonl`, `plan-2.json`,
+`delivery-2.jsonl` and evidence. It refuses, spending nothing, when the grant is
+expired or exhausted, the first attempt is unsettled, the pull request is no longer
+an open draft at that candidate, the base moved or a path is outside the envelope.
+Earlier verification does not carry over, only the latest candidate can be
+accepted, and nothing can be corrected after acceptance.
 
 `accept` observes the candidate, remote head, draft pull request, unmoved base and
 passing required checks, shows the `kuwaken-acceptance/1` record, and after a typed
@@ -318,7 +338,7 @@ the branch or has unknown state, no open pull request uses it, the mission direc
 is outside volatile locations and holds no `hold` file. The checkout that delivered
 usually still holds the branch: it must leave that branch before a later `resume`
 can retire it. Deletion is a non-force push guarded by the expected tip; the local
-branch is never deleted.
+branch is never deleted. A retained branch leaves the closure complete.
 
 ### Limits
 

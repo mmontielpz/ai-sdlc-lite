@@ -44,6 +44,20 @@ class ClaudeTargetTests(unittest.TestCase):
             code = init.main(['--repo', str(self.repo), *args])
         return code, out.getvalue(), err.getvalue()
 
+    def test_uninstall_preview_verifies_lists_and_removes_nothing(self):
+        self.invoke('--target', 'claude-code', '--apply')
+        before = tree(self.repo)
+        code, out, err = self.invoke('--target', 'claude-code', '--uninstall', '--dry-run')
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(sum(line.startswith('REMOVE ') for line in out.splitlines()), len(self.content))
+        self.assertTrue(out.endswith('RESULT: PREVIEW\n'))
+        self.assertEqual(tree(self.repo), before)
+        (self.repo / CLAUDE / 'SKILL.md').write_text('edited')
+        code, out, err = self.invoke('--target', 'claude-code', '--dry-run', '--uninstall')
+        self.assertEqual(code, 2)
+        self.assertIn('reason=installation_content_conflict', err)
+        self.assertNotIn('REMOVE ', out)
+
     def uninstall(self, *args):
         spec = importlib.util.spec_from_file_location('install_skill_u', ROOT / 'scripts/install_skill.py')
         mod = importlib.util.module_from_spec(spec)

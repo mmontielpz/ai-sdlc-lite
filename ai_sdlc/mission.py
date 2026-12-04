@@ -17,6 +17,8 @@ OPERATIONS = ('stage', 'commit', 'push', 'pull_request')
 BACKEND, ASSURANCE = 'trusted-terminal', 'POLICY_ONLY'
 ASSURANCE_LEVELS = (ASSURANCE, 'TECHNICALLY_ENFORCED')
 MAX_LIFETIME = 7 * 24 * 3600
+# One initial candidate and one correction. The grant's attempt_limit may narrow this, never widen it.
+MAX_CANDIDATES = 2
 ENVELOPE = ('contract gate tier mission repository base_sha branch pr_base allowed_paths operations '
             'required_checks expires_at attempt_limit minimum_assurance')
 CAPTURE = 'backend assurance approver captured_at mission_directory'
@@ -101,6 +103,18 @@ class MissionJournal(Journal):
             d.require(REASON.fullmatch(entry['reason']) is not None, 'JOURNAL_INVALID')
 
 
+def journal_name(attempt):
+    """Each candidate attempt has its own journal under the same captured grant."""
+    return 'mission.jsonl' if attempt == 1 else 'mission-%d.jsonl' % attempt
+
+
+def latest_attempt(directory):
+    attempt = 1
+    while d.present(Path(directory) / journal_name(attempt + 1)):
+        attempt += 1
+    return attempt
+
+
 def _paths(repo, directory):
     from .delivery_native import _private_journal
 
@@ -153,12 +167,44 @@ class Mission:
         validate_envelope({k: grant[k] for k in ENVELOPE.split()})
         d.require(grant['backend'] == BACKEND and grant['assurance'] == ASSURANCE, 'ASSURANCE_LABEL_UNPROVEN')
         d.require(grant['mission_directory'] == str(directory), 'GRANT_RELOCATED')
-        self.grant, self.clock = grant, clock
-        self.journal = MissionJournal(journal_path, grant['repository'], repo, create=False)
-        captured = self._events('grant')
-        if len(captured) != 1 or captured[0]['grant_sha256'] != grant['digest']:
-            self.close()
-            raise d.Rejected('GRANT_ALTERED')
+        self.grant, self.clock, self.repo, self.directory = grant, clock, repo, directory
+        self.attempt = latest_attempt(directory)
+        d.require(self.attempt <= self.candidate_limit(), 'GRANT_ATTEMPT_EXCEEDED')
+        self.base, previous = grant['base_sha'], None
+        for attempt in range(1, self.attempt + 1):
+            if previous is not None:
+                # A correction builds on the candidate its predecessor delivered, with nothing left open.
+                try:
+                    d.require(not self.unsettled() and self._events('observed'), 'CORRECTION_PRIOR_ATTEMPT_UNSETTLED')
+                    self.base = self._events('observed')[-1]['candidate']
+                finally:
+                    self.close()
+            path = _paths(repo, directory)[2].with_name(journal_name(attempt))
+            self.journal = previous = MissionJournal(path, grant['repository'], repo, create=False)
+            captured = self._events('grant')
+            if len(captured) != 1 or captured[0]['grant_sha256'] != grant['digest']:
+                self.close()
+                raise d.Rejected('GRANT_ALTERED')
+
+    def candidate_limit(self):
+        return min(self.grant['attempt_limit'], MAX_CANDIDATES)
+
+    def correctable(self):
+        """Everything the journals must show before another candidate may be started."""
+        self._live()
+        d.require(self.attempt < self.candidate_limit(), 'GRANT_ATTEMPT_EXHAUSTED')
+        d.require(self._events('sealed') and not self.unsettled() and self._events('observed'),
+                  'CORRECTION_PRIOR_ATTEMPT_UNSETTLED')
+        return self._events('observed')[-1]
+
+    def start_correction(self):
+        """Open the next attempt's journal. It starts empty: nothing of the earlier attempt carries over."""
+        self.correctable()
+        path = _paths(self.repo, self.directory)[2].with_name(journal_name(self.attempt + 1))
+        d.require(not d.present(path), 'GRANT_EXISTS')
+        with MissionJournal(path, self.grant['repository'], self.repo) as journal:
+            journal.append('grant', grant_sha256=self.grant['digest'], backend=BACKEND, assurance=ASSURANCE,
+                           expires_at=self.grant['expires_at'])
 
     def close(self):
         self.journal.close()
@@ -182,7 +228,7 @@ class Mission:
         """The sealed plan must be a subset of the captured envelope."""
         grant, request = self.grant, plan['request']
         d.require(request['repository'] == grant['repository'], 'GRANT_REPOSITORY_MISMATCH')
-        d.require(request['base_sha'] == grant['base_sha'], 'GRANT_BASE_MISMATCH')
+        d.require(request['base_sha'] == self.base, 'GRANT_BASE_MISMATCH')
         d.require(request['expected_branch'] == grant['branch']
                   and request['pull_request']['base'] == grant['pr_base'], 'GRANT_BRANCH_MISMATCH')
         for path in request['authorized_files']:

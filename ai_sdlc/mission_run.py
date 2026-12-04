@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 from . import delivery as d
 from . import delivery_native as native
@@ -37,10 +38,12 @@ HANDOFF = frozenset((
     'GH_WRITE_CAPABILITY_UNVERIFIED', 'NATIVE_CONFIGURED_HOOK', 'NON_INTERACTIVE_APPROVAL_REQUIRED',
     'GIT_WRITE_BLOCKED'))
 WAITING = ('AWAITING_CI', 'AWAITING_CHECKS', 'AWAITING_TRUNK_CHECKS')
+MAX_WAIT, POLL_SECONDS = 3600, 10
 USAGE = (
     'usage: kuwaken mission grant --mission-text TEXT --allow PATH [--allow PATH ...] --check NAME [--check NAME ...]\n'
-    '           [--repo PATH] [--mission DIR] [--base BRANCH] [--approver NAME] [--hours 1-168]\n'
+    '           [--repo PATH] [--mission DIR] [--base BRANCH] [--approver NAME] [--hours 1-168] [--attempts 1-2]\n'
     '       kuwaken mission resume [--repo PATH] [--mission DIR] [--message LINE] [--body LINE] [--executor NAME]\n'
+    '           [--wait SECONDS] [--mission-text TEXT --allow PATH --check NAME [--attempts 1-2]]\n'
     '       kuwaken mission accept [--repo PATH] [--mission DIR] [--retire-branch] [--approver NAME] [--hours 1-168]\n'
     '       kuwaken mission grant --repo PATH --envelope FILE --mission DIR --approver NAME\n'
     '       kuwaken mission status --repo PATH --mission DIR')
@@ -128,8 +131,35 @@ def default_directory(repo, branch):
     return Path(os.path.abspath(state)) / 'kuwaken' / 'missions' / key
 
 
+def _program():
+    """The launcher that was actually invoked, so a printed command runs without PATH changes."""
+    invoked = sys.argv[0] if sys.argv else ''
+    if os.path.basename(invoked) in ('kuwaken', 'ai-sdlc', 'forgi') and os.path.isfile(invoked):
+        return shlex.quote(os.path.abspath(invoked))
+    if invoked.endswith(os.path.join('ai_sdlc', '__main__.py')):
+        return shlex.quote(sys.executable) + ' -m ai_sdlc'
+    return 'kuwaken'
+
+
 def command(action, repo, directory):
-    return 'kuwaken mission %s --repo %s --mission %s' % (action, shlex.quote(str(repo)), shlex.quote(str(directory)))
+    return '%s mission %s --repo %s --mission %s' % (_program(), action, shlex.quote(str(repo)),
+                                                     shlex.quote(str(directory)))
+
+
+def grant_command(repo, directory, text, allowed, checks, attempts=None):
+    """The complete Gate 1 command for the owner's terminal, from facts the caller supplied."""
+    parts = [command('grant', repo, directory), '--mission-text', shlex.quote(text)]
+    for flag, values in (('--allow', allowed), ('--check', checks)):
+        for value in values:
+            parts += [flag, shlex.quote(value)]
+    if attempts is not None:
+        parts += ['--attempts', shlex.quote(attempts)]
+    return ' '.join(parts)
+
+
+def _names(attempt):
+    suffix = '' if attempt == 1 else '-%d' % attempt
+    return 'plan%s.json' % suffix, 'delivery%s.jsonl' % suffix, 'delivery' + suffix
 
 
 # ---- private files ----
@@ -168,9 +198,10 @@ def _evidence(directory, name, value):
 
 # ---- Gate 1 ----
 
-def grant(repo, directory, text, allowed, checks, base=None, approver=None, hours=72, clock=time.time):
+def grant(repo, directory, text, allowed, checks, base=None, approver=None, hours=72, clock=time.time, attempts=1):
     """Derive the envelope from repository facts and capture it through the existing terminal backend."""
     repo = d.safe_path(repo)
+    d.require(type(attempts) is int and 1 <= attempts <= m.MAX_CANDIDATES, 'GRANT_ATTEMPT_LIMIT_UNSUPPORTED')
     branch = _branch(repo)
     if base is None:
         head = _line(repo, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD', ok=(0, 1))
@@ -187,7 +218,8 @@ def grant(repo, directory, text, allowed, checks, base=None, approver=None, hour
     envelope = dict(contract=m.GRANT_CONTRACT, gate='gate1', tier='supervised', mission=text, repository=repository,
                     base_sha=_line(repo, 'rev-parse', '--verify', 'HEAD'), branch=branch, pr_base=base,
                     allowed_paths=sorted(set(allowed)), operations=list(m.OPERATIONS),
-                    required_checks=sorted(set(checks)), expires_at=int(clock()) + hours * 3600, attempt_limit=1,
+                    required_checks=sorted(set(checks)), expires_at=int(clock()) + hours * 3600,
+                    attempt_limit=attempts,
                     minimum_assurance=m.ASSURANCE)
     if directory is None:
         directory = default_directory(repo, branch)
@@ -210,8 +242,9 @@ def _context(directory, gate1):
     return value
 
 
-def _derive_plan(repo, gate1, message, body):
-    branch, base = gate1['branch'], gate1['base_sha']
+def _derive_plan(repo, gate1, message, body, previous=None, parent=None):
+    """The initial plan, or a correction that builds on the delivered parent with the same branch and pull request."""
+    branch, base = gate1['branch'], parent or gate1['base_sha']
     d.require(_line(repo, 'rev-parse', '--verify', 'HEAD') == base, 'PLAN_SEALED_AFTER_MUTATION')
     files = _changed(repo)
     d.require(files, 'NO_CHANGES_TO_DELIVER')
@@ -222,8 +255,9 @@ def _derive_plan(repo, gate1, message, body):
     request = dict(
         repository=gate1['repository'], expected_branch=branch, base_sha=base, head_sha=base, authorized_files=files,
         operations=['commit', 'push', 'pull_request'], commit=dict(message=message, signing='forbidden'),
-        remote=dict(name='origin', destination=url, expected_ref='refs/heads/' + branch, expected_sha=None),
-        pull_request=dict(title=message, body=body, base=gate1['pr_base'], draft=True),
+        remote=dict(name='origin', destination=url, expected_ref='refs/heads/' + branch, expected_sha=parent),
+        pull_request=previous['pull_request'] if previous else
+        dict(title=message, body=body, base=gate1['pr_base'], draft=True),
         required_ci=gate1['required_checks'], authorization_ref='mission-grant:' + gate1['digest'][:32],
         executor='kuwaken-mission-resume', retry=dict(max_attempts=1, backoff_seconds=0))
     plan, evidence = d.plan(repo, request)
@@ -231,27 +265,52 @@ def _derive_plan(repo, gate1, message, body):
     return plan
 
 
+def _correct(repo, directory, held, message, body):
+    """Start the one correction: fresh remote facts first, then a new journal and plan for a new identity."""
+    candidate, number = (held.correctable()[k] for k in ('candidate', 'pr_number'))
+    previous = d.load(directory / _names(held.attempt)[0])['request']
+    d.require(type(number) is int, 'CORRECTION_REMOTE_STATE')
+    remote = native.NativeRemote(repo, previous, str(directory))
+    remote.preflight()
+    state = remote.pr_state(number)
+    d.require(state['state'] == 'OPEN' and state['draft'] is True and state['head'] == candidate
+              and remote.ref(remote.destination, remote.ref_name) == candidate, 'CORRECTION_REMOTE_STATE')
+    d.require(_base_tip(remote, previous) == held.grant['base_sha'], 'REMOTE_BASE_MOVED')
+    plan = _derive_plan(repo, held.grant, message, body, previous, candidate)
+    held.start_correction()
+    _write(directory / _names(held.attempt + 1)[0], d.canonical(plan) + b'\n')
+
+
 def _deliver(repo, directory, message, body):
     with m.Mission(repo, directory) as held:
         gate1 = held.grant
-        sealed = held._events('sealed')
-    context = _context(directory, gate1)
-    d.require(_branch(repo) == gate1['branch'], 'GRANT_BRANCH_MISMATCH')
-    path = directory / 'plan.json'
-    if sealed:
-        d.require(d.present(path), 'SEALED_PLAN_MISSING')
-    elif message is not None:
-        _write(path, d.canonical(_derive_plan(repo, gate1, message, body)) + b'\n')
-    elif not d.present(path):
-        return dict(phase='NEEDS_CANDIDATE', reasons=['CANDIDATE_DESCRIPTION_REQUIRED'],
-                    next=command('resume', repo, directory) + " --message 'ONE LINE'")
+        context = _context(directory, gate1)
+        d.require(_branch(repo) == gate1['branch'], 'GRANT_BRANCH_MISMATCH')
+        attempt, sealed = held.attempt, held._events('sealed')
+        observed = held._events('observed')
+        path = directory / _names(attempt)[0]
+        if sealed:
+            d.require(d.present(path), 'SEALED_PLAN_MISSING')
+            if (message is not None and observed and _changed(repo)
+                    and _line(repo, 'rev-parse', '--verify', 'HEAD') == observed[-1]['candidate']):
+                _correct(repo, directory, held, message, body)
+                attempt += 1
+        elif message is not None:
+            previous = None if attempt == 1 else d.load(directory / _names(attempt - 1)[0])['request']
+            plan = _derive_plan(repo, gate1, message, body, previous, None if attempt == 1 else held.base)
+            _write(path, d.canonical(plan) + b'\n')
+        elif not d.present(path):
+            return dict(phase='NEEDS_CANDIDATE', reasons=['CANDIDATE_DESCRIPTION_REQUIRED'],
+                        next=command('resume', repo, directory) + " --message 'ONE LINE'")
+    plan_name, journal_name, evidence_name = _names(attempt)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        native._execute(['--repo', str(repo), '--input', str(path), '--journal', str(directory / 'delivery.jsonl'),
+        native._execute(['--repo', str(repo), '--input', str(directory / plan_name),
+                         '--journal', str(directory / journal_name),
                          '--author-name', context['author_name'], '--author-email', context['author_email'],
                          '--mission', str(directory)])
     receipt = json.loads(out.getvalue())
-    _evidence(directory, 'delivery', receipt)
+    _evidence(directory, evidence_name, receipt)
     phase, action = {'CI_PASS': ('AWAITING_GATE_2', 'accept'), 'CI_PENDING': ('AWAITING_CI', 'resume'),
                      'CI_FAILED': ('CI_FAILED', None)}.get(receipt['ci'], ('CI_UNKNOWN', 'resume'))
     result = dict(phase=phase, candidate_sha=receipt['commit_sha'], pull_request=receipt['pull_request'],
@@ -266,13 +325,21 @@ def _deliver(repo, directory, message, body):
 def _plan(directory, gate1_digest, repo):
     """The sealed plan, re-checked against the Gate 1 journal."""
     with m.Mission(repo, directory) as held:
-        gate1, sealed = held.grant, held._events('sealed')
+        gate1, sealed, name = held.grant, held._events('sealed'), _names(held.attempt)[0]
     d.require(gate1['digest'] == gate1_digest or gate1_digest is None, 'ACCEPTANCE_GRANT_MISMATCH')
-    d.require(sealed and d.present(directory / 'plan.json'), 'NOT_DELIVERED')
-    plan = d.load(directory / 'plan.json')
+    d.require(sealed and d.present(directory / name), 'NOT_DELIVERED')
+    plan = d.load(directory / name)
     d.require(plan['digest'] == sealed[0]['plan_digest']
               and plan['digest'] == d.digest({k: v for k, v in plan.items() if k != 'digest'}), 'DIGEST_MISMATCH')
     return gate1, plan
+
+
+def _sidecar(repo, directory):
+    """The delivery record of the latest attempt; an earlier candidate's record is stale."""
+    with m.Mission(repo, directory) as held:
+        path = directory / (_names(held.attempt)[1] + '.remote.json')
+    d.require(d.present(path), 'NOT_DELIVERED')
+    return _private(path, 'REMOTE_JOURNAL_UNSAFE')
 
 
 def _base_tip(remote, request):
@@ -302,9 +369,7 @@ def accept(repo, directory, retire=False, approver=None, hours=24, clock=time.ti
     gate1, plan = _plan(directory, None, repo)
     context = _context(directory, gate1)
     request = plan['request']
-    sidecar = directory / 'delivery.jsonl.remote.json'
-    d.require(d.present(sidecar), 'NOT_DELIVERED')
-    declared = _private(sidecar, 'REMOTE_JOURNAL_UNSAFE')
+    declared = _sidecar(repo, directory)
     candidate = _line(repo, 'rev-parse', '--verify', 'HEAD')
     d.require(declared['binding']['sha'] == candidate and declared['binding']['plan_digest'] == plan['digest']
               and type(declared['pr_number']) is int, 'COMMIT_IDENTITY_MISMATCH')
@@ -333,6 +398,8 @@ def accept(repo, directory, retire=False, approver=None, hours=24, clock=time.ti
               % gate1['branch'], file=sys.stderr)
     print('Type YES to accept: ', end='', flush=True, file=sys.stderr)
     d.require(sys.stdin.readline().rstrip('\r\n') == 'YES', 'APPROVAL_REQUIRED')
+    # A correction started while the question was open makes what was shown stale.
+    d.require(_plan(directory, gate1['digest'], repo)[1]['digest'] == plan['digest'], 'ACCEPTANCE_STALE')
     if d.present(journal):
         # An earlier capture was interrupted before its record existed. Keep it, only if nothing was attempted.
         with ClosureJournal(journal, gate1['repository'], repo, create=False) as stale:
@@ -402,6 +469,11 @@ class Closure:
         if len(accepted) != 1 or accepted[0]['grant_sha256'] != self.accepted['digest']:
             self.journal.close()
             raise d.Rejected('GRANT_ALTERED')
+        try:  # an acceptance never carries over to a different delivered candidate
+            d.require(_sidecar(repo, directory)['binding']['sha'] == self.accepted['candidate_sha'], 'ACCEPTANCE_STALE')
+        except BaseException:
+            self.journal.close()
+            raise
 
     def _events(self, name, step=None):
         return [e for e in self.journal.entries[1:] if e['event'] == name and (step is None or e['step'] == step)]
@@ -492,12 +564,14 @@ class Closure:
             retirement = self.retire(remote) if accepted['retire'] else 'NOT_GRANTED'
             _evidence(self.directory, 'closure', dict(receipt=receipt, retirement=retirement))
             return dict(phase='CLOSED', candidate_sha=candidate, merge_sha=merge, receipt=str(path),
-                        retirement=retirement, reasons=[],
-                        **({'next': command('resume', self.repo, self.directory)}
-                           if retirement.startswith('RETAINED') else {}))
+                        retirement=retirement, reasons=[])
         except d.Rejected as error:
             if REASON.fullmatch(str(error)):
                 self._append('stop', reason=str(error))
+            raise
+        except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError, KeyboardInterrupt):
+            with contextlib.suppress(Exception):  # a note for diagnosis; the original failure still surfaces
+                self._append('stop', reason='CLOSURE_INTERRUPTED')
             raise
 
     def retire(self, remote):
@@ -539,6 +613,149 @@ def resume(repo, directory, message=None, body='', executor=None):
     return _deliver(repo, directory, message, body)
 
 
+# ---- bounded waiting ----
+
+def wait(repo, directory, seconds, message=None, body='', executor=None, facts=None, clock=time.monotonic,
+         sleep=time.sleep):
+    """Stay in the foreground until the grant appears or pending checks settle, at most `seconds`. No daemon.
+
+    Only waiting states are polled. Any refusal or failure ends the wait; nothing is retried."""
+    deadline, announced = clock() + seconds, False
+    while True:
+        if d.present(directory / 'context.json') or d.present(directory / 'acceptance.json'):
+            result = resume(repo, directory, message, body, executor)
+            message = executor = None
+            if result['phase'] not in WAITING or clock() >= deadline:
+                return result
+        else:
+            if not announced:
+                announced = True
+                print('Waiting for Gate 1 at a trusted terminal:\n  ' + (
+                    grant_command(repo, directory, *facts) if facts else command('grant', repo, directory) + ' ...'),
+                    file=sys.stderr, flush=True)
+            d.require(clock() < deadline, 'GRANT_MISSING')
+        sleep(max(0.0, min(POLL_SECONDS, deadline - clock())))
+
+
+# ---- terminal summary ----
+# It goes to stderr beside the unchanged JSON result. Journal contents are this mission's own declarations, not
+# fresh remote observations, and nothing rendered here is read back as authority. Rendering never fails a command.
+
+OUTCOMES = {
+    'GATE_1_GRANTED': 'Gate 1 captured for delivery. This is not acceptance.',
+    'NEEDS_CANDIDATE': 'Nothing delivered yet; the candidate needs a one-line description.',
+    'AWAITING_CI': 'Candidate delivered; required checks are still running.',
+    'AWAITING_GATE_2': 'Candidate delivered and required checks pass. It is not accepted.',
+    'CI_FAILED': 'Candidate delivered; a required check failed.',
+    'CI_UNKNOWN': 'Candidate delivered; the state of required checks is unknown.',
+    'AWAITING_CHECKS': 'Accepted; closure waits for checks before the next step.',
+    'AWAITING_TRUNK_CHECKS': 'Merged; closure waits for trunk checks.',
+    'CLOSED': 'Merged, trunk verified and receipt written.',
+    'HANDOFF': 'Stopped: this session lacks a capability. Run the next command where it is available.',
+    'BLOCKED': 'Stopped by a safety condition. No success is claimed.',
+    'UNKNOWN': 'Interrupted or unreadable. Do not repeat any step by hand; resume observes before it acts.',
+}
+DECISIONS = {
+    'NEEDS_CANDIDATE': 'none from the owner',
+    'AWAITING_GATE_2': 'Gate 2: review the pull request, then accept this exact commit or not',
+    'CI_FAILED': 'none yet; correct the candidate if the grant allows another, or stop',
+}
+
+
+def _printable(value):
+    """One printable line: journals and results may hold text this process did not write."""
+    return ''.join(c if unicodedata.category(c)[0] != 'C' else '?' for c in str(value))
+
+
+def _entries(path):
+    try:
+        if not d.present(path):
+            return []
+        rows = [json.loads(line) for line in d.read(path).decode('utf-8').splitlines()]
+        return [row for row in rows if isinstance(row, dict)]
+    except Exception:  # an unreadable journal is reported by the command itself
+        return []
+
+
+def _first(entries, event, **match):
+    for entry in entries:
+        if entry.get('event') == event and all(entry.get(k) == v for k, v in match.items()):
+            return entry
+    return {}
+
+
+def _span(start, end):
+    if type(start.get('ts')) is int and type(end.get('ts')) is int:
+        return '%ds' % (end['ts'] - start['ts'])
+    return 'UNKNOWN'
+
+
+def _lines(result, directory, failure):
+    phase = result.get('phase', 'UNKNOWN')
+    lines = ['KUWAKEN mission: %s' % phase, 'Outcome:      %s' % OUTCOMES.get(phase, 'UNKNOWN')]
+    attempt, delivered, closure = None, [], []
+    if directory is not None:
+        directory = Path(directory)
+        try:
+            attempt = m.latest_attempt(directory)
+        except Exception:
+            attempt = None
+        if attempt:
+            delivered = _entries(directory / m.journal_name(attempt))
+        closure = _entries(directory / 'closure.jsonl')
+    observed = ([e for e in delivered if e.get('event') == 'observed'] or [{}])[-1]
+    candidate = result.get('candidate_sha') or observed.get('candidate')
+    if candidate:
+        lines.append('Candidate:    %s (attempt %s)' % (candidate, attempt or 'UNKNOWN'))
+    if result.get('pull_request'):
+        lines.append('Pull request: %s' % result['pull_request'])
+    checks = result.get('ci') or observed.get('ci')
+    if result.get('checks'):
+        checks = 'trunk ' + ', '.join('%s=%s' % item for item in sorted(result['checks'].items()))
+    elif result.get('merge_sha') and phase == 'CLOSED':
+        checks = 'trunk required checks passed on %s' % result['merge_sha']
+    lines.append('Verification: required checks %s; local verification is not run or recorded by this command'
+                 % (checks or 'NOT_OBSERVED'))
+    if closure:
+        accepted = d.present(directory / 'acceptance.json') and bool(_first(closure, 'accept'))
+        done = [s for s in ClosureJournal.STEPS if _first(closure, 'done', step=s)]
+        open_steps = [s for s in ClosureJournal.STEPS if _first(closure, 'begin', step=s) and s not in done]
+        lines.append('Acceptance:   %s' % ('persisted' if accepted else 'NOT persisted'))
+        lines.append('Closure:      done %s; begun without a recorded outcome %s'
+                     % (', '.join(done) or 'none', ', '.join(open_steps) or 'none'))
+    if result.get('retirement'):
+        kept = result['retirement'].startswith('RETAINED')
+        lines.append('Branch:       %s%s' % (result['retirement'], '; closure stands and no action is required'
+                                             if kept else ''))
+    if result.get('reasons'):
+        lines.append('Reasons:      %s' % ', '.join(result['reasons']))
+    if failure:
+        lines.append('Interrupted:  %s' % failure)
+    lines.append('Limitations:  gates are POLICY_ONLY; no independent authorization, isolation or review')
+    grant = _first(delivered, 'grant')
+    sealed = _first(delivered, 'sealed')
+    passed = _first(delivered, 'observed', ci='CI_PASS')
+    accept = _first(closure, 'accept')
+    receipt = _first(closure, 'done', step='receipt')
+    if sealed:
+        lines.append('Latency:      grant to delivery %s; delivery to checks pass %s; acceptance to receipt %s; '
+                     'tokens and cost UNKNOWN' % (_span(grant, sealed), _span(sealed, passed), _span(accept, receipt)))
+    decision = DECISIONS.get(phase)
+    if 'GRANT_MISSING' in result.get('reasons', ()):
+        decision = 'Gate 1: grant this mission at a trusted terminal, or not'
+    lines.append('Decision:     %s' % (decision or 'none'))
+    lines.append('Next:         %s' % (result.get('next') or 'none'))
+    return lines
+
+
+def render(result, directory, failure=None):
+    try:
+        return '\n'.join(_printable(line) if line.startswith('Next:') else _printable(line)[:400]
+                         for line in _lines(result, directory, failure))
+    except Exception:
+        return 'KUWAKEN mission: summary unavailable; the JSON result is authoritative'
+
+
 # ---- command line ----
 
 def _options(argv, single, repeated=(), switches=()):
@@ -559,6 +776,13 @@ def _options(argv, single, repeated=(), switches=()):
     return values
 
 
+def _count(raw, default, limit):
+    if raw is None:
+        return default
+    d.require(raw.isdigit() and 1 <= int(raw) <= limit, 'USAGE')
+    return int(raw)
+
+
 def _hours(raw, default):
     if raw is None:
         return default
@@ -569,14 +793,15 @@ def _hours(raw, default):
 def main(argv):
     for name in DROPPED_ENVIRONMENT:
         os.environ.pop(name, None)
-    action, repo, directory = argv[0], None, None
+    action, repo, directory, failure, facts = argv[0], None, None, None, None
     try:
         if action == 'grant':
-            values = _options(argv[1:], ('--repo', '--mission', '--mission-text', '--base', '--approver', '--hours'),
-                              ('--allow', '--check'))
+            values = _options(argv[1:], ('--repo', '--mission', '--mission-text', '--base', '--approver', '--hours',
+                                         '--attempts'), ('--allow', '--check'))
             d.require('--mission-text' in values and values['--allow'], 'USAGE')
         elif action == 'resume':
-            values = _options(argv[1:], ('--repo', '--mission', '--message', '--body', '--executor'))
+            values = _options(argv[1:], ('--repo', '--mission', '--message', '--body', '--executor', '--wait',
+                                         '--mission-text', '--attempts'), ('--allow', '--check'))
         else:
             d.require(action == 'accept', 'USAGE')
             values = _options(argv[1:], ('--repo', '--mission', '--approver', '--hours'), switches=('--retire-branch',))
@@ -588,12 +813,18 @@ def main(argv):
             directory = Path(os.path.abspath(str(directory)))
         if action == 'grant':
             captured, directory = grant(repo, directory, values['--mission-text'], values['--allow'], values['--check'],
-                                        values.get('--base'), values.get('--approver'), _hours(values.get('--hours'), 72))
+                                        values.get('--base'), values.get('--approver'), _hours(values.get('--hours'), 72),
+                                        attempts=_count(values.get('--attempts'), 1, m.MAX_CANDIDATES))
             result = dict(phase='GATE_1_GRANTED', grant_sha256=captured['digest'], assurance=m.ASSURANCE, reasons=[],
                           next=command('resume', repo, directory) + " --message 'ONE LINE'")
         elif action == 'resume':
-            result = resume(repo, directory, values.get('--message'), values.get('--body', ''),
-                            values.get('--executor'))
+            given = (values.get('--mission-text'), values['--allow'], values['--check'])
+            facts = given + (values.get('--attempts'),) if all(given) else None
+            arguments = (values.get('--message'), values.get('--body', ''), values.get('--executor'))
+            if '--wait' in values:
+                result = wait(repo, directory, _count(values['--wait'], None, MAX_WAIT), *arguments, facts=facts)
+            else:
+                result = resume(repo, directory, *arguments)
         else:
             accept(repo, directory, '--retire-branch' in values, values.get('--approver'),
                    _hours(values.get('--hours'), 24))
@@ -609,11 +840,15 @@ def main(argv):
             return 2
         result = dict(phase='HANDOFF' if reason in HANDOFF else 'BLOCKED', reasons=[reason])
         code = 2
-    except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError, KeyboardInterrupt):
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError, KeyboardInterrupt) as error:
         result, code = dict(phase='UNKNOWN', reasons=['MISSION_UNREADABLE_OR_INTERRUPTED']), 3
+        failure = type(error).__name__  # the class only: messages may carry untrusted bytes
     if result['phase'] in ('HANDOFF', 'UNKNOWN', 'BLOCKED') and repo is not None and directory is not None \
             and action != 'grant':
         again = 'accept' if action == 'accept' and not d.present(directory / 'acceptance.json') else 'resume'
         result['next'] = command(again, repo, directory)
+        if facts and result['reasons'] == ['GRANT_MISSING']:
+            result['next'] = grant_command(repo, directory, *facts)
+    print(render(result, directory, failure), file=sys.stderr, flush=True)
     print(json.dumps(dict(result, contract=LIFECYCLE_CONTRACT), sort_keys=True))
     return code
