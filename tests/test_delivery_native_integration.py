@@ -553,6 +553,9 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual([a['operation'] for a in self.approvals], ['stage', 'commit'])
 
 
+REAL_RUN = native.NativeRemote.run
+
+
 class HostedDouble(native.NativeRemote):
     """Scripted hosted observations. Git transport is exercised separately with a bare remote."""
 
@@ -726,6 +729,103 @@ class NativeCLITests(unittest.TestCase):
         self.assertEqual((code, result['reasons']), (2, ['GH_REPOSITORY_MISMATCH']))
         self.assertEqual(self.git('rev-parse', 'HEAD').strip(), self.base)
         self.assertEqual(self.host.mutations, [])
+
+    def probe(self, evidence=None, tty=True, missing=(), host=None):
+        from ai_sdlc import preflight
+
+        host = host or self.host
+        stdin = io.StringIO()
+        with patch('ai_sdlc.delivery_native.NativeRemote', return_value=host), \
+                patch('ai_sdlc.preflight._validated_executable',
+                      side_effect=lambda name: None if name in missing else Path('/bin') / name), \
+                patch('sys.stdin', stdin), patch.object(stdin, 'isatty', return_value=tty):
+            lines = preflight._delivery_lines('o/r', str(evidence or self.private))
+        facts = dict(line.split('=', 1) for line in lines if not line.startswith('note='))
+        return facts, '\n'.join(lines)
+
+    def test_delivery_preflight_derives_profiles_without_mutation(self):
+        def profile(**kwargs):
+            return self.probe(**kwargs)[0]['classification.delivery.profile']
+
+        def remote(**changes):
+            host = HostedDouble(self.repo, self.request)
+            value = dict(host.gh_response('repo'), **changes)
+            host.gh_json = lambda *args: value
+            return host
+
+        self.assertEqual(profile(), 'NATIVE_DELIVER')
+        self.assertEqual(profile(tty=False), 'NATIVE_HANDOFF')
+        self.assertEqual(profile(missing=('gh',)), 'NATIVE_HANDOFF')
+        self.assertEqual(profile(missing=('git',)), 'NATIVE_HANDOFF')
+        self.assertEqual(profile(host=remote(viewerPermission='READ')), 'NATIVE_HANDOFF')
+        self.assertEqual(profile(host=remote(isArchived=True)), 'NATIVE_HANDOFF')
+        self.assertEqual(profile(host=remote(viewerPermission=None)), 'UNKNOWN')
+        self.assertEqual(profile(host=remote(nameWithOwner='wrong/repo')), 'UNKNOWN')
+        hooked = HostedDouble(self.repo, self.request)
+
+        def configured():
+            raise native.d.Rejected('NATIVE_CONFIGURED_HOOK')
+
+        hooked.check_hooks = configured
+        self.assertEqual(profile(host=hooked), 'NATIVE_HANDOFF')
+        shared = Path(self.tmp.name) / 'shared'
+        shared.mkdir(mode=0o755)
+        shared.chmod(0o755)
+        inside = self.repo / '.git' / 'evidence'
+        inside.mkdir(mode=0o700)
+        for directory in (shared, inside, Path(self.tmp.name) / 'absent'):
+            facts, _ = self.probe(evidence=directory)
+            self.assertEqual(facts['fact.delivery.evidence_directory'], 'NOT_SUPPORTED', directory)
+            self.assertEqual(facts['classification.delivery.profile'], 'NATIVE_HANDOFF')
+        self.assertEqual(list(self.private.iterdir()), [self.plan_path])
+        self.assertEqual(self.host.mutations, [])
+
+    def test_delivery_preflight_denied_readback_is_unknown_and_prints_no_output(self):
+        host = HostedDouble(self.repo, self.request)
+        secret = 'ghp_' + 'x' * 36
+        host.gh_json = lambda *args: native.NativeRemote.gh_json(host, *args)
+        original = host.run
+
+        def run(tool, args, **kwargs):
+            if tool == host.gh:
+                with patch('ai_sdlc.delivery_native.subprocess.run',
+                           return_value=subprocess.CompletedProcess(args, 1, secret.encode(), secret.encode())):
+                    return REAL_RUN(host, tool, args, **kwargs)
+            return original(tool, args, **kwargs)
+
+        host.run = run
+        facts, text = self.probe(host=host)
+        self.assertEqual(facts['fact.delivery.repository_readback'], 'UNKNOWN')
+        self.assertEqual(facts['classification.delivery.profile'], 'UNKNOWN')
+        self.assertNotIn(secret, text)
+        self.assertEqual(host.mutations, [])
+
+    def test_default_preflight_never_builds_a_remote_and_delivery_arguments_pair(self):
+        from ai_sdlc import preflight
+
+        with patch('ai_sdlc.delivery_native.NativeRemote', side_effect=AssertionError('network path')):
+            self.assertNotIn('delivery.profile', '\n'.join(preflight.run()))
+        self.assertEqual(preflight.parse_arguments([]), ({}, []))
+        self.assertEqual(preflight.parse_arguments(['--delivery', 'o/r', '--evidence', 'd']), ({}, [], ('o/r', 'd')))
+        for bad in (['--delivery', 'o/r'], ['--evidence', 'd'], ['--delivery', 'o', '--evidence', 'd'],
+                    ['--delivery', 'o/r', '--delivery', 'o/r', '--evidence', 'd']):
+            self.assertIsNone(preflight.parse_arguments(bad), bad)
+
+    def test_denied_transport_or_permission_mutates_nothing(self):
+        def refused(reason, **patched):
+            name, replacement = next(iter(patched.items()))
+            with patch.object(self.host, name, side_effect=replacement):
+                code, result, prompts = self.cli(approvals='YES\n' * 4)
+            self.assertEqual((code, result['reasons'], prompts), (2, [reason], ''))
+            self.assertEqual(self.host.mutations, [])
+            self.assertEqual(self.git('rev-parse', 'HEAD').strip(), self.base)
+            self.assertFalse(self.journal.with_name(self.journal.name + '.remote.json').exists())
+
+        denied = native.d.Rejected('NATIVE_COMMAND_FAILED')
+        refused('NATIVE_COMMAND_FAILED', gh_json=denied)
+        refused('NATIVE_COMMAND_FAILED', git_transport=denied)
+        readonly = dict(self.host.gh_response('repo'), viewerPermission='READ')
+        refused('GH_WRITE_CAPABILITY_UNVERIFIED', gh_json=lambda *args: readonly)
 
     def test_ci_failure_unknown_and_head_drift_are_distinct(self):
         code, result, _ = self.cli(approvals='YES\n' * 4)
