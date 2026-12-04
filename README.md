@@ -110,6 +110,12 @@ kuwaken verify --repo /path/to/repo --result /safe/place/result.json --baseline-
 
 Try the disposable [first-five-minutes example](https://github.com/mmontielpz/kuwaken/blob/main/examples/first-five-minutes/README.md) to observe `PASS` and `BLOCKED` without running an agent.
 
+For bounded remote delivery and resumable closure (`kuwaken mission grant | resume | accept`), follow the canonical [Delivery Executor guide](docs/DELIVERY_EXECUTOR.md) after `install`, `init`, and `doctor`. Keep three concerns distinct:
+
+- **Authentication:** native `git` and `gh` credentials already configured on the host (KUWAKEN never stores tokens or calls provider APIs).
+- **Scoped authority:** explicit owner Gate 1 delivery grant and Gate 2 exact-SHA acceptance (`POLICY_ONLY` at a trusted terminal; never inferred from authentication or native prompts).
+- **Host prerequisites:** native Git/GitHub CLI transport and an interactive TTY outside restricted sandboxes (`kuwaken doctor preflight` reports observed states without granting authority).
+
 ## What KUWAKEN is not
 
 - **Not another coding agent or orchestration platform:** KUWAKEN works around your native agent CLI; it makes no model calls.
@@ -136,7 +142,7 @@ Full records: [ST-03 Multi-Provider Qualification](docs/qualification/ST03-MULTI
 
 ## Documentation
 
-- **Quickstart & CLI:** [docs/QUICKSTART.md](docs/QUICKSTART.md)
+- **Quickstart & CLI:** [docs/QUICKSTART.md](docs/QUICKSTART.md), [docs/DELIVERY_EXECUTOR.md](docs/DELIVERY_EXECUTOR.md)
 - **Methodology & contracts:** [WORKFLOW.md](WORKFLOW.md), [AGENTS.md](AGENTS.md), [RESULT_CONTRACT.md](RESULT_CONTRACT.md), [TASK.md](TASK.md), [CHECKLIST.md](CHECKLIST.md)
 - **Architecture & vision:** [ARCHITECTURE.md](https://github.com/mmontielpz/kuwaken/blob/main/ARCHITECTURE.md), [VISION.md](https://github.com/mmontielpz/kuwaken/blob/main/VISION.md)
 - **Qualification & research:** [ST-03 Qualification](docs/qualification/ST03-MULTI-PROVIDER-QUALIFICATION.md), [Research Agenda](https://github.com/mmontielpz/kuwaken/blob/main/docs/research/RESEARCH_AGENDA.md)

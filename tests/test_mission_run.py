@@ -709,6 +709,88 @@ class LifecycleTests(unittest.TestCase):
         self.assertFalse(run._durable(Path('/tmp/mission')))
         self.assertTrue(run._durable(Path('/var/lib/kuwaken/mission')))
 
+    def test_generated_grant_command_initializes_absent_default_directory(self):
+        self.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/master')
+        self.assertFalse(self.directory.exists())
+        code, missing, _ = self.here('resume', '--mission-text', 'Change a', '--allow', 'a.txt',
+                                     '--check', 'ci-gate', '--attempts', '2')
+        self.assertEqual((code, missing['reasons']), (2, ['GRANT_MISSING']))
+        argv = shlex.split(missing['next'])
+        self.assertEqual(argv[1:3], ['mission', 'grant'])
+        self.assertIn('--mission', argv)
+        self.assertEqual(argv[argv.index('--mission') + 1], str(self.directory))
+        code, granted, _ = self.invoke(*argv[2:], answer='YES\n', tty=True)
+        self.assertEqual((code, granted['phase']), (0, 'GATE_1_GRANTED'), granted)
+        self.assertTrue(self.directory.is_dir())
+        self.assertEqual(self.directory.stat().st_mode & 0o077, 0)
+        self.assertTrue((self.directory / 'grant.json').is_file())
+        self.assertTrue((self.directory / 'context.json').is_file())
+
+    def test_grant_rejects_unsafe_paths_and_absent_custom_directory(self):
+        # Symlink ancestor in XDG_STATE_HOME must be rejected before creating anything.
+        real_state = Path(self.tmp.name) / 'real-state'
+        real_state.mkdir(mode=0o700)
+        link_state = Path(self.tmp.name) / 'link-state'
+        os.symlink(real_state, link_state)
+        with patch.dict(os.environ, {'XDG_STATE_HOME': str(link_state)}):
+            target = run.default_directory(self.repo, 'feature/test')
+            res = self.blocked('UNSAFE_PATH', 'grant', '--mission', str(target),
+                               '--mission-text', 'Change a', '--allow', 'a.txt', '--check', 'ci-gate',
+                               '--base', 'master', answer='YES\n', tty=True)
+            self.assertFalse(target.exists())
+            self.assertIn('mission grant', res['next'])
+        # Default directory inside the repository must be rejected before creating anything.
+        with patch.dict(os.environ, {'XDG_STATE_HOME': str(self.repo / 'inside-state')}):
+            inside = run.default_directory(self.repo, 'feature/test')
+            self.blocked('JOURNAL_INSIDE_REPOSITORY', 'grant', '--mission', str(inside),
+                         '--mission-text', 'Change a', '--allow', 'a.txt', '--check', 'ci-gate',
+                         '--base', 'master', answer='YES\n', tty=True)
+            self.assertFalse((self.repo / 'inside-state').exists())
+        # Pre-existing default directory with non-private permissions must be rejected.
+        self.directory.mkdir(parents=True, mode=0o755)
+        os.chmod(self.directory, 0o755)
+        self.blocked('NATIVE_PRIVATE_JOURNAL_REQUIRED', 'grant', '--mission', str(self.directory),
+                     '--mission-text', 'Change a', '--allow', 'a.txt', '--check', 'ci-gate',
+                     '--base', 'master', answer='YES\n', tty=True)
+        self.assertFalse((self.directory / 'grant.json').exists())
+        shutil.rmtree(self.directory)
+        # Non-default explicit --mission that does not exist must not be auto-created.
+        custom = Path(self.tmp.name) / 'custom-absent'
+        code, res, _ = self.here('grant', '--mission', str(custom), '--mission-text', 'Change a',
+                                 '--allow', 'a.txt', '--check', 'ci-gate', '--base', 'master',
+                                 answer='YES\n', tty=True)
+        self.assertEqual((code, res['phase']), (3, 'UNKNOWN'))
+        self.assertFalse(custom.exists())
+        self.assertIn('mission grant', res['next'])
+
+    def test_failed_grant_capture_states_actionable_next_command(self):
+        # Non-TTY capture hands off the runnable grant command.
+        res = self.blocked('NON_INTERACTIVE_APPROVAL_REQUIRED', 'grant', '--mission', str(self.directory),
+                           '--mission-text', 'Change a', '--allow', 'a.txt', '--check', 'ci-gate',
+                           '--base', 'master', tty=False)
+        self.assertEqual(res['phase'], 'HANDOFF')
+        self.assertEqual(res['next'], run.grant_command(self.repo, self.directory, 'Change a', ['a.txt'], ['ci-gate']))
+        self.assertIn('Next:         ' + res['next'], self.summary)
+        # Declined capture returns the runnable grant command.
+        res = self.blocked('APPROVAL_REQUIRED', 'grant', '--mission', str(self.directory),
+                           '--mission-text', 'Change a', '--allow', 'a.txt', '--check', 'ci-gate',
+                           '--base', 'master', answer='no\n', tty=True)
+        self.assertEqual(res['next'], run.grant_command(self.repo, self.directory, 'Change a', ['a.txt'], ['ci-gate']))
+        # Duplicate grant after capture directs to resume.
+        self.grant('--mission', str(self.directory))
+        res = self.blocked('GRANT_EXISTS', 'grant', '--mission', str(self.directory),
+                           '--mission-text', 'Change a', '--allow', 'a.txt', '--check', 'ci-gate',
+                           '--base', 'master', answer='YES\n', tty=True)
+        self.assertEqual(res['next'], run.command('resume', self.repo, self.directory))
+        # Unsafe explicit --mission symlink points next at the safe default directory, not the symlink.
+        bad_link = Path(self.tmp.name) / 'bad-mission-link'
+        os.symlink(self.directory, bad_link)
+        res = self.blocked('UNSAFE_PATH', 'grant', '--mission', str(bad_link),
+                           '--mission-text', 'Change a', '--allow', 'a.txt', '--check', 'ci-gate',
+                           '--base', 'master', answer='YES\n', tty=True)
+        self.assertNotIn(str(bad_link), res['next'])
+        self.assertIn(str(self.directory), res['next'])
+
 
 def fx_sha(path):
     import hashlib

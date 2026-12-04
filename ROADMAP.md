@@ -2,23 +2,27 @@
 
 ## Canonical milestone sequence M00–M09 (owner-ratified 2026-12-03; aligned by KUWAKEN-STRATEGIC-ALIGNMENT-001)
 
-Planning record only: it authorizes no implementation, merge, release, publication or KARASU work, and each mission needs its own authorization. The canonical roadmap and capability backlog are kept outside the repository; this section mirrors their effective state (canonical roadmap sha256 `80633d0c…` (labels amended 2026-12-03; previous revision preserved), backlog sha256 `257013c4…`). Milestone identities, capability IDs, dependencies, accepted priorities and historical limitations are unchanged. Historical identifiers (`ST-00`–`ST-06`, `M-01`–`M-14`) below are preserved and never renamed.
+Planning record only: it authorizes no implementation, merge, release, publication or KARASU work, and each mission needs its own authorization. The canonical roadmap and capability backlog are kept outside the repository; this section mirrors their effective state through `M10` (synced 2026-12-04 after Mission A merge `852f8127`). Milestone identities, capability IDs, dependencies, accepted priorities and historical limitations are unchanged. Historical identifiers (`ST-00`–`ST-06`, `M-01`–`M-14`) below are preserved and never renamed.
 
 | ID | Milestone (aligned label) | State |
 |---|---|---|
-| M00 | DX Excellence | `CLOSED` |
+| M00 | DX Excellence | `CLOSED` (PR #77; branch-deletion cause `UNKNOWN`, K-007) |
 | M01 | Foundation Audit | `CLOSED` |
 | M02 | Distribution Provenance | `CLOSED_SCOPED` (implementation `ACCEPTED_SCOPED`; full distribution qualification `PARTIAL`; historical ST-03 lifecycle `BLOCKED`; qualified alpha `NOT_AUTHORIZED`) |
-| M03-01 | Capability Preflight | `CLOSED_SCOPED` (PR #79; AC-7 accepted within the local Fish/Bash fixture; credential-scope reporting deferred to M03-04) |
-| M03-02 | Automatic Evidence & Measurement | Not started |
-| M03-03 | Autonomous Delivery & Recovery | Not started |
-| M03-04 | Progressive Governance & Permissions | Not started; builds qualification mechanisms only |
-| M04 | Zero-friction Onboarding & Migration | Not started |
-| M05 | Universal Provider Qualification | Not started; candidate-specific, per provider, version and platform |
-| M06 | Qualified Alpha Release | `NOT_AUTHORIZED`; release needs its own authority |
-| M07 | KARASU Integration | `HOLD` |
-| M08 | Multi-domain Ecosystem Validation | Future proposal |
-| M09 | Scientific Research & Optimization | Future proposal |
+| M03-01 | Capability Preflight | `CLOSED_SCOPED` (PR #79; AC-7 accepted within local Fish/Bash fixture; wheel packaging corrected in PR #87) |
+| M03-02 | Automatic Evidence & Measurement | `MERGED` (PR #81; trunk code prospectively accepted at `ec6e99f1`; unauthorized historical merge remains an incident, no retroactive authorization) |
+| M03-03 | Autonomous Delivery & Recovery | `CLOSED_SCOPED` (`M03-03A` at `ac947fc4`, `M03-03B` PR #83; performance targets and omitted paths remain unverified) |
+| M03-04 | Progressive Governance & Permissions | `CLOSED_PARTIAL` (`ACCEPT_SCOPED` mechanisms only; Copilot optimization `NOT_ESTABLISHED`; sandbox/PTY `BLOCKED`) |
+| M04 | Installation & Developer Experience | `CLOSED — ACCEPT_SCOPED` (PR #84, merge `edbd0b06`; `pipx` `UNKNOWN`; isolation `NOT VERIFIED`) |
+| M04-B | Technical Debt & Repository Consolidation | `OPEN` (A1 PR #85 and Final Consolidation Mission A PR #92 `CLOSED_SCOPED`; E1, E4–E8 remainder and K-016 open) |
+| M04-C | Resumable Engineering Lifecycle | `CLOSED_SCOPED` (merge `56d13796`; `POLICY_ONLY` gates; seamless authorization and isolation remain open) |
+| M04-D | Token & Resource Efficiency Optimization | `OPEN` (lean verification/autonomy measurements recorded; tokens/cost `UNKNOWN`) |
+| M05 | Multi-Provider Hardening, E2E Testing, and Qualification | Qualification pending (candidate-specific per provider/version/platform; Copilot `PENDING_M05`) |
+| M06 | Security, Release Readiness, Repository Excellence, Qualified Alpha, and Public Distribution | `NOT_AUTHORIZED` (`M06-A` readiness, `M06-B` repository/website, `M06-C` qualified Alpha, `M06-D` Skills Marketplace, `M06-E` proposed pre-integration benchmark) |
+| M07 | KARASU Development and KUWAKEN Integration | `HOLD` |
+| M08 | Multi-Domain Validation and Benchmarking | `PROPOSED` |
+| M09 | Official Community Launch | `PROPOSED` (separate from M06 package availability) |
+| M10 | Scientific Publication | `PROPOSED` (traceable research evidence and separate publication authority) |
 
 **Priorities within existing capabilities.** Automatic baseline capture, reusable evidence custody, canonical mission state, continuous verification and minimal human intervention are delivered by the existing capabilities below, with no new IDs.
 
