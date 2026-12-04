@@ -29,6 +29,7 @@ class LifecycleDouble(fx.HostedDouble):
         super().__init__(repo, request)
         self.draft, self.merged, self.base_tip = True, None, request['base_sha']
         self.trunk = {'ci-gate': ('completed', 'success')}
+        self.security = None
         self.tree = self.parents = None
         self.open_rows, self.fail, self.crash, self.deny = [], None, None, None
         self.ci_rows = [{'name': 'ci-gate', 'bucket': 'pass'}]
@@ -77,7 +78,10 @@ class LifecycleDouble(fx.HostedDouble):
                 return {'sha': MERGE, 'tree': {'sha': self.tree}, 'parents': [{'sha': p} for p in self.parents]}
             if path.startswith('compare/'):
                 return {'status': 'ahead' if self.merged else 'diverged'}
-            rows = [{'name': n, 'status': s, 'conclusion': c} for n, (s, c) in self.trunk.items()]
+            checks = self.trunk
+            if self.security is not None and path.startswith('commits/' + str(self.remote_head) + '/'):
+                checks = self.security
+            rows = [{'name': n, 'status': s, 'conclusion': c} for n, (s, c) in checks.items()]
             return {'total_count': len(rows), 'check_runs': rows}
         return super().gh_json(*args)
 
@@ -798,6 +802,90 @@ class LifecycleTests(unittest.TestCase):
         self.grant()
         self.blocked('NO_CHANGES_TO_DELIVER', 'resume', '--message', 'Change a')
         self.assertIn('Edit authorized paths and verify locally', self.summary)
+
+    def guided(self, *, answer='YES\nYES\n', fake_result=True, **kwargs):
+        target = Path(self.tmp.name) / 'guided'
+        self.git('restore', '--', 'a.txt')
+        self.git('branch', '-m', 'master')
+        self.host.repo = target
+        base = self.git('rev-parse', 'HEAD').strip()
+
+        def worker(repo, directory, captured, executable, verification):
+            self.assertTrue((directory / 'grant.json').is_file())
+            self.assertTrue((directory / 'baseline.json').is_file())
+            self.assertEqual(self.host.mutations, [])
+            self.assertEqual(verification, ['fixture-check'])
+            (repo / 'a.txt').write_text('guided change\n')
+            if fake_result:
+                worker_dir = directory / 'worker'
+                worker_dir.mkdir(mode=0o700)
+                (worker_dir / 'check.log').write_text('fixture output\n')
+                (worker_dir / 'result.json').write_text(json.dumps({
+                    'schema': 'ai-sdlc-lite-result/1', 'task_id': 'guided', 'baseline_sha': base,
+                    'baseline_dirty_paths': [], 'allowed_paths': ['a.txt'], 'modified_paths': ['a.txt'],
+                    'verification': [{'command': 'fixture-check', 'exit_code': 0, 'evidence': 'check.log'}],
+                    'required_verification': ['fixture-check'], 'execution_state': 'complete',
+                    'claimed_status': 'PASS',
+                }))
+
+        which = shutil.which
+        with patch.object(run.shutil, 'which', side_effect=lambda tool: '/fake/codex' if tool == 'codex' else which(tool)), \
+                patch.object(run, '_run_guided_worker', side_effect=worker) as launched:
+            outcome = self.here('resume', '--guided', '--start-sha', base, '--checkout', str(target),
+                                '--branch', 'feature/test', '--base', 'master', '--mission-text', 'Change a',
+                                '--allow', 'a.txt', '--check', 'ci-gate', '--security-check', 'CodeQL',
+                                '--verify-command', 'fixture-check', '--wait', '1', answer=answer, tty=True, **kwargs)
+        self.guided_target = target
+        self.guided_directory = run.default_directory(target, 'feature/test')
+        self.guided_launches = launched.call_count
+        return outcome
+
+    def test_guided_fixture_closes_with_one_invocation_two_prompts_and_one_worker(self):
+        self.host.security = {'CodeQL': ('completed', 'success')}
+        self.host.trunk['CodeQL'] = ('completed', 'success')
+        code, result, prompts = self.guided()
+        self.assertEqual((code, result['phase'], self.guided_launches), (0, 'CLOSED', 1), result)
+        self.assertEqual((prompts + self.summary).count('Type YES'), 2)
+        self.assertEqual(self.host.mutations, CLOSURE_MUTATIONS)
+        self.assertLessEqual(len(self.summary.rsplit('KUWAKEN mission:', 1)[-1].split()), 100)
+        self.assertEqual(d.load(Path(result['receipt']))['trunk_checks'],
+                         {'ci-gate': 'pass', 'CodeQL': 'pass'})
+
+    def test_guided_declined_grant_does_not_start_worker(self):
+        code, result, prompts = self.guided(answer='NO\n')
+        self.assertEqual((code, result['reasons'], self.guided_launches), (2, ['APPROVAL_REQUIRED'], 0), result)
+        self.assertEqual(prompts.count('Type YES'), 1)
+        self.assertEqual(self.host.mutations, [])
+
+    def test_guided_declined_gate_two_leaves_exact_candidate(self):
+        self.host.security = {'CodeQL': ('completed', 'success')}
+        code, result, _ = self.guided(answer='YES\nNO\n')
+        self.assertEqual((code, result['reasons'], self.guided_launches), (2, ['APPROVAL_REQUIRED'], 1), result)
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+        self.assertIn('mission accept', result['next'])
+
+    def test_guided_requires_result_before_any_delivery(self):
+        code, result, _ = self.guided(fake_result=False)
+        self.assertEqual((code, result['reasons'], self.guided_launches), (2, ['GUIDED_RESULT_MISSING'], 1), result)
+        self.assertEqual(self.host.mutations, [])
+        self.assertIn('--message', result['next'])
+
+    def test_guided_waits_for_trunk_security_and_resumes_without_replay(self):
+        self.host.security = {'CodeQL': ('completed', 'success')}
+        code, result, _ = self.guided()
+        self.assertEqual((code, result['phase']), (1, 'AWAITING_TRUNK_CHECKS'), result)
+        self.assertFalse((self.guided_directory / 'closure-receipt.json').exists())
+        self.host.trunk['CodeQL'] = ('completed', 'success')
+        code, result, _ = self.invoke('resume', '--repo', str(self.guided_target))
+        self.assertEqual((code, result['phase']), (0, 'CLOSED'), result)
+        self.assertEqual(self.host.mutations, CLOSURE_MUTATIONS)
+
+    def test_guided_failing_candidate_security_prevents_gate_two(self):
+        self.host.security = {'CodeQL': ('completed', 'failure')}
+        code, result, prompts = self.guided()
+        self.assertEqual((code, result['phase']), (4, 'CI_FAILED'), result)
+        self.assertEqual(prompts.count('Type YES'), 1)
+        self.assertEqual(self.host.mutations, ['push', 'create'])
 
 
 def fx_sha(path):

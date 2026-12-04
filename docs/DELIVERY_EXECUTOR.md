@@ -303,6 +303,49 @@ limitations, decision and next command; after an interruption it names the
 exception class, whether acceptance persisted and which closure steps completed.
 The summary repeats journal declarations and is not a fresh remote observation.
 
+### Guided supervised mission
+
+An owner can start a routine mission from one trusted terminal. Use a clean
+source checkout at the exact start SHA and a new, separate checkout path. The
+guided command clones from the local source into a standalone checkout because
+the native delivery executor requires an ordinary Git directory. The source,
+existing branches and existing destinations are preserved.
+
+```sh
+kuwaken mission resume --guided --repo /path/to/source --checkout /path/to/new-checkout \
+  --start-sha FULL_SHA --branch feat/example --base main --mission-text 'One line' \
+  --allow src/example.py --check ci-gate --security-check CodeQL \
+  --verify-command 'python3 -B -m unittest tests.test_example' --wait 900
+```
+
+The owner reviews and confirms the Gate 1 envelope before one native Codex
+invocation. Codex runs in workspace-write mode with a private worker evidence
+directory and no access to the owner's approval input. Native permission
+settings still apply. The worker runs the declared local checks. The invoking
+KUWAKEN installation validates the result and pre-work baseline before sealing
+and delivering. The verifier checks scope and supplied evidence without
+independently attesting to worker execution.
+
+Name every applicable security check separately with `--security-check`, using
+the exact check-run names reported for the candidate and merge commits. Use
+`--no-security-checks` only when none apply. Review applicable alerts before
+confirming Gate 2 and separately verify applicable trunk alerts. Missing or
+unsuccessful security checks prevent Gate 2 or a verified closure receipt.
+The two confirmations remain POLICY_ONLY.
+
+Waiting uses the existing poll cadence and stops at a failure or timeout.
+The commands and journal printed on a stop resume an already prepared candidate
+without relaunching Codex. Resume an unsealed candidate only after completing
+the authorized checks and result record. After a timeout following merge,
+`mission resume --wait SECONDS` waits for the trunk checks without repeating
+the merge. For a previously delivered candidate, `mission accept --wait SECONDS`
+uses the same bounded closure wait.
+
+The existing mission evidence includes the worker command count, elapsed time,
+and usage when the native JSON stream exposes it. Unobserved native permission
+prompts remain UNKNOWN. Disposable fixtures demonstrate lifecycle behavior.
+Live self-dogfooding requires separate recorded evidence.
+
 ### One correction
 
 `grant --attempts 2` allows one corrective candidate (default 1; never more than
