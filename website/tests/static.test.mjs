@@ -299,7 +299,12 @@ test('sitemap lists exactly the published pages, robots.txt points to it and the
 
 test('publication is manual, from main only, with pinned actions and minimal permissions', () => {
   const workflow = readFileSync(join(repo, '.github/workflows/pages.yml'), 'utf8');
-  assert.match(workflow, /^on:\n  workflow_dispatch:\n\n/m);
+  assert.match(workflow, /^on:\n  workflow_dispatch:\n    inputs:\n      release_tag:\n(        .*\n)+      correction_reason:\n(        .*\n)+\n/m);
+  assert.match(workflow, /give exactly one of release_tag or correction_reason/);
+  assert.match(workflow, /needs: authorize/);
+  // Only the dispatched main commit is checked out; a release must point at it.
+  assert.doesNotMatch(workflow, /^ +ref:/m);
+  assert.ok(workflow.includes('[[ "$tagged" == "$MAIN_SHA" ]] || refuse'));
   assert.doesNotMatch(workflow, /\b(push|pull_request|schedule|workflow_run|release):|contents: write|secrets\./);
   for (const [, ref] of workflow.matchAll(/uses: (\S+)/g)) assert.match(ref, /@[0-9a-f]{40}$/);
   assert.match(workflow, /if: github\.ref == 'refs\/heads\/main'/);

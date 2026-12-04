@@ -40,7 +40,13 @@ kuwaken doctor
 
 The wheel carries the CLI and the reviewed Skill bundle. An agent that finds no `kuwaken` command must stop and ask you to install it.
 
-Take the digest from the reviewed artifact record before installation. Use a requirements file with an explicit local path, for example `/path/to/kuwaken-2.0.0a1-py3-none-any.whl --hash=sha256:<recorded-digest>`. Pip refuses missing and mismatched hashes. A local sdist uses the same hash option and also requires `--no-build-isolation` and an already available build backend. For Python package upgrades and downgrades, install the selected reviewed artifact with the same command, then run `kuwaken --version`. Use `python -m pip uninstall kuwaken` to remove the package and its entry points from the active environment.
+Take the digest from the reviewed artifact record before installation, not from the file you are about to install. Write `reviewed-requirements.txt` first, with one explicit local path and that digest:
+
+```text
+/path/to/kuwaken-2.0.0a1-py3-none-any.whl --hash=sha256:<recorded-digest>
+```
+
+Pip refuses missing and mismatched hashes. A local sdist uses the same hash option and also requires `--no-build-isolation` and an already available build backend. For Python package upgrades and downgrades, install the selected reviewed artifact with the same command, then run `kuwaken --version`. Use `python -m pip uninstall kuwaken` to remove the package and its entry points from the active environment.
 
 From a checkout you can still install in place with `pip install --no-build-isolation --no-deps .`, or run without installing:
 

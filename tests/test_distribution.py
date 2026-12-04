@@ -309,6 +309,35 @@ class VersionAndSkillTests(unittest.TestCase):
         self.assertIn('pip wheel --no-build-isolation --no-deps', guide)
         self.assertIn('pip install --no-index --no-deps', guide)
 
+    def test_documented_requirements_file_accepts_only_the_recorded_digest(self):
+        guide = (ROOT / 'docs' / 'QUICKSTART.md').read_text(encoding='utf-8')
+        section = guide.split('\n## 1. Install\n', 1)[1].split('\n## ', 1)[0]
+        line, = [row for row in section.splitlines() if row.startswith('/path/to/') and '--hash=sha256:' in row]
+        with tempfile.TemporaryDirectory(prefix='kuwaken-hash-') as tmp:
+            tmp = Path(tmp).resolve()
+            wheel = tmp / 'kuwaken-2.0.0a1-py3-none-any.whl'
+            info = 'kuwaken-2.0.0a1.dist-info/'
+            files = {info + 'METADATA': 'Metadata-Version: 2.1\nName: kuwaken\nVersion: 2.0.0a1\n',
+                     info + 'WHEEL': 'Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n'}
+            files[info + 'RECORD'] = ''.join(name + ',,\n' for name in list(files) + [info + 'RECORD'])
+            with zipfile.ZipFile(wheel, 'w') as archive:  # a stand-in: only pip's hash enforcement is under test
+                for name, body in files.items():
+                    archive.writestr(name, body)
+            venv.EnvBuilder(with_pip=True).create(tmp / 'venv')
+            env = {k: v for k, v in os.environ.items() if not k.startswith(('PIP_', 'PYTHON'))}
+
+            def install(requirement):
+                (tmp / 'reviewed-requirements.txt').write_text(requirement + '\n', encoding='utf-8')
+                return subprocess.run(
+                    [str(tmp / 'venv/bin/python'), '-I', '-m', 'pip', 'install', '--no-index', '--no-deps', '--isolated',
+                     '--disable-pip-version-check', '--require-hashes', '--force-reinstall', '-r',
+                     'reviewed-requirements.txt'], cwd=str(tmp), env=env, capture_output=True, text=True, timeout=120)
+            documented = line.replace('/path/to', str(tmp))
+            self.assertNotEqual(install(documented.replace('<recorded-digest>', '0' * 64)).returncode, 0)
+            self.assertNotEqual(install(documented.split(' --hash=')[0]).returncode, 0)
+            accepted = install(documented.replace('<recorded-digest>', sha256(wheel)))
+            self.assertEqual(accepted.returncode, 0, accepted.stderr[-600:])
+
     def test_quickstart_documents_the_same_version_skill_remedy(self):
         guide = (ROOT / 'docs' / 'QUICKSTART.md').read_text(encoding='utf-8')
         section = guide.split('\n### Existing installations\n', 1)[1].split('\n### ', 1)[0]

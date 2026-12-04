@@ -386,6 +386,10 @@ measurements UNKNOWN.
 
 ## Repeatable checks
 
+`tests/run.py` runs the suite in parallel by module; its levels and release option are described in the file.
+`tests/impact.py` holds the Python 3.9 and website relevance decisions used by required CI, and marks which pull
+requests may compare website builds; the repository's `website/README.md` states the browser omission rule.
+
 ```sh
 python3 -B -m unittest discover -s tests -p 'test_delivery*.py'
 python3 -B -m unittest discover -s tests
