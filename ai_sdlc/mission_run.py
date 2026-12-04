@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -196,6 +197,20 @@ def _evidence(directory, name, value):
     _write(directory / 'MANIFEST.sha256', ''.join(rows).encode('utf-8'))
 
 
+def _init_default_directory(repo, directory):
+    """Initialize the default mission directory privately, rejecting symlinks or in-repo paths."""
+    d.require(repo not in directory.parents and directory != repo, 'JOURNAL_INSIDE_REPOSITORY')
+    current = Path(directory.anchor)
+    for part in directory.parts[1:]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            current.mkdir(mode=0o700)
+        else:
+            d.require(not stat.S_ISLNK(info.st_mode), 'UNSAFE_PATH')
+
+
 # ---- Gate 1 ----
 
 def grant(repo, directory, text, allowed, checks, base=None, approver=None, hours=72, clock=time.time, attempts=1):
@@ -221,10 +236,13 @@ def grant(repo, directory, text, allowed, checks, base=None, approver=None, hour
                     required_checks=sorted(set(checks)), expires_at=int(clock()) + hours * 3600,
                     attempt_limit=attempts,
                     minimum_assurance=m.ASSURANCE)
+    default = default_directory(repo, branch)
     if directory is None:
-        directory = default_directory(repo, branch)
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    directory = Path(os.path.abspath(str(directory)))
+        directory = default
+    else:
+        directory = Path(os.path.abspath(os.path.expanduser(str(directory))))
+    if directory == default:
+        _init_default_directory(repo, directory)
     captured = m.capture(repo, envelope, directory, approver or name, clock=clock)
     context = dict(contract=CONTEXT_CONTRACT, grant_sha256=captured['digest'], author_name=name, author_email=email)
     _write(directory / 'context.json', d.canonical(context) + b'\n')
@@ -799,6 +817,8 @@ def main(argv):
             values = _options(argv[1:], ('--repo', '--mission', '--mission-text', '--base', '--approver', '--hours',
                                          '--attempts'), ('--allow', '--check'))
             d.require('--mission-text' in values and values['--allow'], 'USAGE')
+            given = (values.get('--mission-text'), values['--allow'], values['--check'])
+            facts = given + (values.get('--attempts'),) if all(given) else None
         elif action == 'resume':
             values = _options(argv[1:], ('--repo', '--mission', '--message', '--body', '--executor', '--wait',
                                          '--mission-text', '--attempts'), ('--allow', '--check'))
@@ -807,10 +827,9 @@ def main(argv):
             values = _options(argv[1:], ('--repo', '--mission', '--approver', '--hours'), switches=('--retire-branch',))
         repo = d.safe_path(values.get('--repo', '.'))
         directory = values.get('--mission')
-        if directory is None and action != 'grant':
+        if directory is None:
             directory = default_directory(repo, _branch(repo))
-        if directory is not None:
-            directory = Path(os.path.abspath(str(directory)))
+        directory = Path(os.path.abspath(os.path.expanduser(str(directory))))
         if action == 'grant':
             captured, directory = grant(repo, directory, values['--mission-text'], values['--allow'], values['--check'],
                                         values.get('--base'), values.get('--approver'), _hours(values.get('--hours'), 72),
@@ -843,12 +862,23 @@ def main(argv):
     except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError, KeyboardInterrupt) as error:
         result, code = dict(phase='UNKNOWN', reasons=['MISSION_UNREADABLE_OR_INTERRUPTED']), 3
         failure = type(error).__name__  # the class only: messages may carry untrusted bytes
-    if result['phase'] in ('HANDOFF', 'UNKNOWN', 'BLOCKED') and repo is not None and directory is not None \
-            and action != 'grant':
-        again = 'accept' if action == 'accept' and not d.present(directory / 'acceptance.json') else 'resume'
-        result['next'] = command(again, repo, directory)
-        if facts and result['reasons'] == ['GRANT_MISSING']:
-            result['next'] = grant_command(repo, directory, *facts)
+    if result['phase'] in ('HANDOFF', 'UNKNOWN', 'BLOCKED') and repo is not None and directory is not None:
+        if action == 'grant':
+            unsafe = {'UNSAFE_PATH', 'JOURNAL_INSIDE_REPOSITORY', 'JOURNAL_OUTSIDE_REPOSITORIES_REQUIRED',
+                      'NATIVE_PRIVATE_JOURNAL_REQUIRED'}
+            if not (unsafe & set(result['reasons'])) and d.present(directory / 'grant.json'):
+                result['next'] = command('resume', repo, directory)
+            elif facts:
+                target = directory
+                if unsafe & set(result['reasons']):
+                    with contextlib.suppress(d.Rejected):
+                        target = default_directory(repo, _branch(repo))
+                result['next'] = grant_command(repo, target, *facts)
+        else:
+            again = 'accept' if action == 'accept' and not d.present(directory / 'acceptance.json') else 'resume'
+            result['next'] = command(again, repo, directory)
+            if facts and result['reasons'] == ['GRANT_MISSING']:
+                result['next'] = grant_command(repo, directory, *facts)
     print(render(result, directory, failure), file=sys.stderr, flush=True)
     print(json.dumps(dict(result, contract=LIFECYCLE_CONTRACT), sort_keys=True))
     return code
