@@ -168,6 +168,39 @@ Resume uses identical command arguments from any shell. The caller supplies the
 dedicated checkout and the plan. This mode manages only its temporary guard and
 durable journals.
 
+## Delivery-to-closure evidence
+
+Use these boundaries when resuming a mission. Hosted observations apply to the
+recorded repository and SHA. Fixture results apply to the behavior exercised by
+the double or local receiver. Engineering authorization, native permissions and
+technical guards each require their own evidence.
+
+| Transition | Current evidence and guard | Stop or continue |
+| --- | --- | --- |
+| Screen and bind the candidate | The sealed plan binds the repository, base, authorized paths and expected ref. The [external-candidate fixture][delivery-candidate] checks the commit identity without creating a second commit. | Stop on an identity or scope mismatch. |
+| Push and create a draft | Native approval and permission checks precede each mutation. The [wrong-identity fixture][delivery-identity] records zero mutations, and the [local receiver fixture][delivery-push] checks the expected-old SHA guard. [M04's draft PR][delivery-m04] records the owner-run hosted path. | Stop on transport denial or ref drift. Use the same journal to reconcile a lost response. |
+| Reconcile interrupted delivery | The [lost-reply fixture][delivery-replies] observes both completed operations without replay. The [ambiguous-outcome fixture][delivery-ambiguous] blocks a second push when the first outcome cannot be proved. | Resume only from observed state. Preserve pending intent on an unresolved result. |
+| Observe required candidate checks | The [CI-state fixture][delivery-ci] distinguishes pending, failed, unknown and moved-head outcomes. [M04's candidate CI][delivery-candidate-ci] is associated with the exact PR head. | Present the current SHA and checks for owner Gate 2. A delivery receipt carries no acceptance. |
+| Record Gate 2 and merge | [M04][delivery-m04] used separate owner approval and an owner-run exact-head merge. The native executor ends at delivery and candidate CI observation. | Keep Gate 2 pending until the owner accepts the exact SHA. Merge requires the approved head and the repository's required checks. |
+| Prove trunk and decide retirement | [M04 trunk CI][delivery-trunk-ci] passed on the merge SHA. Closure separately checked ancestry, tree, evidence and worktree state, then retained the branch. | Close after exact trunk and required-check readback. Retire only with explicit authority, proven ancestry, durable custody, and cleared dependency and worktree checks. |
+
+M04-C covers a resumable transition from the existing delivery receipt through
+Gate 2, guarded merge, trunk CI and closure. Its implementation and hosted
+rehearsal require separate authorization. M04-D measures repeated context,
+checks and approvals using the existing measurement contract. Reuse a matching
+sealed plan, journal, receipt and check evidence, and keep unavailable resource
+measurements UNKNOWN.
+
+[delivery-candidate]: https://github.com/mmontielpz/kuwaken/blob/edbd0b06aadd4812ae2eba5399f5ccd647921cab/tests/test_delivery_native_integration.py#L755
+[delivery-identity]: https://github.com/mmontielpz/kuwaken/blob/edbd0b06aadd4812ae2eba5399f5ccd647921cab/tests/test_delivery_native_integration.py#L715
+[delivery-push]: https://github.com/mmontielpz/kuwaken/blob/edbd0b06aadd4812ae2eba5399f5ccd647921cab/tests/test_delivery_native_integration.py#L794
+[delivery-replies]: https://github.com/mmontielpz/kuwaken/blob/edbd0b06aadd4812ae2eba5399f5ccd647921cab/tests/test_delivery_native_integration.py#L693
+[delivery-ambiguous]: https://github.com/mmontielpz/kuwaken/blob/edbd0b06aadd4812ae2eba5399f5ccd647921cab/tests/test_delivery_native_integration.py#L707
+[delivery-ci]: https://github.com/mmontielpz/kuwaken/blob/edbd0b06aadd4812ae2eba5399f5ccd647921cab/tests/test_delivery_native_integration.py#L730
+[delivery-m04]: https://github.com/mmontielpz/kuwaken/pull/84
+[delivery-candidate-ci]: https://github.com/mmontielpz/kuwaken/actions/runs/47269827546
+[delivery-trunk-ci]: https://github.com/mmontielpz/kuwaken/actions/runs/47271783686
+
 ## Repeatable checks
 
 ```sh
