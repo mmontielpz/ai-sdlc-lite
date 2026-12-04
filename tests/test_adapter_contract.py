@@ -748,5 +748,22 @@ class ReadOnlyAndNoExecution(unittest.TestCase):
         self.assertFalse(marker.exists())
 
 
+class LauncherDeclarationParity(unittest.TestCase):
+    def test_every_launcher_has_a_valid_declaration_and_install_target(self):
+        from ai_sdlc.initializer import NATIVE_LAUNCHERS, _installer
+
+        targets = _installer().SKILL_TARGETS
+        providers = [provider for provider, _ in NATIVE_LAUNCHERS.values()]
+        declared = sorted(path.parent.name for path in (ROOT / 'adapters' / 'agents').glob('*/provider-adapter.json'))
+        self.assertEqual(sorted(providers), declared)
+        self.assertEqual(sorted(providers), sorted(PROVIDERS))
+        for launcher, (provider, target) in NATIVE_LAUNCHERS.items():
+            report, data = adapters.validate_declaration(ROOT / adapters.default_declaration(provider))
+            self.assertIsNotNone(data, (launcher, report))
+            self.assertEqual(data['provider'], provider)
+            self.assertIn(target, targets)
+            self.assertEqual(target, 'claude-code' if provider == 'claude-code' else 'agents')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -168,6 +168,31 @@ Resume uses identical command arguments from any shell. The caller supplies the
 dedicated checkout and the plan. This mode manages only its temporary guard and
 durable journals.
 
+## Delivery capability preflight
+
+Before preparing a delivery, a session can ask whether it is able to deliver:
+
+```sh
+kuwaken doctor preflight --delivery owner/name --evidence /path/to/private/directory
+```
+
+Run it from the mission checkout, in the session that would deliver. It is opt-in:
+without both flags, preflight stays offline. With them it applies the native
+configured-hook and repository checks through the authenticated GitHub CLI, tests
+whether standard input is a TTY, and applies the private journal rules to the
+directory. It writes nothing there, mutates nothing remotely and prints no command
+output.
+
+| Profile | Meaning |
+| --- | --- |
+| `NATIVE_DELIVER` | Every delivery fact was `OBSERVED` in this invocation. |
+| `NATIVE_HANDOFF` | A requirement was observed to be missing (`NOT_SUPPORTED`). Deliver from a native session that has it. |
+| `UNKNOWN` | Nothing was observed missing, but a fact could not be established, such as a failed repository readback. |
+
+A profile grants no authority and replaces no approval. It does not establish Git
+push transport, token scopes, branch rules, trust in the person at the terminal or
+the validity of a plan. Delivery repeats its own checks before any mutation.
+
 ## Delivery-to-closure evidence
 
 Use these boundaries when resuming a mission. Hosted observations apply to the

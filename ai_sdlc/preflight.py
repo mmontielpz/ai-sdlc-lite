@@ -1,8 +1,10 @@
 """Bounded local capability preflight for the read-only doctor command.
 
 Observed facts (`fact.*`) are kept apart from classifications (`classification.*`). Nothing here reads
-credentials, calls a model or network service, or changes provider configuration or permissions. Write probes
-touch only a disposable temporary fixture; operator-named paths receive stat and access checks only."""
+credentials, calls a model, or changes provider configuration or permissions. Write probes touch only a
+disposable temporary fixture; operator-named paths receive stat and access checks only. The default run uses no
+network. The opt-in `--delivery` section asks the native `gh` CLI, under its own authentication, for one
+repository readback; it mutates nothing and prints no command output."""
 
 import errno
 import os
@@ -30,7 +32,11 @@ _FIXTURE_QUOTED = 'quoted=a  b'
 _FIXTURE_OP = 'operation=print-and-cwd'
 _FIXTURE = (f"printf '{_FIXTURE_ID}\\n'; pwd; printf 'quoted=%s\\n' 'a  b'; printf '{_FIXTURE_OP}\\n'")
 _VERSION_NUMBER = re.compile(r'(?:^|[\s(v])([0-9]+(?:\.[0-9]+){1,3})(?=$|[\s(),.;])')
-_USAGE = ('usage: python3 -m ai_sdlc doctor preflight [--declared LAUNCHER=VERSION ...] [--path PATH ...]')
+_USAGE = ('usage: python3 -m ai_sdlc doctor preflight [--declared LAUNCHER=VERSION ...] [--path PATH ...]\n'
+          '       [--delivery OWNER/NAME --evidence DIR]')
+_REPOSITORY = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*')
+_PROBE_BRANCH = 'kuwaken-preflight-probe'
+_DELIVERY_FACTS = ('git', 'gh', 'hooks', 'repository_readback', 'write_permission', 'terminal', 'evidence_directory')
 
 
 def _state(value):
@@ -354,11 +360,95 @@ def _prerequisites(python_ok, git_present, fixture_available):
     return {'implementation': implementation, 'acceptance': 'UNKNOWN', 'delivery': 'UNKNOWN'}
 
 
+def _remote_facts(name, facts):
+    """Apply the native delivery checks to one repository. Unproved outcomes stay UNKNOWN."""
+    from . import delivery_native as native
+
+    repository = 'https://github.com/' + name
+    request = {'repository': repository, 'expected_branch': _PROBE_BRANCH, 'operations': [], 'required_ci': [],
+               'remote': {'destination': repository, 'expected_ref': 'refs/heads/' + _PROBE_BRANCH},
+               'pull_request': {'base': '', 'draft': True}}
+    seen = []
+    try:
+        remote = native.NativeRemote(Path.cwd(), request)
+        remote.check_hooks()
+        facts['hooks'] = 'OBSERVED'
+        read = remote.gh_json
+
+        def observe(*args):
+            seen.append(read(*args))
+            return seen[-1]
+
+        remote.gh_json = observe
+        remote.preflight()
+    except native.d.Rejected as error:
+        code = str(error)
+        if code == 'NATIVE_CONFIGURED_HOOK':
+            facts['hooks'] = 'NOT_SUPPORTED'
+        elif code == 'GH_WRITE_CAPABILITY_UNVERIFIED' and seen:
+            facts['repository_readback'] = 'OBSERVED'
+            if seen[-1].get('viewerPermission') in ('READ', 'TRIAGE', 'NONE') or seen[-1].get('isArchived') is True:
+                facts['write_permission'] = 'NOT_SUPPORTED'
+    except (OSError, ValueError):
+        pass
+    else:
+        facts['repository_readback'] = facts['write_permission'] = 'OBSERVED'
+
+
+def _evidence_fact(raw):
+    """The existing private journal rules, applied to a name inside the directory. Nothing is written."""
+    if os.name != 'posix':
+        return 'NOT_SUPPORTED'
+    from . import delivery_native as native
+
+    try:
+        # The null device contains nothing: repository containment is decided by the external-location rule.
+        native._private_journal(Path(os.devnull), os.path.join(raw, _PROBE_BRANCH))
+    except (native.d.Rejected, FileNotFoundError, NotADirectoryError):
+        return 'NOT_SUPPORTED'
+    except (OSError, ValueError, RuntimeError):
+        return 'UNKNOWN'
+    return 'OBSERVED'
+
+
+def _terminal_fact():
+    try:
+        return 'OBSERVED' if sys.stdin.isatty() else 'NOT_SUPPORTED'
+    except (AttributeError, OSError, ValueError):
+        return 'UNKNOWN'
+
+
+def delivery_profile(facts):
+    """NATIVE_DELIVER needs every fact observed; an observed gap means handoff; anything else is UNKNOWN."""
+    values = [facts.get(name, 'UNKNOWN') for name in _DELIVERY_FACTS]
+    if all(value == 'OBSERVED' for value in values):
+        return 'NATIVE_DELIVER'
+    return 'NATIVE_HANDOFF' if 'NOT_SUPPORTED' in values else 'UNKNOWN'
+
+
+def _delivery_lines(name, evidence):
+    facts = dict.fromkeys(_DELIVERY_FACTS, 'UNKNOWN')
+    for tool in ('git', 'gh'):
+        facts[tool] = 'OBSERVED' if _validated_executable(tool) else 'NOT_SUPPORTED'
+    if facts['git'] == facts['gh'] == 'OBSERVED':
+        _remote_facts(name, facts)
+    facts['terminal'] = _terminal_fact()
+    facts['evidence_directory'] = _evidence_fact(evidence)
+    lines = [f'fact.delivery.{key}={_state(facts[key])}' for key in _DELIVERY_FACTS]
+    lines.append(f'classification.delivery.profile={delivery_profile(facts)}')
+    lines.append('note=the delivery profile describes this invocation only and grants no authority; terminal means '
+                 'standard input is a TTY, not that an approver is trusted; Git push transport, token scopes, branch '
+                 'rules and the sealed plan are checked by delivery itself or remain unverified')
+    return lines
+
+
 def parse_arguments(args):
-    """Return ({launcher: declared version}, [paths]) for `--declared L=V` and `--path P` pairs, or None."""
+    """Return ({launcher: declared version}, [paths]) for `--declared L=V` and `--path P` pairs, or None.
+
+    `--delivery OWNER/NAME` with `--evidence DIR` appends a (repository, directory) third element."""
     from .adapters import VERSION_RE
 
-    declared, paths = {}, []
+    declared, paths, delivery = {}, [], {}
     index = 0
     while index + 1 < len(args):
         flag, value = args[index], args[index + 1]
@@ -371,10 +461,22 @@ def parse_arguments(args):
             if not value or '\0' in value or len(paths) >= _MAX_PATHS:
                 return None
             paths.append(value)
+        elif flag == '--delivery':
+            if flag in delivery or not _REPOSITORY.fullmatch(value):
+                return None
+            delivery[flag] = value
+        elif flag == '--evidence':
+            if flag in delivery or not value or '\0' in value:
+                return None
+            delivery[flag] = value
         else:
             return None
         index += 2
-    return (declared, paths) if index == len(args) else None
+    if index != len(args) or len(delivery) == 1:
+        return None
+    if delivery:
+        return declared, paths, (delivery['--delivery'], delivery['--evidence'])
+    return declared, paths
 
 
 def usage():
@@ -424,7 +526,7 @@ def _provider_lines(declared, home):
     return lines
 
 
-def run(declared=None, paths=()):
+def run(declared=None, paths=(), delivery=None):
     """Return bounded fact and classification lines without changing the target repository."""
     from .cli import MIN_PYTHON
 
@@ -466,10 +568,15 @@ def run(declared=None, paths=()):
     stages = _prerequisites(sys.version_info[:2] >= MIN_PYTHON, git is not None, fixture is not None)
     for stage, state in stages.items():
         lines.append(f'classification.prerequisite.{stage}={state}')
-    lines.append('note=shell availability and parity qualification are separate from implementation readiness; '
+    inspected = ('acceptance prerequisites are not inspected here; delivery facts follow and never block '
+                 'implementation' if delivery else
                  'delivery and acceptance prerequisites are not inspected here and never block implementation')
+    lines.append('note=shell availability and parity qualification are separate from implementation readiness; '
+                 + inspected)
     lines.append('fact.permission_context=UNKNOWN')
     lines.append('classification.enforcement=UNKNOWN')
     lines.append('note=disposable fixture results apply only to this fixture, operation and execution context; '
                  'production enforcement is not established')
+    if delivery:
+        lines += _delivery_lines(*delivery)
     return lines
