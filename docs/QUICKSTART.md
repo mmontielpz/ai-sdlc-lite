@@ -85,6 +85,10 @@ kuwaken init --repo /path/to/repo --target claude-code --uninstall
 
 ### Existing installations
 
+An installation made by an earlier build can report `installation_version_conflict` even when both builds print the same `kuwaken --version`: the installed bundle differs from the one your CLI ships. `--check` and `--apply` refuse and leave it unchanged. For an intact older installation, run `kuwaken init --repo /path/to/repo --target claude-code --uninstall`, then run the same command with `--apply` and then with `--check`. Use `--target agents` for `.agents/skills/kuwaken/`.
+
+`--uninstall` has no preview. It first verifies the installation against its own manifest: an edited managed file stops it with `installation_content_conflict`, and an added or missing file with `installation_inventory_conflict`. Nothing is removed then. Copy your changes outside the project and inspect them before any retry.
+
 A v2 target contains `SKILL.md`, `framework/LICENSE`, `framework/README.md`, `references/` and `.install-manifest.json`. The manifest lists the exact managed payload. The local framework README preserves existing task-record links. For detailed contracts, templates, adapter evidence and the standalone verifier, run `kuwaken doctor` and use its offline framework root.
 
 The v1 project-local `framework/scripts/verify_scope.py` path is deprecated. It remains available throughout the migration period while you keep the v1 installation and matching wheel. Ordinary install never converts v1. Update scripts to call `kuwaken verify` (or Python on `<framework root>/scripts/verify_scope.py`) before explicitly upgrading each target. Source checkouts and single-file native Skills have no managed receipt. A native provider smoke observation has its recorded platform/version and qualification limits.
