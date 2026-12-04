@@ -791,6 +791,14 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(str(bad_link), res['next'])
         self.assertIn(str(self.directory), res['next'])
 
+    def test_no_changes_to_deliver_surfaces_actionable_guidance(self):
+        (self.repo / 'a.txt').write_text('one\n')
+        self.git('add', 'a.txt')
+        self.git('commit', '-m', 'clean')
+        self.grant()
+        self.blocked('NO_CHANGES_TO_DELIVER', 'resume', '--message', 'Change a')
+        self.assertIn('Edit authorized paths and verify locally', self.summary)
+
 
 def fx_sha(path):
     import hashlib
