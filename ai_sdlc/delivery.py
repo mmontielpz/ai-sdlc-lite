@@ -19,6 +19,8 @@ USAGE = (
     'usage: python3 -B -m ai_sdlc delivery plan|verify|report --repo PATH --input FILE\n'
     '       python3 -B -m ai_sdlc delivery execute --repo PATH --input FILE --journal FILE '
     '--author-name NAME --author-email EMAIL [--attempt 1-9]\n'
+    '       python3 -B -m ai_sdlc delivery execute --native --repo PATH --input FILE --journal FILE '
+    '--author-name NAME --author-email EMAIL [--attempt 1-9] [--candidate SHA]\n'
     '       python3 -B -m ai_sdlc delivery recover --repo PATH --journal FILE --repository ID --branch NAME\n'
 )
 
@@ -309,6 +311,9 @@ def _parse_execute_args(argv):
 
 
 def execute_cli(argv):
+    if argv[:1] == ['--native']:
+        from .delivery_native import execute
+        return execute(argv[1:])
     repo, source, journal_arg, author_name, author_email, attempt = _parse_execute_args(argv)
     identity = (author_name, author_email)
     require(all(text(v) and not set('<>\n') & set(v) for v in identity) and '@' in author_email, 'INVALID_IDENTITY')

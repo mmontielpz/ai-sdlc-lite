@@ -1,14 +1,19 @@
 """Delivery executor + native Git adapter integration. Disposable local repositories only."""
 import copy
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from ai_sdlc import delivery as d
 from ai_sdlc import native_git as ng
+from ai_sdlc import delivery_native as native
 from ai_sdlc.delivery_executor import Executor
 
 IDENTITY = ('Native Test', 'native@example.invalid')
@@ -546,6 +551,264 @@ class IntegrationTests(unittest.TestCase):
         sha = executor.commit()
         self.assertEqual(self.git('rev-parse', 'HEAD').strip(), sha)
         self.assertEqual([a['operation'] for a in self.approvals], ['stage', 'commit'])
+
+
+class HostedDouble(native.NativeRemote):
+    """Scripted hosted observations. Git transport is exercised separately with a bare remote."""
+
+    def __init__(self, repo, request):
+        with patch('ai_sdlc.delivery_native.shutil.which', side_effect=['/bin/git', '/bin/gh']):
+            super().__init__(repo, request)
+        self.mutations = []
+        self.remote_head = None
+        self.pr = None
+        self.ci_rows = [{'name': 'ci-gate', 'bucket': 'pending'}]
+        self.interrupt = None
+        self.ref_drift = False
+
+    def gh_response(self, *args):
+        if args[0] == 'repo':
+            return dict(nameWithOwner='o/r', url='https://github.com/o/r', defaultBranchRef={'name': 'master'},
+                        isArchived=False, viewerPermission='WRITE')
+        if args[:2] == ('pr', 'list'):
+            return [copy.deepcopy(self.pr)] if self.pr is not None else []
+        raise AssertionError(args)
+
+    def run(self, tool, args, **kwargs):
+        if tool == self.git and args[:2] == ['config', '--get']:
+            return subprocess.CompletedProcess(args, 1, b'', b'')
+        if args[:2] == ['pr', 'checks']:
+            if self.ref_drift:
+                self.remote_head = 'f' * 40
+            if isinstance(self.ci_rows, bytes):
+                return subprocess.CompletedProcess(args, 1, b'', self.ci_rows)
+            return subprocess.CompletedProcess(args, 0, json.dumps(self.ci_rows).encode(), b'')
+        if args[:2] == ['pr', 'create']:
+            self.mutations.append('create')
+            pr = self.request['pull_request']
+            for option in ('--draft', '--head=feature/test', '--base=master',
+                           '--title=' + pr['title'], '--body=' + pr['body']):
+                assert option in args
+            self.pr = dict(number=42, url='https://github.com/o/r/pull/42', state='OPEN', isDraft=True,
+                           isCrossRepository=False, headRefName=self.head, headRefOid=self.remote_head,
+                           headRepository={'name': 'r'}, headRepositoryOwner={'login': 'o'},
+                           baseRefName=pr['base'], title=pr['title'], body=pr['body'])
+            if self.interrupt == 'create':
+                raise KeyboardInterrupt
+            return subprocess.CompletedProcess(args, 0, b'', b'')
+        raise AssertionError(args)
+
+    def gh_json(self, *args):
+        return self.gh_response(*args)
+
+    def git_transport(self, *args, **kwargs):
+        if args[0] == 'ls-remote':
+            value = self.remote_head if args[-1] == self.ref_name else self.request['base_sha']
+            return f'{value}\t{args[-1]}\n'.encode() if value is not None else b''
+        if args[0] == 'merge-base':
+            subprocess.run(['git', *args], cwd=self.repo, check=True)
+            return b''
+        raise AssertionError(args)
+
+    def _guarded_push(self, destination, ref, sha, expected):
+        assert self.remote_head == expected
+        self.mutations.append('push')
+        self.remote_head = sha
+        if self.pr is not None:
+            self.pr['headRefOid'] = sha
+        if self.interrupt == 'push':
+            raise KeyboardInterrupt
+
+
+class NativeCLITests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.repo = root / 'disposable'
+        self.repo.mkdir()
+        self.private = root / 'private'
+        self.private.mkdir(mode=0o700)
+        env = patch.dict(os.environ, {'PATH': os.defpath, 'HOME': self.tmp.name}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.plan_path = self.private / 'plan.json'
+        self.journal = self.private / 'journal.jsonl'
+        self.git('init', '-b', 'feature/test')
+        self.git('config', 'user.name', 'Test')
+        self.git('config', 'user.email', 'test@example.invalid')
+        self.git('remote', 'add', 'origin', 'https://github.com/o/r.git')
+        (self.repo / 'a.txt').write_text('before')
+        self.git('add', 'a.txt')
+        self.git('commit', '-m', 'baseline')
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        (self.repo / 'a.txt').write_text('after')
+        self.request = dict(repository='https://github.com/o/r', expected_branch='feature/test',
+                            base_sha=self.base, head_sha=self.base, authorized_files=['a.txt'],
+                            operations=['commit', 'push', 'pull_request'],
+                            commit=dict(message='Change a', signing='forbidden'),
+                            remote=dict(name='origin', destination='https://github.com/o/r.git',
+                                        expected_ref='refs/heads/feature/test', expected_sha=None),
+                            pull_request=dict(title='Change a', body='', base='master', draft=True),
+                            required_ci=['ci-gate'], authorization_ref='MISSION=test', executor='test',
+                            retry=dict(max_attempts=3, backoff_seconds=0))
+        value, _ = d.plan(self.repo, self.request)
+        self.plan_path.write_bytes(d.canonical(value))
+        self.host = HostedDouble(self.repo, self.request)
+
+    def git(self, *args):
+        return subprocess.check_output(['git', '-C', str(self.repo), *args], stderr=subprocess.DEVNULL).decode()
+
+    def cli(self, *more, approvals='', tty=True, journal=None):
+        stdin, stdout, stderr = io.StringIO(approvals), io.StringIO(), io.StringIO()
+        with patch('ai_sdlc.delivery_native.NativeRemote', return_value=self.host), \
+                patch('sys.stdin', stdin), patch.object(stdin, 'isatty', return_value=tty), \
+                redirect_stdout(stdout), redirect_stderr(stderr):
+            status = d.main(['execute', '--native', '--repo', str(self.repo), '--input', str(self.plan_path),
+                             '--journal', str(journal or self.journal), '--author-name', IDENTITY[0],
+                             '--author-email', IDENTITY[1], *more])
+        return status, json.loads(stdout.getvalue()), stderr.getvalue()
+
+    def test_cli_prepare_deliver_and_reconcile_pending_then_success(self):
+        code, result, prompts = self.cli(approvals='YES\n' * 4)
+        self.assertEqual((code, result['status']), (1, 'CI_PENDING'))
+        self.assertEqual(prompts.count('Type YES'), 4)
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+        sha = result['commit_sha']
+        self.assertEqual((result['remote_sha'], self.git('rev-parse', 'HEAD').strip()), (sha, sha))
+        self.assertEqual(result['pull_request'], 'https://github.com/o/r/pull/42')
+        self.assertEqual(result['acceptance'], 'PENDING')
+        self.assertEqual(d.load(Path(result['remote_journal']))['receipt'], result)
+        self.host.ci_rows[0]['bucket'] = 'pass'
+        code, result, prompts = self.cli('--candidate', sha, tty=False)
+        self.assertEqual((code, result['status'], result['ci'], prompts), (0, 'DELIVERED', 'CI_PASS', ''))
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+        self.assertEqual(self.git('rev-list', '--count', 'HEAD').strip(), '2')
+        self.assertEqual(self.git('status', '--porcelain'), '')
+        self.host.pr.update(number=43, url='https://github.com/o/r/pull/43')
+        code, result, prompts = self.cli('--candidate', sha, tty=False)
+        self.assertEqual((code, result['reasons'], prompts), (2, ['PR_IDENTITY_MISMATCH'], ''))
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+
+    def test_lost_push_and_pr_replies_recover_without_replay(self):
+        self.host.interrupt = 'push'
+        self.assertEqual(self.cli(approvals='YES\n' * 3)[0], 3)
+        self.assertEqual(self.host.mutations, ['push'])
+        self.host.interrupt = 'create'
+        code, _, prompts = self.cli(approvals='YES\n')
+        self.assertEqual((code, prompts.count('Type YES')), (3, 1))
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+        code, result, prompts = self.cli(tty=False)
+        self.assertEqual((code, result['status'], prompts), (1, 'CI_PENDING', ''))
+        data = d.load(Path(result['remote_journal']))
+        self.assertEqual(list(data['steps'].values()), ['complete', 'complete'])
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+
+    def test_lost_push_without_observed_effect_blocks_replay(self):
+        with patch.object(self.host, '_guarded_push', side_effect=KeyboardInterrupt) as push:
+            self.assertEqual(self.cli(approvals='YES\n' * 3)[0], 3)
+            code, result, prompts = self.cli(approvals='YES\n')
+        self.assertEqual((code, result['reasons'], prompts), (2, ['REMOTE_OUTCOME_AMBIGUOUS'], ''))
+        push.assert_called_once()
+        self.assertEqual(self.host.mutations, [])
+
+    def test_wrong_candidate_scope_destination_or_approval_cannot_mutate(self):
+        code, result, _ = self.cli('--candidate', 'f' * 40, approvals='YES\n' * 4)
+        self.assertEqual((code, result['reasons']), (2, ['COMMIT_IDENTITY_MISMATCH']))
+        code, result, _ = self.cli(tty=False)
+        self.assertEqual((code, result['reasons']), (2, ['NON_INTERACTIVE_APPROVAL_REQUIRED']))
+        self.host.remote_head = 'f' * 40
+        code, result, _ = self.cli(approvals='YES\n' * 4)
+        self.assertEqual((code, result['reasons']), (2, ['REMOTE_CHANGED']))
+        self.host.remote_head = None
+        with patch.object(self.host, 'gh_json', return_value={'nameWithOwner': 'wrong/repo'}):
+            code, result, _ = self.cli(approvals='YES\n' * 4)
+        self.assertEqual((code, result['reasons']), (2, ['GH_REPOSITORY_MISMATCH']))
+        self.assertEqual(self.git('rev-parse', 'HEAD').strip(), self.base)
+        self.assertEqual(self.host.mutations, [])
+
+    def test_ci_failure_unknown_and_head_drift_are_distinct(self):
+        code, result, _ = self.cli(approvals='YES\n' * 4)
+        self.assertEqual((code, result['status']), (1, 'CI_PENDING'))
+        self.host.ci_rows = b"no required checks reported on the 'feature/test' branch\n"
+        self.assertEqual(self.cli(tty=False)[0], 1)
+        self.host.ci_rows = b'authorization unavailable\n'
+        self.assertEqual(self.cli(tty=False)[1]['status'], 'CI_UNKNOWN')
+        self.host.ci_rows = [{'name': 'ci-gate', 'bucket': 'fail'}]
+        self.assertEqual(self.cli(tty=False)[1]['status'], 'CI_FAILED')
+        self.host.ci_rows[0]['bucket'] = 'pass'
+        self.host.ref_drift = True
+        self.assertEqual(self.cli(tty=False)[1]['reasons'], ['REMOTE_HEAD_CHANGED'])
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+
+    def test_conflicting_or_duplicate_pr_blocks_even_before_push(self):
+        self.host.pr = {'state': 'CLOSED', 'number': 42}
+        code, result, prompts = self.cli(approvals='YES\n' * 4)
+        self.assertEqual((code, result['reasons'], prompts), (2, ['PR_IDENTITY_MISMATCH'], ''))
+        with patch.object(self.host, 'gh_json', side_effect=lambda *a: [{}, {}] if a[0] == 'pr'
+                          else self.host.gh_response(*a)):
+            code, result, prompts = self.cli(approvals='YES\n' * 4)
+        self.assertEqual((code, result['reasons'], prompts), (2, ['PR_AMBIGUOUS'], ''))
+        self.assertEqual(self.git('rev-parse', 'HEAD').strip(), self.base)
+        self.assertEqual(self.host.mutations, [])
+
+    def test_external_candidate_needs_no_local_commit_and_cannot_change_identity(self):
+        self.git('commit', '-am', self.request['commit']['message'])
+        sha = self.git('rev-parse', 'HEAD').strip()
+        code, result, prompts = self.cli('--candidate', sha, approvals='YES\n' * 2)
+        self.assertEqual((code, result['remote_sha'], prompts.count('Type YES')), (1, sha, 2))
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+        self.git('commit', '--amend', '--no-edit', '--date', '2001-01-01T00:00:00+00:00')
+        other = self.git('rev-parse', 'HEAD').strip()
+        self.assertNotEqual(other, sha)
+        code, result, prompts = self.cli('--candidate', other, approvals='YES\n' * 2)
+        self.assertEqual((code, result['reasons'], prompts), (2, ['REMOTE_JOURNAL_BINDING_MISMATCH'], ''))
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+
+    def test_existing_ref_push_reuses_exact_draft(self):
+        self.git('commit', '--allow-empty', '-m', 'previous candidate')
+        old = self.git('rev-parse', 'HEAD').strip()
+        request = copy.deepcopy(self.request)
+        request.update(base_sha=old, head_sha=old)
+        request['remote']['expected_sha'] = old
+        self.plan_path.write_bytes(d.canonical(d.plan(self.repo, request)[0]))
+        self.host = HostedDouble(self.repo, request)
+        self.host.remote_head = old
+        self.host.run('/bin/gh', ['pr', 'create', '--draft', '--head=feature/test', '--base=master',
+                                  '--title=Change a', '--body='])
+        self.host.mutations.clear()
+        code, result, prompts = self.cli(approvals='YES\n' * 3)
+        self.assertEqual((code, result['status'], prompts.count('Type YES')), (1, 'CI_PENDING', 3))
+        self.assertEqual(self.host.mutations, ['push'])
+
+    def test_unsafe_journal_and_configured_hooks_block(self):
+        local_journal = self.repo / 'private'
+        local_journal.mkdir(mode=0o700)
+        code, result, _ = self.cli(journal=local_journal / 'no', approvals='YES\n' * 4)
+        self.assertEqual((code, result['reasons']), (2, ['JOURNAL_INSIDE_REPOSITORY']))
+        with patch.object(self.host, 'run', return_value=subprocess.CompletedProcess([], 0, b'/hooks', b'')):
+            code, result, _ = self.cli(approvals='YES\n' * 4)
+        self.assertEqual((code, result['reasons']), (2, ['NATIVE_CONFIGURED_HOOK']))
+        self.assertEqual(self.host.mutations, [])
+
+    def test_push_guard_against_real_receive_pack_and_cleanup(self):
+        bare = Path(self.tmp.name) / 'bare.git'
+        self.git('init', '--bare', str(bare))
+        self.git('commit', '-am', 'Change a')
+        moved = self.git('rev-parse', 'HEAD').strip()
+        self.git('commit', '--allow-empty', '-m', 'Descendant')
+        candidate = self.git('rev-parse', 'HEAD').strip()
+        ref = self.request['remote']['expected_ref']
+        self.git('push', str(bare), moved + ':' + ref)
+        # Exercise the production subprocess, guard and Git argument templates with a local receiver.
+        with patch('ai_sdlc.delivery_native.shutil.which', side_effect=[shutil.which('git'), '/unused/gh']):
+            remote = native.NativeRemote(self.repo, self.request, self.private)
+        with self.assertRaisesRegex(d.Rejected, 'NATIVE_COMMAND_FAILED'):
+            remote._guarded_push(str(bare), ref, candidate, self.base)
+        self.assertEqual(self.git('ls-remote', str(bare), ref).split()[0], moved)
+        remote._guarded_push(str(bare), ref, candidate, moved)
+        self.assertEqual(self.git('ls-remote', str(bare), ref).split()[0], candidate)
+        self.assertEqual(list(self.private.glob('kuwaken-push-*')), [])
 
 
 if __name__ == '__main__':

@@ -1,0 +1,411 @@
+"""Native, operator-authorized GitHub delivery over a sealed delivery plan."""
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+from . import delivery as d
+from .delivery_executor import Executor
+from .native_git import GitAdapter, Journal
+
+# Git's pre-push hook receives the old OID from receive-pack's push advertisement.
+# A stale advertisement is independently rejected by the server's ref update.
+PUSH_GUARD = """#!/bin/sh
+set -eu
+[ "$1" = "$KUWAKEN_REMOTE" ] && [ "$2" = "$KUWAKEN_REMOTE" ] || exit 1
+IFS=' ' read -r source candidate target old extra || exit 1
+[ -n "$source" ] && [ "$candidate" = "$KUWAKEN_CANDIDATE" ] &&
+    [ "$target" = "$KUWAKEN_REF" ] && [ "$old" = "$KUWAKEN_OLD" ] &&
+    [ -z "$extra" ] || exit 1
+extra=''
+if IFS= read -r extra || [ -n "$extra" ]; then exit 1; fi
+"""
+PR_FIELDS = ('number,url,state,isDraft,isCrossRepository,headRefName,headRefOid,'
+             'headRepository,headRepositoryOwner,baseRefName,title,body')
+
+
+class RemoteJournal:
+    """Atomic sidecar for the existing executor. The local Journal holds the lock."""
+
+    def __init__(self, local, binding):
+        self.path = local.path.with_name(local.path.name + '.remote.json')
+        self.binding = binding
+        self.keys = {binding['plan_digest'] + ':' + step for step in ('push', 'pull_request')}
+        self.state = {'binding': binding, 'steps': {}, 'pr_number': None, 'receipt': None}
+        if d.present(self.path):
+            info = d.safe_path(self.path).lstat()
+            d.require(info.st_uid == os.geteuid() and info.st_nlink == 1
+                      and not info.st_mode & 0o077, 'REMOTE_JOURNAL_UNSAFE')
+            self.state = d.load(self.path)
+            d.keys(self.state, 'binding steps pr_number receipt')
+            d.require(self.state['binding'] == binding, 'REMOTE_JOURNAL_BINDING_MISMATCH')
+            number = self.state['pr_number']
+            d.require(number is None or (type(number) is int and number > 0), 'REMOTE_JOURNAL_INVALID')
+            steps = self.state['steps']
+            d.require(isinstance(steps, dict) and set(steps) <= self.keys
+                      and all(v in ('pending', 'complete') for v in steps.values()),
+                      'REMOTE_JOURNAL_INVALID')
+
+    def save(self, state):
+        fd, name = tempfile.mkstemp(prefix='.delivery-', dir=self.path.parent)
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(d.canonical(state) + b'\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(name, self.path)
+            parent = os.open(self.path.parent, os.O_RDONLY)
+            try:
+                os.fsync(parent)
+            finally:
+                os.close(parent)
+        finally:
+            Path(name).unlink(missing_ok=True)
+        self.state = state
+
+    def read(self, key):
+        return self.state['steps'].get(key)
+
+    def write(self, key, value):
+        d.require(key in self.keys and value in ('pending', 'complete'), 'REMOTE_JOURNAL_INVALID')
+        self.save(dict(self.state, steps=dict(self.state['steps'], **{key: value})))
+
+    def observe_pr(self, number):
+        recorded = self.state['pr_number']
+        d.require(recorded is None or recorded == number, 'PR_IDENTITY_MISMATCH')
+
+    def reconcile(self, step):
+        key = self.binding['plan_digest'] + ':' + step
+        if self.read(key) == 'pending':
+            self.write(key, 'complete')
+
+
+class NativeRemote:
+    """Only public-form HTTPS GitHub destinations, via trusted Git and gh."""
+
+    def __init__(self, repo, request, scratch_dir=None):
+        self.repo = repo
+        self.scratch_dir = scratch_dir
+        self.request = request
+        self.destination = request['remote']['destination']
+        self.head = request['expected_branch']
+        self.ref_name = 'refs/heads/' + self.head
+        match = re.fullmatch(r'https://github\.com/([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*)',
+                             request['repository'])
+        d.require(match is not None, 'NATIVE_DESTINATION_UNSUPPORTED')
+        self.name = match[1]
+        d.require(self.destination in (request['repository'], request['repository'] + '.git')
+                  and request['remote']['expected_ref'] == self.ref_name, 'REMOTE_REF_MISMATCH')
+        d.require(self.head != request['pull_request']['base'], 'NATIVE_BASE_IS_HEAD')
+        d.require('pull_request' not in request['operations'] or request['pull_request']['draft'] is True,
+                  'NATIVE_DRAFT_REQUIRED')
+        d.require(not request['required_ci'] or 'pull_request' in request['operations'], 'CI_REQUIRES_PR')
+        self.git, self.gh = shutil.which('git'), shutil.which('gh')
+        d.require(self.git is not None, 'GIT_UNAVAILABLE')
+        d.require(self.gh is not None, 'GH_UNAVAILABLE')
+        self.env = {key: value for key, value in os.environ.items()
+                    if not key.startswith('GIT_') and key not in ('GH_REPO', 'GH_DEBUG', 'GH_FORCE_TTY')}
+        self.env.update(LC_ALL='C', GH_HOST='github.com', GH_PROMPT_DISABLED='1',
+                        GH_NO_UPDATE_NOTIFIER='1', GH_NO_EXTENSION_UPDATE_NOTIFIER='1')
+
+    def run(self, tool, args, *, env=None, ok=(0,), input_data=None):
+        try:
+            result = subprocess.run([tool, *args], cwd=self.repo, env=self.env if env is None else env,
+                                    input=input_data if input_data is not None else b'', capture_output=True,
+                                    timeout=60, check=False)
+        except (OSError, subprocess.SubprocessError):
+            raise d.Rejected('NATIVE_COMMAND_OUTCOME_UNKNOWN') from None
+        d.require(len(result.stdout) <= d.LIMIT and len(result.stderr) <= d.LIMIT, 'NATIVE_OUTPUT_LIMIT')
+        d.require(result.returncode in ok, 'NATIVE_COMMAND_FAILED')
+        return result
+
+    def git_transport(self, *args, hooks=None, guard=None):
+        env = dict(self.env, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+                   GIT_TERMINAL_PROMPT='0', GIT_NO_REPLACE_OBJECTS='1')
+        argv = ['--no-optional-locks', '-c', 'http.followRedirects=false', '-c', 'credential.helper=',
+                '-c', 'credential.https://github.com.helper=!' + shlex.quote(self.gh) + ' auth git-credential',
+                '-c', 'push.followTags=false', '-c', 'push.recurseSubmodules=no']
+        if hooks is not None:
+            argv.extend(['-c', 'core.hooksPath=' + str(hooks)])
+            env.update(guard)
+        return self.run(self.git, [*argv, *args], env=env).stdout
+
+    def gh_json(self, *args):
+        data = self.run(self.gh, args).stdout
+        try:
+            return json.loads(data, object_pairs_hook=d.object_pairs)
+        except (ValueError, UnicodeError):
+            raise d.Rejected('GH_RESPONSE_INVALID') from None
+
+    def check_hooks(self):
+        # Do not silently replace a configured system, user or local hook path.
+        result = self.run(self.git, ['config', '--get', 'core.hooksPath'], ok=(0, 1))
+        d.require(result.returncode == 1 and not result.stdout and not result.stderr,
+                  'NATIVE_CONFIGURED_HOOK')
+
+    def preflight(self):
+        self.check_hooks()
+        value = self.gh_json('repo', 'view', 'github.com/' + self.name, '--json',
+                             'nameWithOwner,url,defaultBranchRef,viewerPermission,isArchived')
+        d.require(isinstance(value, dict) and value.get('nameWithOwner') == self.name
+                  and value.get('url') == self.request['repository'], 'GH_REPOSITORY_MISMATCH')
+        default = value.get('defaultBranchRef')
+        d.require(isinstance(default, dict) and d.text(default.get('name'))
+                  and self.head != default['name'], 'NATIVE_PROTECTED_DESTINATION')
+        d.require(value.get('isArchived') is False and value.get('viewerPermission') in ('WRITE', 'MAINTAIN', 'ADMIN'),
+                  'GH_WRITE_CAPABILITY_UNVERIFIED')
+
+    def ref(self, destination, ref):
+        d.require(destination == self.destination and d.ref(ref), 'REMOTE_REF_MISMATCH')
+        data = self.git_transport('ls-remote', '--refs', '--', destination, ref)
+        if not data:
+            return None
+        fields = d.decode_ref(data, 'ascii').splitlines()
+        oid, sep, observed = fields[0].partition('\t')
+        d.require(len(fields) == 1 and sep and observed == ref and d.oid(oid), 'REMOTE_REF_AMBIGUOUS')
+        return oid
+
+    def check_base(self, sha):
+        target = 'refs/heads/' + self.request['pull_request']['base']
+        tip = self.ref(self.destination, target)
+        d.require(tip is not None, 'REMOTE_BASE_UNKNOWN')
+        try:
+            self.git_transport('merge-base', '--is-ancestor', tip, sha)
+        except d.Rejected:
+            raise d.Rejected('REMOTE_BASE_NOT_PROVEN') from None
+
+    def _guarded_push(self, destination, ref, sha, expected):
+        guard = dict(KUWAKEN_REMOTE=destination, KUWAKEN_REF=ref, KUWAKEN_CANDIDATE=sha,
+                     KUWAKEN_OLD=expected or '0' * len(sha))
+        with tempfile.TemporaryDirectory(prefix='kuwaken-push-', dir=self.scratch_dir) as folder:
+            hook = Path(folder) / 'pre-push'
+            hook.write_text(PUSH_GUARD, encoding='ascii')
+            hook.chmod(0o700)
+            # An unusable hook filesystem must fail before contacting receive-pack.
+            line = f"{sha} {sha} {ref} {guard['KUWAKEN_OLD']}\n".encode('ascii')
+            self.run(str(hook), [destination, destination], env=dict(self.env, **guard), input_data=line)
+            self.git_transport('push', '--porcelain', '--', destination, sha + ':' + ref,
+                               hooks=folder, guard=guard)
+
+    def push(self, destination, ref, sha, expected):
+        d.require(destination == self.destination and ref == self.ref_name and d.oid(sha)
+                  and expected == self.request['remote']['expected_sha'], 'REMOTE_REF_MISMATCH')
+        self.check_hooks()
+        self.check_base(sha)
+        if expected is not None:
+            d.require(d.oid(expected) and len(expected) == len(sha), 'REMOTE_REF_MISMATCH')
+            self.git_transport('merge-base', '--is-ancestor', expected, sha)
+        if 'pull_request' in self.request['operations']:
+            allowed = (expected,) if expected is not None else ()
+            self.lookup_pr(self.identity(sha), allowed)
+        self._guarded_push(destination, ref, sha, expected)
+
+    def identity(self, sha):
+        return dict(self.request['pull_request'], repository=self.request['repository'],
+                    head=self.head, head_sha=sha)
+
+    def lookup_pr(self, identity, allowed_heads):
+        result = self.gh_json('pr', 'list', '-R', 'github.com/' + self.name, '--state', 'all',
+                              '--limit', '2', '--head=' + self.head, '--json', PR_FIELDS)
+        d.require(isinstance(result, list) and len(result) <= 1, 'PR_AMBIGUOUS')
+        if not result:
+            return None
+        row = result[0]
+        d.require(isinstance(row, dict), 'GH_RESPONSE_INVALID')
+        number, owner, repo = row.get('number'), row.get('headRepositoryOwner'), row.get('headRepository')
+        d.require(type(number) is int and number > 0 and isinstance(owner, dict) and isinstance(repo, dict),
+                  'PR_IDENTITY_MISMATCH')
+        d.require(row.get('url') == f"{identity['repository']}/pull/{number}"
+                  and row.get('state') == 'OPEN' and row.get('isDraft') is True
+                  and row.get('isCrossRepository') is False
+                  and owner.get('login') == self.name.split('/')[0] and repo.get('name') == self.name.split('/')[1]
+                  and row.get('headRefName') == identity['head'] and row.get('headRefOid') in allowed_heads
+                  and row.get('baseRefName') == identity['base'] and row.get('title') == identity['title']
+                  and row.get('body') == identity['body'], 'PR_IDENTITY_MISMATCH')
+        return number
+
+    def find_pr(self, identity):
+        number = self.lookup_pr(identity, (identity['head_sha'],))
+        return identity if number is not None else None
+
+    def create_pr(self, identity):
+        self.check_base(identity['head_sha'])
+        d.require(self.ref(self.destination, self.ref_name) == identity['head_sha'], 'REMOTE_HEAD_CHANGED')
+        # Explicit --head disables gh's own push and fork flow. The executor also reads back.
+        if self.find_pr(identity) is None:
+            self.run(self.gh, ['pr', 'create', '-R', 'github.com/' + self.name, '--draft',
+                               '--head=' + self.head, '--base=' + identity['base'],
+                               '--title=' + identity['title'], '--body=' + identity['body']])
+
+    def ci(self, number):
+        needed = set(self.request['required_ci'])
+        if not needed:
+            return 'NOT_REQUESTED'
+        try:
+            result = self.run(self.gh, ['pr', 'checks', str(number), '-R', 'github.com/' + self.name,
+                                       '--required', '--json', 'name,bucket'], ok=(0, 1, 8))
+            if result.returncode == 1 and not result.stdout:
+                missing = ("no checks reported on the '%s' branch" % self.head,
+                           "no required checks reported on the '%s' branch" % self.head)
+                return 'CI_PENDING' if d.decode_ref(result.stderr).strip() in missing else 'CI_UNKNOWN'
+            rows = json.loads(result.stdout, object_pairs_hook=d.object_pairs)
+            d.require(isinstance(rows, list), 'GH_RESPONSE_INVALID')
+            checks = {}
+            for row in rows:
+                name, bucket = row['name'], row['bucket']
+                d.require(d.text(name) and name not in checks and bucket in
+                          ('pass', 'fail', 'pending', 'skipping', 'cancel'), 'GH_RESPONSE_INVALID')
+                checks[name] = bucket
+            if {'fail', 'cancel'} & set(checks.values()):
+                return 'CI_FAILED'
+            if result.returncode == 8 or needed - checks.keys() or 'pending' in checks.values():
+                return 'CI_PENDING'
+            if result.returncode == 0 and all(bucket == 'pass' for bucket in checks.values()):
+                return 'CI_PASS'
+        except (d.Rejected, ValueError, TypeError, KeyError):
+            pass
+        return 'CI_UNKNOWN'
+
+
+def _private_journal(repo, raw):
+    from .result_template import _require_external, _vs
+
+    path = Path(os.path.abspath(os.path.expanduser(raw)))
+    parent = d.safe_path(path.parent)
+    info = parent.stat()
+    d.require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+              and not info.st_mode & 0o077, 'NATIVE_PRIVATE_JOURNAL_REQUIRED')
+    d.require(repo not in path.parents and path != repo, 'JOURNAL_INSIDE_REPOSITORY')
+    parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        _require_external(parent_fd)
+    except _vs.Blocked:
+        raise d.Rejected('JOURNAL_OUTSIDE_REPOSITORIES_REQUIRED') from None
+    finally:
+        os.close(parent_fd)
+    if d.present(path):
+        info = d.safe_path(path).stat()
+        d.require(info.st_uid == os.geteuid() and not info.st_mode & 0o077, 'JOURNAL_PATH_INVALID')
+    return path
+
+
+def _execute(argv):
+    candidate = None
+    if len(argv) >= 2 and argv[-2] == '--candidate':
+        candidate, argv = argv[-1], argv[:-2]
+        d.require(d.oid(candidate), 'INVALID_SHA')
+    repo, source, raw_journal, name, email, attempt = d._parse_execute_args(argv)
+    d.require(all(raw.strip() and '..' not in Path(raw).parts and not any(ord(c) < 32 for c in raw)
+                  for raw in (repo, source, raw_journal)), 'UNSAFE_PATH')
+    repo = d.safe_path(repo)
+    path = _private_journal(repo, raw_journal)
+    source = d.safe_path(source)
+    d.require(source != repo and repo not in source.parents, 'NATIVE_INPUT_INSIDE_REPOSITORY')
+    value = d.load(source)
+    if isinstance(value, dict) and set(value) == {'plan', 'evidence'}:
+        value = value['plan']
+    request = value['request']
+    d.validate_request(request)
+    d.require('push' in request['operations'], 'REMOTE_OPERATIONS_REQUIRED')
+    remote = NativeRemote(repo, request, path.parent)
+    expected = request['remote']['expected_sha']
+
+    def approve(intent):
+        d.require(sys.stdin.isatty(), 'NON_INTERACTIVE_APPROVAL_REQUIRED')
+        review = dict(intent, base=request['base_sha'], destination=remote.destination,
+                      ref=remote.ref_name, expected_old=expected, authorization_ref=request['authorization_ref'])
+        if intent['operation'] == 'pull_request':
+            review['pull_request'] = request['pull_request']
+        if intent['operation'] in ('stage', 'commit'):
+            review.update(author=[name, email], message=request['commit']['message'])
+        print(json.dumps(review, sort_keys=True), file=sys.stderr)
+        print("Type YES to authorize this operation: ", end='', flush=True, file=sys.stderr)
+        return sys.stdin.readline().rstrip('\r\n') == 'YES'
+
+    with Journal(path, request['repository'], repo) as local:
+        adapter = GitAdapter(repo, request['repository'], request['expected_branch'], (name, email), local,
+                             authorizer=lambda intent: 'native-tty' if intent['operation'] in ('stage', 'commit') else False,
+                             allow=('stage', 'commit'))
+        executor = Executor(repo, value, approve, local, remote, adapter, attempt)
+        current = executor._state()
+        base = request['head_sha']
+        journal_sidecar = path.with_name(path.name + '.remote.json')
+        if candidate is not None:
+            d.require(current == candidate and current != base, 'COMMIT_IDENTITY_MISMATCH')
+            if local.operation(executor._operation_id('commit'))[1] is None:
+                executor = Executor(repo, value, approve, local, remote)
+            else:
+                executor._reconcile()
+            executor.prove_commit(candidate)
+        elif current != base:
+            executor._reconcile()
+            executor.prove_commit(current)
+        else:
+            d.require(not d.present(journal_sidecar), 'REMOTE_JOURNAL_BINDING_MISMATCH')
+            d.require(request['base_sha'] == base and request['commit']['signing'] == 'forbidden',
+                      'NATIVE_BASE_OR_SIGNING_UNSUPPORTED')
+
+        def bind(sha):
+            binding = dict(plan_digest=value['digest'], sha=sha, source=str(source), base=request['base_sha'],
+                           repository=request['repository'], ref=remote.ref_name, expected_old=expected,
+                           destination=remote.destination, pull_request=request['pull_request'])
+            return RemoteJournal(local, binding)
+
+        journal = bind(current) if current != base else None
+        remote.preflight()
+        observed = remote.ref(remote.destination, remote.ref_name)
+        d.require(observed == expected or (current != base and observed == current), 'REMOTE_CHANGED')
+        if observed != current:
+            remote.check_base(current)
+        if expected is not None and observed != current:
+            # For an uncommitted change, only a fast forward from an ancestor of the base is possible.
+            executor._git('merge-base', '--is-ancestor', expected, current)
+        wants_pr = 'pull_request' in request['operations']
+        if wants_pr:
+            number = remote.lookup_pr(remote.identity(current), (observed,) if observed is not None else ())
+            if journal is not None:
+                journal.observe_pr(number)
+        sha = current if current != base else executor.commit()
+        if journal is None:
+            journal = bind(sha)
+        executor.journal = journal
+        executor._push_candidate(sha)
+        journal.reconcile('push')
+        number, ci = None, 'NOT_REQUESTED'
+        if wants_pr:
+            identity = remote.identity(sha)
+            executor._pull_request_candidate(sha)
+            number = remote.lookup_pr(identity, (sha,))
+            d.require(number is not None, 'PR_IDENTITY_MISMATCH')
+            journal.observe_pr(number)
+            journal.reconcile('pull_request')
+            if journal.state['pr_number'] is None:
+                journal.save(dict(journal.state, pr_number=number))
+            ci = remote.ci(number)
+            d.require(remote.lookup_pr(identity, (sha,)) == number, 'PR_IDENTITY_MISMATCH')
+        d.require(remote.ref(remote.destination, remote.ref_name) == sha, 'REMOTE_HEAD_CHANGED')
+        receipt = {'contract': d.CONTRACT, 'status': 'DELIVERED' if ci in ('CI_PASS', 'NOT_REQUESTED') else ci,
+                   'ci': ci, 'plan_digest': value['digest'], 'commit_sha': sha, 'remote_sha': sha,
+                   'branch': remote.head, 'pull_request': f"{request['repository']}/pull/{number}" if number else None,
+                   'remote_journal': str(journal.path), 'acceptance': 'PENDING'}
+        journal.save(dict(journal.state, receipt=receipt))
+        print(json.dumps(receipt, sort_keys=True))
+        return {'CI_PENDING': 1, 'CI_UNKNOWN': 3, 'CI_FAILED': 4}.get(ci, 0)
+
+
+def execute(argv):
+    try:
+        return _execute(argv)
+    except d.Rejected as error:
+        result, code, reason = 'BLOCKED', 2, str(error)
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError, KeyboardInterrupt):
+        result, code, reason = 'UNKNOWN', 3, 'NATIVE_UNREADABLE_OR_INTERRUPTED'
+    # A rejection can follow a mutation. The journal and fresh observations govern recovery.
+    print(json.dumps({'contract': d.CONTRACT, 'status': result, 'reasons': [reason], 'mutations': 'UNKNOWN'}))
+    return code
