@@ -971,8 +971,9 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
 
         # Malformed usage artifact written during run -> INVALID / UNKNOWN
         def write_bad(*args, **kwargs):
-            usage_path.write_text('{not-json', encoding='utf-8')
-            return subprocess.CompletedProcess([], 0)
+            if '--version' not in args[0]:
+                usage_path.write_text('{not-json', encoding='utf-8')
+            return subprocess.CompletedProcess([], 0, '')
 
         code, _, err, _ = self._run_cli_inproc(
             ['copilot', '--repo', str(self.repo), '--evidence', str(self.evidence)],
@@ -982,8 +983,9 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
 
         # Fresh valid JSON written during run -> OBSERVED with honest session-identity caveat
         def write_fresh(*args, **kwargs):
-            usage_path.write_text(json.dumps({'totalUserRequests': 2, 'modelMetrics': {}}), encoding='utf-8')
-            return subprocess.CompletedProcess([], 0)
+            if '--version' not in args[0]:
+                usage_path.write_text(json.dumps({'totalUserRequests': 2, 'modelMetrics': {}}), encoding='utf-8')
+            return subprocess.CompletedProcess([], 0, '')
 
         code, _, err, _ = self._run_cli_inproc(
             ['copilot', '--repo', str(self.repo), '--evidence', str(self.evidence)],
@@ -991,6 +993,48 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn('usage_artifact=OBSERVED', err)
         self.assertIn('timestamps alone do not prove session identity', err)
+
+    def test_path_precedence_bare_kuwaken_no_auto_update_and_folder_trust_limitation(self):
+        from ai_sdlc import cli
+
+        # PATH precedence: even when bin_dir already appears later behind a shadow binary, bin_dir moves to index 0
+        shadow_dir = self.base / 'shadow'
+        shadow_dir.mkdir(mode=0o700)
+        shadow_bin = shadow_dir / 'kuwaken'
+        shadow_bin.write_text('#!/bin/sh\necho shadow\n', encoding='utf-8')
+        shadow_bin.chmod(0o755)
+        with mock.patch.dict(os.environ, {'PATH': str(shadow_dir) + os.pathsep + '/usr/bin' + os.pathsep + str(self.fake_bin)}):
+            env = cli._session_env({'provider': 'copilot', 'mode': 'observe', 'authorized_paths': ['a.txt']},
+                                   self.repo, str(self.kuwaken_bin))
+        self.assertEqual(shutil.which('kuwaken', path=env['PATH']), str(self.kuwaken_bin))
+        self.assertEqual(env['PATH'].split(os.pathsep)[0], str(self.fake_bin))
+        self.assertEqual(env['PATH'].split(os.pathsep).count(str(self.fake_bin)), 1)
+        self.assertEqual(env['KUWAKEN_MISSION_SCOPE'], 'a.txt')
+
+        # Opt-in --no-auto-update is absent by default and present only when requested; bare + abs shell(kuwaken:*) emitted
+        default_prof, err = adapters.derive_profile('copilot', self.repo, mode='observe',
+                                                    kuwaken_bin=str(self.kuwaken_bin), allow_kuwaken=True)
+        self.assertIsNone(err)
+        self.assertNotIn('--no-auto-update', default_prof['args'])
+        self.assertIn('shell(kuwaken:*)', default_prof['args'])
+        self.assertIn('shell(%s:*)' % self.kuwaken_bin, default_prof['args'])
+        self.assertTrue(any('interactive folder trust' in note for note in default_prof['limitations']))
+
+        qual_prof, err = adapters.derive_profile('copilot', self.repo, mode='observe',
+                                                 kuwaken_bin=str(self.kuwaken_bin), allow_kuwaken=True,
+                                                 no_auto_update=True)
+        self.assertIsNone(err)
+        self.assertIn('--no-auto-update', qual_prof['args'])
+
+        # Launcher passes --no-auto-update when requested and logs version probe
+        code, _, err, run_mock = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo), '--allow-kuwaken', '--no-auto-update'], tty=True)
+        self.assertEqual(code, 0, err)
+        # First call is _probe_copilot_version, second is actual launch
+        launch_argv = run_mock.call_args_list[-1][0][0]
+        self.assertIn('--no-auto-update', launch_argv)
+        self.assertIn('shell(kuwaken:*)', launch_argv)
+        self.assertIn('version=', err)
 
 
 if __name__ == '__main__':

@@ -477,11 +477,14 @@ def _resolve_profile(provider, args, allow_mode_and_format=False):
     mission_arg = evidence_arg = mode_arg = None
     fmt = 'command'
     allow_kuwaken = False
+    no_auto_update = False
     rest = list(args)
     while rest:
         flag = rest.pop(0)
         if flag == '--allow-kuwaken':
             allow_kuwaken = True
+        elif flag == '--no-auto-update':
+            no_auto_update = True
         elif flag in ('--repo', '--mission', '--evidence') and rest:
             val = rest.pop(0)
             if flag == '--repo':
@@ -567,6 +570,7 @@ def _resolve_profile(provider, args, allow_mode_and_format=False):
         kuwaken_bin=kuwaken_bin if allow_kuwaken else None,
         allow_kuwaken=allow_kuwaken,
         mission_dir=existing_mission,
+        no_auto_update=no_auto_update,
     )
     if err:
         return None, None, None, None, err
@@ -626,7 +630,8 @@ def _session_env(profile, repo, kuwaken_bin):
     env['KUWAKEN_PROVIDER'] = profile['provider']
     env['KUWAKEN_MODE'] = profile['mode']
     env['KUWAKEN_REPO'] = str(repo)
-    for key in ('KUWAKEN_MISSION_DIR', 'KUWAKEN_GRANT_SHA256', 'KUWAKEN_EVIDENCE_DIR', 'KUWAKEN_BIN'):
+    for key in ('KUWAKEN_MISSION_DIR', 'KUWAKEN_GRANT_SHA256', 'KUWAKEN_EVIDENCE_DIR', 'KUWAKEN_BIN',
+                'KUWAKEN_MISSION_SCOPE'):
         env.pop(key, None)
     if profile.get('mission_dir'):
         env['KUWAKEN_MISSION_DIR'] = profile['mission_dir']
@@ -634,14 +639,25 @@ def _session_env(profile, repo, kuwaken_bin):
         env['KUWAKEN_GRANT_SHA256'] = profile['grant_sha256']
     if profile.get('evidence_dir'):
         env['KUWAKEN_EVIDENCE_DIR'] = profile['evidence_dir']
+    if profile.get('authorized_paths'):
+        env['KUWAKEN_MISSION_SCOPE'] = ','.join(profile['authorized_paths'])
     if kuwaken_bin:
         env['KUWAKEN_BIN'] = kuwaken_bin
         bin_dir = str(Path(kuwaken_bin).parent)
         existing_path = env.get('PATH', '')
-        parts = existing_path.split(os.pathsep) if existing_path else []
-        if bin_dir not in parts:
-            env['PATH'] = bin_dir + (os.pathsep + existing_path if existing_path else '')
+        parts = [p for p in (existing_path.split(os.pathsep) if existing_path else []) if p != bin_dir]
+        env['PATH'] = os.pathsep.join([bin_dir] + parts)
     return env
+
+
+def _probe_copilot_version(exe):
+    """Best-effort read-only version probe without triggering auto-updates."""
+    try:
+        out = subprocess.run([exe, '--no-auto-update', '--version'], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return 'UNKNOWN'
+    line = _first_line(out.stdout) if out.returncode == 0 else ''
+    return line if line and _display_safe(line) else 'UNKNOWN'
 
 
 def _cmd_adapter_profile(rest):
@@ -686,7 +702,7 @@ def _cmd_adapter_profile(rest):
 def _cmd_copilot(rest):
     if rest and rest[0] in ('-h', '--help', 'help'):
         sys.stdout.write(
-            'usage: kuwaken copilot [--repo PATH] [--mission DIR] [--evidence DIR] [--allow-kuwaken]\n')
+            'usage: kuwaken copilot [--repo PATH] [--mission DIR] [--evidence DIR] [--allow-kuwaken] [--no-auto-update]\n')
         return 0
     if os.environ.get('KUWAKEN_SESSION') == '1':
         _err('kuwaken copilot: BLOCKED: already inside an active KUWAKEN session (KUWAKEN_SESSION=1); nested launch refused')
@@ -703,10 +719,11 @@ def _cmd_copilot(rest):
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         _err('kuwaken copilot: BLOCKED: interactive terminal required')
         return 2
-    _err('kuwaken copilot: mode=%s assurance=%s grant=%s skill=%s' % (
+    version = _probe_copilot_version(exe)
+    _err('kuwaken copilot: mode=%s assurance=%s grant=%s skill=%s version=%s' % (
         profile['mode'], profile['assurance'],
         profile['grant_sha256'][:12] if profile['grant_sha256'] else 'none',
-        'PRESENT' if skill_present else 'NOT_SEEN'))
+        'PRESENT' if skill_present else 'NOT_SEEN', version))
     _err('Limitations: ' + '; '.join(profile['limitations']))
     sys.stdout.flush()
     sys.stderr.flush()
