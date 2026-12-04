@@ -169,9 +169,12 @@ def verify_release_artifacts(output, reference_source, expected_wheel_digest):
         check.assertFalse(package.exists(), 'wrong wheel reached installation')
 
         target = ['--repo', str(project), '--target', 'agents']
-        for artifact, source, action in ((wheel, ROOT, '--apply'),
-                                         (reference, reference_source, '--check'),
-                                         (wheel, ROOT, '--check')):
+        skill = project / '.agents/skills/kuwaken'
+
+        def skill_files():
+            return {p.relative_to(skill).as_posix(): sha256(p) for p in skill.rglob('*') if p.is_file()}
+
+        def install(artifact, source):
             # The reference is a locally built test fixture, not the authenticated ST-03 wheel.
             install_reviewed_wheel(python, artifact, expected_digests[artifact], env, project)
             for path in framework.rglob('*'):
@@ -184,7 +187,31 @@ def verify_release_artifacts(output, reference_source, expected_wheel_digest):
             check.assertEqual(sha256(framework / 'scripts/verify_scope.py'), FROZEN_VERIFIER)
             for name in ('kuwaken', 'ai-sdlc', 'forgi'):
                 subprocess.run([str(cli.with_name(name)), '--version'], env=env, cwd=project, check=True)
+
+        def init(action):
             subprocess.run([str(cli), 'init', *target, action], env=env, cwd=project, check=True)
+
+        def bundled(source):
+            manifest = json.loads((source / 'distribution-manifest.json').read_text())['project']
+            return {name: sha256(source / path) for name, path in manifest.items()}
+
+        # Same version, same Skill payload: artifacts replace each other under one installation. A changed
+        # payload must be refused without touching the installation, and moves only by uninstall and apply.
+        changed = bundled(ROOT) != bundled(reference_source)
+        install(wheel, ROOT)
+        init('--apply')
+        for artifact, source in ((reference, reference_source), (wheel, ROOT)):
+            install(artifact, source)
+            if changed:
+                before = skill_files()
+                refused = subprocess.run([str(cli), 'init', *target, '--check'], env=env, cwd=project,
+                                         capture_output=True, text=True)
+                check.assertEqual(refused.returncode, 2, refused.stdout + refused.stderr)
+                check.assertIn('reason=installation_version_conflict', refused.stdout + refused.stderr)
+                check.assertEqual(skill_files(), before, 'a refused check changed the installation')
+                init('--uninstall')
+                init('--apply')
+            init('--check')
 
         installed_product_checks(python, cli, tempfile.mkdtemp(dir=tmp))
         subprocess.run([str(cli), 'init', *target, '--uninstall'], env=env, cwd=project, check=True)
