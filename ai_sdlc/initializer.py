@@ -422,13 +422,16 @@ def _stage_excludes(git, skills, preview):
             raise
 
 
-def _installation_layout(fd, installer, target):
+def _installation_layout(fd, installer, target, *, uninstall=False):
     skill = installer.SKILL_TARGETS[target]
     if _destination_exists(fd, skill.with_name(installer.UPGRADE_DIRECTORY)):
         print('Upgrade recovery directory present; see docs/QUICKSTART.md.', file=sys.stderr)
         raise Refused('installation_inventory_conflict')
     skill_present = _destination_exists(fd, skill)
     legacy_candidates = installer.ALL_LEGACY_SKILL_TARGETS[target]
+    # Explicit uninstall leaves ai-sdlc-lite retirement to the owner.
+    if uninstall:
+        legacy_candidates = installer.LEGACY_SKILL_TARGETS[target],
     present_legacies = [candidate for candidate in legacy_candidates if _destination_exists(fd, candidate)]
     if len(present_legacies) > 1 or (skill_present and present_legacies):
         raise Refused('duplicate_skill_installation')
@@ -556,7 +559,7 @@ def _execute(repo, mode, target):
         try:
             with _directory(anchor, root.parts[1:]) as fd:
                 _validate_git(anchor, fd, root)
-                skill, legacy = _installation_layout(fd, installer, target)
+                skill, legacy = _installation_layout(fd, installer, target, uninstall=mode == 'uninstall')
                 if legacy:
                     if mode == 'uninstall':
                         print('AI-SDLC INIT 1')

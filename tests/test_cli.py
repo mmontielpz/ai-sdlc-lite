@@ -189,11 +189,15 @@ class CliParity(base_tests.Fixture):
 class CliPaths(unittest.TestCase):
     def test_runs_from_outside_the_repository_root(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for args in (('codes',), ('doctor',), ('status',)):
+            for args in (('codes',), ('status',)):
                 from_root = run_cli(*args, cwd=ROOT)
                 elsewhere = run_cli(*args, cwd=tmp)
                 self.assertEqual(elsewhere, from_root, args)
                 self.assertEqual(elsewhere[0], 0, args)
+            code, output, err = run_cli('doctor', cwd=tmp)
+            self.assertEqual((code, err), (0, b''))
+            self.assertIn(f'framework root: INFO ({ROOT})'.encode(), output)
+            self.assertIn(b'skill inventory: NONE in the current directory', output)
             self.assertEqual(run_cli('codes', cwd=tmp), run_direct('codes', cwd=tmp))
 
     def test_missing_verifier_fails_closed_even_if_cwd_has_one(self):
@@ -1052,7 +1056,7 @@ class DeliveryCliRouting(unittest.TestCase):
 
 class CliSourceGuards(unittest.TestCase):
     FILES = ('__init__.py', '__main__.py', 'cli.py', 'initializer.py')
-    STDLIB = {'json', 'os', 'stat', 'subprocess', 'sys', 'pathlib', 'shutil', 'unicodedata',
+    STDLIB = {'hashlib', 'json', 'os', 'stat', 'subprocess', 'sys', 'pathlib', 'shutil', 'unicodedata',
               '__future__', 'ai_sdlc', 'contextlib', 'importlib'}
 
     def trees(self, **kwargs):

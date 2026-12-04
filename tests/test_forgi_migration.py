@@ -104,6 +104,21 @@ class ForgiLegacySkillMigrationTests(unittest.TestCase):
         self.assertIn('RESULT: UNINSTALLED', res.stdout)
         self.assertFalse(legacy.exists())
 
+    def test_uninstall_preserves_owned_ai_sdlc_lite(self):
+        self.assertEqual(self.run_init('--apply').returncode, 0)
+        current = self.repo / '.agents/skills/kuwaken'
+        forgi = _make_legacy_bundle(self.repo, 'agents')
+        legacy = forgi.with_name('ai-sdlc-lite')
+        forgi.rename(legacy)
+        before = {path.relative_to(legacy): path.read_bytes() for path in legacy.rglob('*') if path.is_file()}
+        for result in ('UNINSTALLED', 'NOT_INSTALLED'):
+            done = self.run_init('--uninstall')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn('RESULT: ' + result, done.stdout)
+            self.assertFalse(current.exists())
+            after = {path.relative_to(legacy): path.read_bytes() for path in legacy.rglob('*') if path.is_file()}
+            self.assertEqual(after, before)
+
 
 if __name__ == '__main__':
     unittest.main()
