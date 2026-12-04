@@ -64,8 +64,15 @@ export function agents() {
 /** Fragment under which the compatibility page shows an agent. */
 export const anchor = (name) => name.toLowerCase().replaceAll(' ', '-');
 
-/** Python versions in the CI test matrix. */
-export const ciPython = () => read('.github/workflows/ci.yml').match(/^ +python: \['([\d.]+)', '([\d.]+)'\]/m)?.slice(1, 3) ?? fail('CI Python matrix');
+/** Python versions declared by the CI workflow, checked against the jobs that run them. */
+export const ciPython = () => {
+  const workflow = read('.github/workflows/ci.yml');
+  const recorded = workflow.match(/^# {3}primary: "([\d.]+)"\n# {3}compatibility: "([\d.]+)"/m);
+  const primaryJob = workflow.match(/name: deterministic \(3\.14\)[\s\S]*?python-version: '([\d.]+)'/);
+  const compatibilityJob = workflow.match(/name: deterministic \(3\.9\)[\s\S]*?python-version: '([\d.]+)'/);
+  if (!recorded || recorded[1] !== primaryJob?.[1] || recorded[2] !== compatibilityJob?.[1]) fail('CI Python matrix');
+  return { primary: recorded[1], compatibility: recorded[2] };
+};
 
 export const websiteVersion = () => JSON.parse(readFileSync('package.json', 'utf8')).version;
 

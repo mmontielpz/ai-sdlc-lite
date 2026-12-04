@@ -1,5 +1,12 @@
 name: CI
 
+# kuwaken-ci-python:
+#   primary: "3.14"
+#   compatibility: "3.9"
+# The website reads this record and rejects it unless it matches the
+# deterministic job interpreters below. primary is mandatory. compatibility
+# runs only when py39-classify selects it.
+
 on:
   pull_request:
     branches: [main]
