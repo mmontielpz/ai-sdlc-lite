@@ -18,6 +18,8 @@ export default defineConfig({
   testDir: './tests',
   testMatch: '*.spec.mjs',
   forbidOnly: !!process.env.CI,
+  // Hosted runners have four vCPUs; Playwright's default would use two. Retries stay at zero.
+  workers: process.env.CI ? 4 : undefined,
   reporter: 'list',
   use: { baseURL: url, ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}) },
   projects: [
