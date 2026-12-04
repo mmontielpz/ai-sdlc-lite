@@ -178,7 +178,8 @@ kuwaken doctor preflight --delivery owner/name --evidence /path/to/private/direc
 
 Run it from the mission checkout, in the session that would deliver. It is opt-in:
 without both flags, preflight stays offline. With them it applies the native
-configured-hook and repository checks through the authenticated GitHub CLI, tests
+configured-hook and repository checks through the authenticated GitHub CLI, reads
+one ref through Git with the same credential helper, tests
 whether standard input is a TTY, and applies the private journal rules to the
 directory. It writes nothing there, mutates nothing remotely and prints no command
 output.
@@ -189,9 +190,84 @@ output.
 | `NATIVE_HANDOFF` | A requirement was observed to be missing (`NOT_SUPPORTED`). Deliver from a native session that has it. |
 | `UNKNOWN` | Nothing was observed missing, but a fact could not be established, such as a failed repository readback. |
 
-A profile grants no authority and replaces no approval. It does not establish Git
-push transport, token scopes, branch rules, trust in the person at the terminal or
+A profile grants no authority and replaces no approval. `transport_readback` shows
+read access only. `push_capability` is always `UNKNOWN`: preflight performs no test
+push, so `NATIVE_DELIVER` does not promise that a push will be accepted. Nor does a
+profile establish token scopes, branch rules, trust in the person at the terminal or
 the validity of a plan. Delivery repeats its own checks before any mutation.
+
+## Gate 1 mission grants
+
+A mission grant is an opt-in replacement for the per-mutation `YES` prompts of
+native delivery, inside one bounded envelope. Without `--mission`, nothing changes.
+A grant is Gate 1 for delivery only. It cannot grant ready, merge, release or
+retirement, and no receipt or journal entry is acceptance.
+
+```sh
+kuwaken mission grant --repo /path/to/checkout --envelope envelope.json \
+  --mission /private/mission-directory --approver 'Owner Name'
+kuwaken delivery execute --native ... --mission /private/mission-directory
+kuwaken mission status --repo /path/to/checkout --mission /private/mission-directory
+```
+
+### Assurance
+
+The only capture backend is a trusted terminal: the full grant is printed and the
+owner types `YES`. Its assurance is `POLICY_ONLY`. A process running as the same
+user can write the grant and journal, may be able to allocate a terminal and may
+hold the same GitHub credential, so a grant is neither independent authorization
+nor tamper-proof custody. Digests and the hash chain detect accidental or partial
+alteration. A stronger label is refused, and an envelope that requires
+`TECHNICALLY_ENFORCED` cannot be captured. Grants never override provider prompts,
+sandbox, operating system, GitHub CLI or branch rules; a native denial stops the
+invocation and its reason is recorded.
+
+### Contract `kuwaken-grant/1`
+
+The envelope is a JSON object with exactly these keys:
+
+| Key | Meaning |
+| --- | --- |
+| `contract`, `gate`, `tier` | `kuwaken-grant/1`, `gate1`, `supervised` |
+| `mission` | One printable ASCII line shown at capture and bound by the grant digest |
+| `repository`, `base_sha`, `branch`, `pr_base` | Exact identities the plan must equal |
+| `allowed_paths` | Sorted exact paths, or directory prefixes ending in `/` |
+| `operations` | A subset of `stage`, `commit`, `push`, `pull_request` (draft only) |
+| `required_checks` | Must equal the plan's `required_ci` |
+| `expires_at` | Epoch seconds, in the future and at most seven days ahead |
+| `attempt_limit` | Highest `--attempt` generation allowed, 1 to 3 |
+| `minimum_assurance` | `POLICY_ONLY` or `TECHNICALLY_ENFORCED` |
+
+Capture adds `backend`, `assurance`, `approver` (a declaration), `captured_at`,
+`mission_directory` and `digest`. The mission directory must be private (`0700`),
+owned by the current user and outside every repository. A moved or copied grant is
+refused. Keep it in durable storage.
+
+The envelope precedes the candidate, so it cannot bind a plan digest. Seal the plan
+after implementation. On first use, the mission binds that one plan and delivery
+journal path, only while HEAD is the base and no delivery step has been recorded.
+A plan outside the envelope, sealed after a mutation or changed later is refused.
+
+### Mission journal `kuwaken-mission-journal/1`
+
+`mission.jsonl` reuses the native journal's hash chain, lock and fsync rules with
+its own events: `grant`, `sealed`, `consume`, `settled`, `observed` and `stop`. The
+native journal and remote sidecar are unchanged.
+
+- Each operation is consumed at most once per mission, with the grant digest.
+- A new consumption requires every earlier one to be settled by an observation:
+  `local-journal` for staging, `local-git` for the commit, `remote-readback` for
+  push and draft.
+- If an invocation stops after consuming but before the native journal or sidecar
+  records an attempt, the next one reuses that consumption.
+- If an attempt is recorded and its effect cannot be observed, delivery stays
+  blocked with the existing recovery reasons. Nothing is replayed. A retired
+  operation needs a new owner decision and a new grant.
+- After expiry no operation can be consumed; completed work can still be reconciled.
+
+Another session or provider resumes by running the same delivery command with the
+same plan, journal and mission directory. `mission status` prints journal
+declarations only and reports remote state as `NOT_OBSERVED`.
 
 ## Delivery-to-closure evidence
 

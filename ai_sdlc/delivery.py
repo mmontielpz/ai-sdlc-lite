@@ -20,7 +20,7 @@ USAGE = (
     '       python3 -B -m ai_sdlc delivery execute --repo PATH --input FILE --journal FILE '
     '--author-name NAME --author-email EMAIL [--attempt 1-9]\n'
     '       python3 -B -m ai_sdlc delivery execute --native --repo PATH --input FILE --journal FILE '
-    '--author-name NAME --author-email EMAIL [--attempt 1-9] [--candidate SHA]\n'
+    '--author-name NAME --author-email EMAIL [--attempt 1-9] [--candidate SHA] [--mission DIR]\n'
     '       python3 -B -m ai_sdlc delivery recover --repo PATH --journal FILE --repository ID --branch NAME\n'
 )
 

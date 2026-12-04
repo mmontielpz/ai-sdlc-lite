@@ -36,7 +36,8 @@ _USAGE = ('usage: python3 -m ai_sdlc doctor preflight [--declared LAUNCHER=VERSI
           '       [--delivery OWNER/NAME --evidence DIR]')
 _REPOSITORY = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*')
 _PROBE_BRANCH = 'kuwaken-preflight-probe'
-_DELIVERY_FACTS = ('git', 'gh', 'hooks', 'repository_readback', 'write_permission', 'terminal', 'evidence_directory')
+_DELIVERY_FACTS = ('git', 'gh', 'hooks', 'repository_readback', 'write_permission', 'transport_readback', 'terminal',
+                   'evidence_directory')
 
 
 def _state(value):
@@ -393,6 +394,13 @@ def _remote_facts(name, facts):
         pass
     else:
         facts['repository_readback'] = facts['write_permission'] = 'OBSERVED'
+        try:
+            # Git-over-HTTPS read with the same credential helper delivery uses. It cannot show push capability.
+            remote.ref(remote.destination, remote.ref_name)
+        except (native.d.Rejected, OSError, ValueError):
+            pass
+        else:
+            facts['transport_readback'] = 'OBSERVED'
 
 
 def _evidence_fact(raw):
@@ -435,10 +443,12 @@ def _delivery_lines(name, evidence):
     facts['terminal'] = _terminal_fact()
     facts['evidence_directory'] = _evidence_fact(evidence)
     lines = [f'fact.delivery.{key}={_state(facts[key])}' for key in _DELIVERY_FACTS]
+    lines.append('fact.delivery.push_capability=' + _state('UNKNOWN'))
     lines.append(f'classification.delivery.profile={delivery_profile(facts)}')
     lines.append('note=the delivery profile describes this invocation only and grants no authority; terminal means '
-                 'standard input is a TTY, not that an approver is trusted; Git push transport, token scopes, branch '
-                 'rules and the sealed plan are checked by delivery itself or remain unverified')
+                 'standard input is a TTY, not that an approver is trusted; transport readback is read access only; push '
+                 'capability, token scopes, branch rules and the sealed plan are checked by delivery itself or remain '
+                 'unverified')
     return lines
 
 

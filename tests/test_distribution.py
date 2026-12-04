@@ -1,11 +1,13 @@
 """Distribution checks: the wheel must carry everything `init` needs, and the CLI must be discoverable."""
 
+import ast
 import hashlib
 import importlib.util
 import json
 import posixpath
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -30,6 +32,76 @@ def inventory():
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def cli_modules():
+    """The reviewed module list in setup.py, read without executing it."""
+    for node in ast.parse((ROOT / 'setup.py').read_text(encoding='utf-8')).body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') == 'CLI_MODULES':
+            return set(ast.literal_eval(node.value))
+    raise AssertionError('CLI_MODULES not found')
+
+
+def imported_modules(name):
+    """Every ai_sdlc module that one ai_sdlc module imports, including imports inside functions."""
+    found = set()
+    for node in ast.walk(ast.parse((ROOT / 'ai_sdlc' / (name + '.py')).read_text(encoding='utf-8'))):
+        if isinstance(node, ast.Import):
+            found.update(a.name.split('.')[1] for a in node.names if a.name.startswith('ai_sdlc.'))
+        elif isinstance(node, ast.ImportFrom):
+            if node.level == 1 and node.module:
+                found.add(node.module.split('.')[0])
+            elif node.level == 1 or node.module == 'ai_sdlc':
+                found.update(a.name for a in node.names)
+            elif node.level == 0 and node.module and node.module.startswith('ai_sdlc.'):
+                found.add(node.module.split('.')[1])
+    return {m for m in found if (ROOT / 'ai_sdlc' / (m + '.py')).is_file()}
+
+
+def installed_product_checks(python, cli, scratch):
+    """Run an installed wheel from outside any checkout. A stub `gh` answers the one readback; no network."""
+    check = unittest.TestCase()
+    scratch = Path(scratch).resolve()
+    work, tools, home, evidence = (scratch / n for n in ('outside', 'tools', 'home', 'evidence'))
+    for folder in (work, tools, home, evidence):
+        folder.mkdir(mode=0o700)
+    git = tools / 'git'
+    git.write_text('#!/bin/sh\nfor a in "$@"; do [ "$a" = ls-remote ] && exit 0; done\n'
+                   'exec ' + shlex.quote(shutil.which('git')) + ' "$@"\n', encoding='utf-8')
+    git.chmod(0o700)
+    stub = tools / 'gh'
+    stub.write_text('#!/bin/sh\ncase "$1" in --version) echo "gh version 2.0.0"; exit 0;; esac\n'
+                    '[ "$1 $2" = "repo view" ] || exit 9\n'
+                    'echo \'{"nameWithOwner":"o/r","url":"https://github.com/o/r","defaultBranchRef":{"name":"main"},'
+                    '"viewerPermission":"WRITE","isArchived":false}\'\n', encoding='ascii')
+    stub.chmod(0o700)
+    env = {'PATH': str(tools), 'HOME': str(home), 'LC_ALL': 'C', 'PYTHONDONTWRITEBYTECODE': '1'}
+
+    def run(args):
+        done = subprocess.run(args, cwd=work, env=env, capture_output=True, text=True, timeout=120)
+        check.assertEqual(done.returncode, 0, ' '.join(map(str, args)) + done.stdout + done.stderr)
+        return done.stdout
+
+    # Isolated interpreter: no PYTHONPATH, user site or current directory can supply a checkout module.
+    origins = run([str(python), '-I', '-B', '-c',
+                   'import importlib,sys,sysconfig\n'
+                   'for n in sys.argv[1:]: importlib.import_module("ai_sdlc" if n=="__init__" else "ai_sdlc."+n) '
+                   'if n!="__main__" else None\n'
+                   'print(sysconfig.get_path("purelib"))\n'
+                   'for n,m in sorted(sys.modules.items()):\n'
+                   '    if n.split(".")[0]=="ai_sdlc" and getattr(m,"__file__",None): print(m.__file__)',
+                   *sorted(cli_modules())]).splitlines()
+    for origin in origins[1:]:
+        check.assertTrue(origin.startswith(origins[0] + os.sep), origin)
+        check.assertFalse(origin.startswith(str(ROOT) + os.sep), origin)
+    isolated = [str(python), '-I', '-B', str(cli), 'doctor', 'preflight']
+    check.assertIn('classification.', run(isolated))
+    output = run(isolated + ['--delivery', 'o/r', '--evidence', str(evidence)])
+    for line in ('fact.delivery.repository_readback=OBSERVED', 'fact.delivery.write_permission=OBSERVED',
+                 'fact.delivery.transport_readback=OBSERVED', 'fact.delivery.push_capability=UNKNOWN',
+                 'fact.delivery.evidence_directory=OBSERVED', 'classification.delivery.profile=NATIVE_HANDOFF'):
+        check.assertIn(line, output)
+    check.assertEqual(list(evidence.iterdir()), [])
 
 
 def install_reviewed_wheel(python, wheel, expected_digest, env, destination):
@@ -75,7 +147,7 @@ def verify_release_artifacts(output, reference_source, expected_wheel_digest):
     with tempfile.TemporaryDirectory(prefix='kuwaken-release-') as tmp:
         project = Path(tmp) / 'project'
         project.mkdir()
-        env = {key: value for key, value in os.environ.items() if not key.startswith(('GIT_', 'PIP_'))}
+        env = {key: value for key, value in os.environ.items() if not key.startswith(('GIT_', 'PIP_', 'PYTHON'))}
         env['PYTHONDONTWRITEBYTECODE'] = '1'
         subprocess.run(['git', 'init', '-q', str(project)], env=env, check=True)
         unrelated = project / 'owner.txt'
@@ -114,6 +186,7 @@ def verify_release_artifacts(output, reference_source, expected_wheel_digest):
                 subprocess.run([str(cli.with_name(name)), '--version'], env=env, cwd=project, check=True)
             subprocess.run([str(cli), 'init', *target, action], env=env, cwd=project, check=True)
 
+        installed_product_checks(python, cli, tempfile.mkdtemp(dir=tmp))
         subprocess.run([str(cli), 'init', *target, '--uninstall'], env=env, cwd=project, check=True)
         subprocess.run([str(python), '-I', '-B', '-m', 'pip', '--isolated', '--disable-pip-version-check',
                         'uninstall', '--yes', 'kuwaken'], env=env, cwd=project, check=True)
@@ -266,6 +339,51 @@ class BuiltWheelTests(unittest.TestCase):
             self.assertTrue((repo / '.claude' / 'skills' / 'kuwaken' / 'SKILL.md').is_file())
             self.assertTrue((repo / '.claude' / 'skills' / 'kuwaken' / 'references' / 'INDEX.md').is_file())
             self.assertTrue((repo / '.claude' / 'skills' / 'kuwaken' / 'references' / 'use-cases' / 'repository-migration.md').is_file())
+
+
+class CliModuleCompletenessTests(unittest.TestCase):
+    def test_every_module_reachable_from_the_cli_is_packaged(self):
+        listed, seen, pending = cli_modules(), set(), ['cli', '__main__', '__init__']
+        while pending:
+            name = pending.pop()
+            if name not in seen:
+                seen.add(name)
+                pending.extend(imported_modules(name))
+        self.assertEqual(sorted(seen - listed), [], 'imported by the CLI but missing from setup.py CLI_MODULES')
+        self.assertEqual(sorted(n for n in listed if not (ROOT / 'ai_sdlc' / (n + '.py')).is_file()), [])
+
+
+@unittest.skipUnless(importlib.util.find_spec('setuptools'), 'setuptools is required to build the wheel')
+class InstalledProductTests(unittest.TestCase):
+    def test_sdist_to_wheel_install_runs_preflight_without_the_checkout(self):
+        with tempfile.TemporaryDirectory(prefix='kuwaken-installed-') as tmp:
+            tmp = Path(tmp).resolve()
+            source = tmp / 'src'
+            shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(
+                '.git', '.venv', 'node_modules', '__pycache__', 'build', '*.egg-info', 'dist'))
+            env = {k: v for k, v in os.environ.items() if not k.startswith(('GIT_', 'PIP_', 'PYTHON'))}
+            env['PYTHONDONTWRITEBYTECODE'] = '1'
+
+            def run(*args, cwd):
+                done = subprocess.run(list(args), cwd=cwd, env=env, capture_output=True, text=True, timeout=300)
+                self.assertEqual(done.returncode, 0, done.stdout[-600:] + done.stderr[-600:])
+
+            run(sys.executable, '-B', '-c',
+                'import sys; from setuptools.build_meta import build_sdist; build_sdist(sys.argv[1])',
+                str(tmp / 'sdist'), cwd=source)
+            archive, = (tmp / 'sdist').glob('*.tar.gz')
+            with tarfile.open(archive) as bundle:
+                bundle.extractall(tmp / 'unpacked')  # built just above from the copied tree
+            unpacked, = (tmp / 'unpacked').iterdir()
+            run(sys.executable, '-m', 'pip', 'wheel', '--no-index', '--no-build-isolation', '--no-deps', '-q',
+                '-w', str(tmp / 'wheel'), str(unpacked), cwd=tmp)
+            wheel, = (tmp / 'wheel').glob('*.whl')
+            virtualenv = tmp / 'venv'
+            venv.EnvBuilder(with_pip=True).create(virtualenv)
+            install_reviewed_wheel(virtualenv / 'bin/python', wheel, sha256(wheel), env, tmp)
+            shutil.rmtree(source)
+            shutil.rmtree(unpacked)
+            installed_product_checks(virtualenv / 'bin/python', virtualenv / 'bin/kuwaken', tmp)
 
 
 class RepositoryPublicIdentityTest(unittest.TestCase):

@@ -811,6 +811,17 @@ class NativeCLITests(unittest.TestCase):
                     ['--delivery', 'o/r', '--delivery', 'o/r', '--evidence', 'd']):
             self.assertIsNone(preflight.parse_arguments(bad), bad)
 
+    def test_delivery_preflight_keeps_transport_read_apart_from_push_capability(self):
+        facts, _ = self.probe()
+        self.assertEqual(facts['fact.delivery.transport_readback'], 'OBSERVED')
+        self.assertEqual(facts['fact.delivery.push_capability'], 'UNKNOWN')
+        with patch.object(self.host, 'git_transport', side_effect=native.d.Rejected('NATIVE_COMMAND_FAILED')):
+            facts, _ = self.probe()
+        self.assertEqual(facts['fact.delivery.repository_readback'], 'OBSERVED')
+        self.assertEqual(facts['fact.delivery.transport_readback'], 'UNKNOWN')
+        self.assertEqual(facts['classification.delivery.profile'], 'UNKNOWN')
+        self.assertEqual(self.host.mutations, [])
+
     def test_denied_transport_or_permission_mutates_nothing(self):
         def refused(reason, **patched):
             name, replacement = next(iter(patched.items()))

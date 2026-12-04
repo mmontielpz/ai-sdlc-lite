@@ -296,10 +296,15 @@ def _private_journal(repo, raw):
 
 
 def _execute(argv):
-    candidate = None
-    if len(argv) >= 2 and argv[-2] == '--candidate':
-        candidate, argv = argv[-1], argv[:-2]
-        d.require(d.oid(candidate), 'INVALID_SHA')
+    candidate, directory = None, None
+    while len(argv) >= 2 and ((argv[-2] == '--candidate' and candidate is None)
+                              or (argv[-2] == '--mission' and directory is None)):
+        if argv[-2] == '--candidate':
+            candidate = argv[-1]
+            d.require(d.oid(candidate), 'INVALID_SHA')
+        else:
+            directory = argv[-1]
+        argv = argv[:-2]
     repo, source, raw_journal, name, email, attempt = d._parse_execute_args(argv)
     d.require(all(raw.strip() and '..' not in Path(raw).parts and not any(ord(c) < 32 for c in raw)
                   for raw in (repo, source, raw_journal)), 'UNSAFE_PATH')
@@ -313,10 +318,51 @@ def _execute(argv):
     request = value['request']
     d.validate_request(request)
     d.require('push' in request['operations'], 'REMOTE_OPERATIONS_REQUIRED')
+    if directory is None:
+        return _deliver(repo, path, source, value, name, email, attempt, candidate, None)
+    from .mission import Mission
+
+    d.keys(value, 'contract request snapshot authorized_state digest')
+    d.require(value['digest'] == d.digest({k: v for k, v in value.items() if k != 'digest'}), 'DIGEST_MISMATCH')
+    with Mission(repo, directory) as mission:
+        try:
+            mission.check_plan(value, attempt, path)
+            return _deliver(repo, path, source, value, name, email, attempt, candidate, mission)
+        except d.Rejected as error:
+            mission.stop(str(error))
+            raise
+
+
+def _deliver(repo, path, source, value, name, email, attempt, candidate, mission):
+    request = value['request']
     remote = NativeRemote(repo, request, path.parent)
     expected = request['remote']['expected_sha']
 
+    def settle():
+        # A consumed operation is settled only by an observation made now; errors leave it unsettled.
+        for entry in mission.unsettled():
+            operation, sha = entry['operation'], entry['candidate']
+            if operation == 'stage':
+                if local.operation(executor._operation_id('stage'))[0] == 'applied':
+                    mission.settle(operation, 'local-journal', 'applied')
+            elif operation == 'commit':
+                head = executor._head_from_disk()
+                if head != request['base_sha']:
+                    mission.settle(operation, 'local-git', executor.prove_commit(head))
+            elif operation == 'push':
+                if remote.ref(remote.destination, remote.ref_name) == sha:
+                    mission.settle(operation, 'remote-readback', sha)
+            else:
+                number = remote.lookup_pr(remote.identity(sha), (sha,))
+                if number is not None:
+                    mission.settle(operation, 'remote-readback', str(number))
+
     def approve(intent):
+        if mission is not None:
+            # The executor asks only when it has no durable record of attempting this operation.
+            settle()
+            mission.consume(intent['operation'], intent['plan_digest'], intent['head_sha'])
+            return True
         d.require(sys.stdin.isatty(), 'NON_INTERACTIVE_APPROVAL_REQUIRED')
         review = dict(intent, base=request['base_sha'], destination=remote.destination,
                       ref=remote.ref_name, expected_old=expected, authorization_ref=request['authorization_ref'])
@@ -330,7 +376,8 @@ def _execute(argv):
 
     with Journal(path, request['repository'], repo) as local:
         adapter = GitAdapter(repo, request['repository'], request['expected_branch'], (name, email), local,
-                             authorizer=lambda intent: 'native-tty' if intent['operation'] in ('stage', 'commit') else False,
+                             authorizer=lambda intent: False if intent['operation'] not in ('stage', 'commit')
+                             else 'native-tty' if mission is None else mission.authorization(intent['operation']),
                              allow=('stage', 'commit'))
         executor = Executor(repo, value, approve, local, remote, adapter, attempt)
         current = executor._state()
@@ -371,6 +418,12 @@ def _execute(argv):
             number = remote.lookup_pr(remote.identity(current), (observed,) if observed is not None else ())
             if journal is not None:
                 journal.observe_pr(number)
+        if mission is not None:
+            untouched = (not d.present(journal_sidecar)
+                         and local.operation(executor._operation_id('stage'))[0] is None)
+            if current == base and untouched:
+                d.verify(repo, value)  # never bind a mission to a stale plan
+            mission.seal(value, current, path, untouched)
         sha = current if current != base else executor.commit()
         if journal is None:
             journal = bind(sha)
@@ -390,6 +443,10 @@ def _execute(argv):
             ci = remote.ci(number)
             d.require(remote.lookup_pr(identity, (sha,)) == number, 'PR_IDENTITY_MISMATCH')
         d.require(remote.ref(remote.destination, remote.ref_name) == sha, 'REMOTE_HEAD_CHANGED')
+        if mission is not None:
+            settle()
+            d.require(not mission.unsettled(), 'MISSION_OUTCOME_UNRESOLVED')
+            mission.observe(sha, number, ci)
         receipt = {'contract': d.CONTRACT, 'status': 'DELIVERED' if ci in ('CI_PASS', 'NOT_REQUESTED') else ci,
                    'ci': ci, 'plan_digest': value['digest'], 'commit_sha': sha, 'remote_sha': sha,
                    'branch': remote.head, 'pull_request': f"{request['repository']}/pull/{number}" if number else None,
