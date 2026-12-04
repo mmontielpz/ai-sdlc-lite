@@ -195,6 +195,9 @@ read access only. `push_capability` is always `UNKNOWN`: preflight performs no t
 push, so `NATIVE_DELIVER` does not promise that a push will be accepted. Nor does a
 profile establish token scopes, branch rules, trust in the person at the terminal or
 the validity of a plan. Delivery repeats its own checks before any mutation.
+`classification.mission.capture` reports whether this session could capture a gate
+(a terminal), and `classification.mission.execution` applies the same facts without
+that requirement, as under an already captured grant.
 
 ## Gate 1 mission grants
 
@@ -269,6 +272,65 @@ Another session or provider resumes by running the same delivery command with th
 same plan, journal and mission directory. `mission status` prints journal
 declarations only and reports remote state as `NOT_OBSERVED`.
 
+## Mission lifecycle
+
+```sh
+kuwaken mission grant --mission-text 'One line' --allow src/ --check ci-gate   # Gate 1, trusted terminal
+kuwaken mission resume --message 'One line commit and title'                   # seal, deliver, read CI
+kuwaken mission resume                                                        # reconcile until Gate 2
+kuwaken mission accept                                                        # Gate 2, trusted terminal; closes
+```
+
+`grant` derives the `kuwaken-grant/1` envelope from the checkout: `origin`, the
+current branch and HEAD, the base from `origin/HEAD` (or `--base`) and the global
+Git author identity. The owner supplies the mission text, allowed paths and
+required checks. Without `--mission`, the directory is under
+`$XDG_STATE_HOME/kuwaken/missions` (default `~/.local/state`), keyed by checkout
+and branch. The envelope form of `grant` is unchanged.
+
+`resume` is the single entry point. Each run observes, advances to the next gate,
+pending check or stop, and exits; there is no daemon. It derives and seals the plan
+from the changed files, drops only inherited `GIT_EDITOR` and `GIT_PAGER`, delivers
+under Gate 1 and reconciles CI. The result is one JSON line with `phase`, `reasons`
+and, where something remains, the exact `next` command. `HANDOFF` means this
+session lacks a capability: run `next` in a session that has it.
+
+`accept` observes the candidate, remote head, draft pull request, unmoved base and
+passing required checks, shows the `kuwaken-acceptance/1` record, and after a typed
+`YES` closes in the same terminal: mark ready, merge with a head-match guard, verify
+the merge parents, tree, presence on the base and required checks on the merge SHA,
+and write `closure-receipt.json`. If checks are pending it exits; `resume`
+continues. A new commit or moved base voids the acceptance before merge. Expiry
+(default 24 hours) blocks further mutations.
+
+Closure steps are recorded in `closure.jsonl` (`kuwaken-closure-journal/1`) before
+each mutation. A step whose effect cannot be observed stays
+`CLOSURE_OUTCOME_UNRESOLVED` and is not retried. If a native rule refused it and the
+owner performs it natively, `resume` reconciles from observation.
+
+### Conditional retirement
+
+`accept --retire-branch` additionally grants deletion of the remote mission branch
+at the accepted SHA, and records the owner's declaration that no incident or hold
+names it. After verified closure the branch is retained, with a reason, unless the
+remote tip and local ref are unmoved, the base contains the tip, no worktree holds
+the branch or has unknown state, no open pull request uses it, the mission directory
+is outside volatile locations and holds no `hold` file. The checkout that delivered
+usually still holds the branch: it must leave that branch before a later `resume`
+can retire it. Deletion is a non-force push guarded by the expected tip; the local
+branch is never deleted.
+
+### Limits
+
+Both gates are `POLICY_ONLY`. A process running as the same user can forge either
+record and may hold a credential able to merge without it. Branch rules, native
+provider restrictions and independent review requirements are unchanged, and the
+receipt records independent review as `NOT_RUN`. The mission directory keeps the
+sealed plan, journals, observations and `MANIFEST.sha256`; none of these
+authenticates execution. If Gate 1 capture is interrupted before `context.json`
+exists, capture again in a new directory. Merge queues, auto-merge, signed commits
+and multi-line commit messages are unsupported.
+
 ## Delivery-to-closure evidence
 
 Use these boundaries when resuming a mission. Hosted observations apply to the
@@ -285,9 +347,9 @@ technical guards each require their own evidence.
 | Record Gate 2 and merge | [M04][delivery-m04] used separate owner approval and an owner-run exact-head merge. The native executor ends at delivery and candidate CI observation. | Keep Gate 2 pending until the owner accepts the exact SHA. Merge requires the approved head and the repository's required checks. |
 | Prove trunk and decide retirement | [M04 trunk CI][delivery-trunk-ci] passed on the merge SHA. Closure separately checked ancestry, tree, evidence and worktree state, then retained the branch. | Close after exact trunk and required-check readback. Retire only with explicit authority, proven ancestry, durable custody, and cleared dependency and worktree checks. |
 
-M04-C covers a resumable transition from the existing delivery receipt through
-Gate 2, guarded merge, trunk CI and closure. Its implementation and hosted
-rehearsal require separate authorization. M04-D measures repeated context,
+The table records evidence as of M04. The mission lifecycle above covers the
+transition from delivery through Gate 2, guarded merge, trunk checks and closure
+with fixture evidence; a live full-lifecycle run requires separate authorization. M04-D measures repeated context,
 checks and approvals using the existing measurement contract. Reuse a matching
 sealed plan, journal, receipt and check evidence, and keep unavailable resource
 measurements UNKNOWN.

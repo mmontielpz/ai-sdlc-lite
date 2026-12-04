@@ -21,8 +21,9 @@ ENVELOPE = ('contract gate tier mission repository base_sha branch pr_base allow
             'required_checks expires_at attempt_limit minimum_assurance')
 CAPTURE = 'backend assurance approver captured_at mission_directory'
 SOURCES = ('local-journal', 'local-git', 'remote-readback')
-USAGE = ('usage: python3 -B -m ai_sdlc mission grant --repo PATH --envelope FILE --mission DIR --approver NAME\n'
-         '       python3 -B -m ai_sdlc mission status --repo PATH --mission DIR')
+USAGE = ('usage: kuwaken mission grant|resume|accept (see docs/DELIVERY_EXECUTOR.md)\n'
+         '       kuwaken mission grant --repo PATH --envelope FILE --mission DIR --approver NAME\n'
+         '       kuwaken mission status --repo PATH --mission DIR')
 
 
 def validate_envelope(value):
@@ -262,6 +263,10 @@ class Mission:
 
 
 def main(argv):
+    if argv and (argv[0] in ('resume', 'accept') or (argv[0] == 'grant' and '--envelope' not in argv)):
+        from . import mission_run
+
+        return mission_run.main(argv)
     try:
         if len(argv) == 9 and argv[0] == 'grant' and argv[1::2] == ['--repo', '--envelope', '--mission', '--approver']:
             grant = capture(argv[2], d.load(argv[4]), argv[6], argv[8])

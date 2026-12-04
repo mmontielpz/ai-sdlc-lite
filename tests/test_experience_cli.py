@@ -44,7 +44,8 @@ UNTOUCHED = {
     # Updated by AI-SDLC-LITE-AUTONOMOUS-GOVERNANCE-001 (owner-authorized): risk-based tiers, policy acceptance, E2E lifecycle and 8-point MSE; was 2dd2f729e422.
     # Updated by FORGI-ENGINEERING-KNOWLEDGE-IMPLEMENTATION-001 (owner-authorized): added adaptive progressive-disclosure section; was 2ba658b91958.
     # Updated by FORGI-ADAPTIVE-METHODOLOGY-EVOLUTION-001 (owner-authorized): adaptable capabilities, refined MSE, and DECLARED/OBSERVED/DERIVED provenance; was 03af392f3105.
-    '.agents/skills/kuwaken/SKILL.md': '5be5bb4e9feeecdb60e1482f89dc4e6a04d1294f1d54fdced9938fc52885f3ba',
+    # Updated by M04-C S2b (owner-authorized Gate 1 amendment): added the mission commands section; was 5be5bb4e9fee.
+    '.agents/skills/kuwaken/SKILL.md': '376f7a599d6e8b75e2848002e2d16f2b4f377a6ace90ffa8157a6d583a3b4853',
     # Updated by FORGI-ENGINEERING-KNOWLEDGE-IMPLEMENTATION-001 (owner-authorized): native references/ bundle support in payload/manifest_files; was ffd9d76d8911.
     'scripts/install_skill.py': '680d893c7d668e5dfbf6ff5251865399a5291d80b786090bdfba585a0e913cc5',
 }
@@ -184,6 +185,10 @@ class CompatibilityAndPackaging(ExperienceCliCase):
         measure_lines = [line for line in lines if line.lstrip().startswith('measure ')]
         self.assertEqual(len(measure_lines), 1)
         added += measure_lines
+        # M04-C S2b added exactly one more usage line, for mission.
+        mission_lines = [line for line in lines if line.lstrip().startswith('mission ')]
+        self.assertEqual(len(mission_lines), 1)
+        added += mission_lines
         self.assertEqual(''.join(line for line in lines if line not in added), BASELINE_USAGE)
         self.assertEqual(self.run_cli('--help')[1], cli.USAGE)
 

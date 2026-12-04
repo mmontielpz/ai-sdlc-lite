@@ -190,7 +190,8 @@ class NativeRemote:
             # An unusable hook filesystem must fail before contacting receive-pack.
             line = f"{sha} {sha} {ref} {guard['KUWAKEN_OLD']}\n".encode('ascii')
             self.run(str(hook), [destination, destination], env=dict(self.env, **guard), input_data=line)
-            self.git_transport('push', '--porcelain', '--', destination, sha + ':' + ref,
+            source = '' if set(sha) == {'0'} else sha  # an all-zero object is a deletion
+            self.git_transport('push', '--porcelain', '--', destination, source + ':' + ref,
                                hooks=folder, guard=guard)
 
     def push(self, destination, ref, sha, expected):
@@ -205,6 +206,87 @@ class NativeRemote:
             allowed = (expected,) if expected is not None else ()
             self.lookup_pr(self.identity(sha), allowed)
         self._guarded_push(destination, ref, sha, expected)
+
+    # ---- closure of one accepted candidate (see mission_run) ----
+
+    def api(self, path):
+        return self.gh_json('api', 'repos/' + self.name + '/' + path)
+
+    def pr_state(self, number):
+        row = self.gh_json('pr', 'view', str(number), '-R', 'github.com/' + self.name, '--json',
+                           PR_FIELDS + ',mergeCommit')
+        d.require(isinstance(row, dict), 'GH_RESPONSE_INVALID')
+        owner, repo = row.get('headRepositoryOwner'), row.get('headRepository')
+        d.require(row.get('number') == number and row.get('url') == f"{self.request['repository']}/pull/{number}"
+                  and row.get('isCrossRepository') is False and isinstance(owner, dict) and isinstance(repo, dict)
+                  and owner.get('login') == self.name.split('/')[0] and repo.get('name') == self.name.split('/')[1]
+                  and row.get('headRefName') == self.head
+                  and row.get('baseRefName') == self.request['pull_request']['base']
+                  and type(row.get('isDraft')) is bool and d.text(row.get('state')), 'PR_IDENTITY_MISMATCH')
+        merged = row.get('mergeCommit')
+        return {'state': row['state'], 'draft': row['isDraft'], 'head': row.get('headRefOid'),
+                'merge_sha': merged.get('oid') if isinstance(merged, dict) else None}
+
+    def mark_ready(self, number):
+        self.run(self.gh, ['pr', 'ready', str(number), '-R', 'github.com/' + self.name])
+
+    def merge(self, number, sha):
+        d.require(d.oid(sha), 'INVALID_SHA')
+        self.run(self.gh, ['pr', 'merge', str(number), '-R', 'github.com/' + self.name, '--merge',
+                           '--match-head-commit', sha])
+
+    def commit_object(self, sha):
+        d.require(d.oid(sha), 'INVALID_SHA')
+        value = self.api('git/commits/' + sha)
+        try:
+            result = {'tree': value['tree']['sha'], 'parents': [p['sha'] for p in value['parents']]}
+        except (KeyError, TypeError):
+            raise d.Rejected('GH_RESPONSE_INVALID') from None
+        d.require(value.get('sha') == sha, 'GH_RESPONSE_INVALID')
+        return result
+
+    def contains(self, sha, base):
+        """True only when the base branch is observed to contain the commit."""
+        tip = self.ref(self.destination, 'refs/heads/' + base)
+        d.require(tip is not None and d.oid(sha), 'REMOTE_BASE_UNKNOWN')
+        value = self.api('compare/' + sha + '...' + tip)
+        d.require(isinstance(value, dict) and d.text(value.get('status')), 'GH_RESPONSE_INVALID')
+        return value['status'] in ('ahead', 'identical')
+
+    def commit_checks(self, sha, required):
+        """Each required check on one commit as pass, fail or pending. A skipped required check fails."""
+        value = self.api('commits/' + sha + '/check-runs?per_page=100')
+        try:
+            rows = value['check_runs']
+            d.require(type(value['total_count']) is int and value['total_count'] == len(rows),
+                      'CHECK_RUNS_INCOMPLETE')
+            result = {}
+            for name in required:
+                found = [r for r in rows if r['name'] == name]
+                if any(r['status'] == 'completed' and r['conclusion'] != 'success' for r in found):
+                    result[name] = 'fail'
+                else:
+                    result[name] = ('pass' if found and all(r['status'] == 'completed' for r in found)
+                                    else 'pending')
+        except (KeyError, TypeError):
+            raise d.Rejected('GH_RESPONSE_INVALID') from None
+        return result
+
+    def open_pull_requests(self):
+        """Open pull requests that use the mission branch as head or base."""
+        numbers = []
+        for flag in ('--head=', '--base='):
+            rows = self.gh_json('pr', 'list', '-R', 'github.com/' + self.name, '--state', 'open', '--limit', '5',
+                                flag + self.head, '--json', 'number')
+            d.require(isinstance(rows, list), 'GH_RESPONSE_INVALID')
+            numbers.extend(rows)
+        return numbers
+
+    def delete_ref(self, expected):
+        """A non-force deletion of the mission branch that the server rejects if the tip moved."""
+        d.require(d.oid(expected) and self.head != self.request['pull_request']['base'], 'REMOTE_REF_MISMATCH')
+        self.check_hooks()
+        self._guarded_push(self.destination, self.ref_name, '0' * len(expected), expected)
 
     def identity(self, sha):
         return dict(self.request['pull_request'], repository=self.request['repository'],

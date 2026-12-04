@@ -1,0 +1,619 @@
+"""The mission lifecycle: derive a Gate 1 grant, resume, capture Gate 2 and close (docs/DELIVERY_EXECUTOR.md).
+
+Each invocation observes, advances to the next gate, pending check or stop, and exits. Delivery reuses the
+native executor under the Gate 1 grant. Terminal capture is POLICY_ONLY for both gates."""
+import contextlib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from . import delivery as d
+from . import delivery_native as native
+from . import mission as m
+from .native_git import REASON, Journal, clean
+
+CONTEXT_CONTRACT = 'kuwaken-mission-context/1'
+ACCEPTANCE_CONTRACT = 'kuwaken-acceptance/1'
+CLOSURE_JOURNAL_CONTRACT = 'kuwaken-closure-journal/1'
+LIFECYCLE_CONTRACT = 'kuwaken-lifecycle/1'
+CLOSURE_OPERATIONS = ['ready', 'merge', 'trunk_verify', 'receipt']
+ACCEPTANCE_KEYS = ('contract gate gate1_sha256 repository base_sha pr_base branch candidate_sha tree pr_number '
+                   'required_checks operations retire expires_at backend assurance approver captured_at '
+                   'mission_directory digest')
+# Only these two inherited variables are dropped; any other GIT_* still refuses in the planner.
+DROPPED_ENVIRONMENT = ('GIT_EDITOR', 'GIT_PAGER')
+# Reasons meaning this session lacks a capability, so the same command belongs in a session that has it.
+HANDOFF = frozenset((
+    'GH_UNAVAILABLE', 'GIT_UNAVAILABLE', 'NATIVE_COMMAND_FAILED', 'NATIVE_COMMAND_OUTCOME_UNKNOWN',
+    'GH_WRITE_CAPABILITY_UNVERIFIED', 'NATIVE_CONFIGURED_HOOK', 'NON_INTERACTIVE_APPROVAL_REQUIRED',
+    'GIT_WRITE_BLOCKED'))
+WAITING = ('AWAITING_CI', 'AWAITING_CHECKS', 'AWAITING_TRUNK_CHECKS')
+USAGE = (
+    'usage: kuwaken mission grant --mission-text TEXT --allow PATH [--allow PATH ...] --check NAME [--check NAME ...]\n'
+    '           [--repo PATH] [--mission DIR] [--base BRANCH] [--approver NAME] [--hours 1-168]\n'
+    '       kuwaken mission resume [--repo PATH] [--mission DIR] [--message LINE] [--body LINE] [--executor NAME]\n'
+    '       kuwaken mission accept [--repo PATH] [--mission DIR] [--retire-branch] [--approver NAME] [--hours 1-168]\n'
+    '       kuwaken mission grant --repo PATH --envelope FILE --mission DIR --approver NAME\n'
+    '       kuwaken mission status --repo PATH --mission DIR')
+
+
+class ClosureJournal(Journal):
+    """The existing hash-chained journal with the events of one accepted closure."""
+
+    FIELDS = {
+        'header': 'repository root contract',
+        'accept': 'grant_sha256 candidate',
+        'begin': 'grant_sha256 step',
+        'done': 'grant_sha256 step value',
+        'stop': 'grant_sha256 reason',
+    }
+    STEPS = ('ready', 'merge', 'trunk_verify', 'receipt', 'retire')
+
+    def append(self, event, **fields):
+        if event == 'header':
+            fields['contract'] = CLOSURE_JOURNAL_CONTRACT
+        return super().append(event, **fields)
+
+    def _check(self, entry, status):
+        event = entry['event']
+        clean(entry)
+        if event == 'header':
+            d.require(entry['contract'] == CLOSURE_JOURNAL_CONTRACT and d.text(entry['repository'])
+                      and d.text(entry['root']), 'JOURNAL_INVALID')
+            return
+        grant = entry['grant_sha256']
+        if event == 'accept':
+            d.require('accept' not in status and d.oid(entry['candidate']), 'JOURNAL_INVALID')
+            status['accept'] = grant
+            return
+        d.require(status.get('accept') == grant, 'JOURNAL_INVALID')
+        if event == 'stop':
+            d.require(REASON.fullmatch(entry['reason']) is not None, 'JOURNAL_INVALID')
+            return
+        step = entry['step']
+        d.require(step in self.STEPS and status.get(step) != 'done', 'JOURNAL_INVALID')
+        if event == 'begin':
+            d.require(step not in status, 'JOURNAL_INVALID')
+            status[step] = 'begun'
+        else:
+            status[step] = 'done'
+
+
+# ---- repository facts ----
+
+def _git(repo, *args, global_config=False, ok=(0,)):
+    tool = shutil.which('git')
+    d.require(tool is not None, 'GIT_UNAVAILABLE')
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    env.update(LC_ALL='C', GIT_TERMINAL_PROMPT='0', GIT_NO_REPLACE_OBJECTS='1')
+    if not global_config:
+        env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+    try:
+        done = subprocess.run([tool, '--no-optional-locks', '-c', 'core.hooksPath=' + os.devnull,
+                               '-c', 'core.fsmonitor=false', '-C', str(repo), *args],
+                              env=env, capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        raise d.Rejected('GIT_OUTCOME_UNKNOWN') from None
+    d.require(done.returncode in ok, 'GIT_FAILED')
+    return done.stdout.decode('utf-8', 'strict')
+
+
+def _line(repo, *args, **kwargs):
+    return _git(repo, *args, **kwargs).strip()
+
+
+def _branch(repo):
+    value = _line(repo, 'symbolic-ref', '--quiet', '--short', 'HEAD', ok=(0, 1))
+    d.require(bool(value), 'DETACHED_HEAD')
+    return value
+
+
+def _changed(repo):
+    out = _git(repo, 'status', '--porcelain', '--untracked-files=all', '--no-renames', '-z')
+    return sorted(item[3:] for item in out.split('\0') if item)
+
+
+def default_directory(repo, branch):
+    state = os.environ.get('XDG_STATE_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'state')
+    key = hashlib.sha256((str(repo) + '\0' + branch).encode('utf-8')).hexdigest()[:16]
+    return Path(os.path.abspath(state)) / 'kuwaken' / 'missions' / key
+
+
+def command(action, repo, directory):
+    return 'kuwaken mission %s --repo %s --mission %s' % (action, shlex.quote(str(repo)), shlex.quote(str(directory)))
+
+
+# ---- private files ----
+
+def _write(path, data):
+    """Atomic private replacement."""
+    fd, name = tempfile.mkstemp(prefix='.mission-', dir=str(path.parent))
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, str(path))
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def _private(path, code):
+    info = d.safe_path(path).lstat()
+    d.require(info.st_uid == os.geteuid() and info.st_nlink == 1 and not info.st_mode & 0o077, code)
+    return d.load(path)
+
+
+def _evidence(directory, name, value):
+    """Preserve one observation and refresh the digest manifest. Nothing here is read back as authority."""
+    folder = directory / 'evidence'
+    folder.mkdir(mode=0o700, exist_ok=True)
+    d.safe_path(folder)
+    _write(folder / (name + '.json'), d.canonical(value) + b'\n')
+    rows = []
+    for path in sorted(list(folder.glob('*.json')) + [p for p in directory.iterdir() if p.is_file()
+                                                    and p.name != 'MANIFEST.sha256' and not p.name.startswith('.')]):
+        rows.append('%s  %s\n' % (hashlib.sha256(d.read(path)).hexdigest(), path.relative_to(directory).as_posix()))
+    _write(directory / 'MANIFEST.sha256', ''.join(rows).encode('utf-8'))
+
+
+# ---- Gate 1 ----
+
+def grant(repo, directory, text, allowed, checks, base=None, approver=None, hours=72, clock=time.time):
+    """Derive the envelope from repository facts and capture it through the existing terminal backend."""
+    repo = d.safe_path(repo)
+    branch = _branch(repo)
+    if base is None:
+        head = _line(repo, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD', ok=(0, 1))
+        d.require(head.startswith('origin/'), 'BASE_BRANCH_UNKNOWN')
+        base = head[len('origin/'):]
+    url = _line(repo, 'config', '--get', 'remote.origin.url', ok=(0, 1))
+    repository = url[:-4] if url.endswith('.git') else url
+    d.require(re.fullmatch(r'https://github\.com/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*', repository),
+              'NATIVE_DESTINATION_UNSUPPORTED')
+    name = _line(repo, 'config', '--get', 'user.name', global_config=True, ok=(0, 1))
+    email = _line(repo, 'config', '--get', 'user.email', global_config=True, ok=(0, 1))
+    d.require(d.text(name) and d.text(email), 'AUTHOR_IDENTITY_UNKNOWN')
+    d.require(checks, 'REQUIRED_CHECKS_MISSING')
+    envelope = dict(contract=m.GRANT_CONTRACT, gate='gate1', tier='supervised', mission=text, repository=repository,
+                    base_sha=_line(repo, 'rev-parse', '--verify', 'HEAD'), branch=branch, pr_base=base,
+                    allowed_paths=sorted(set(allowed)), operations=list(m.OPERATIONS),
+                    required_checks=sorted(set(checks)), expires_at=int(clock()) + hours * 3600, attempt_limit=1,
+                    minimum_assurance=m.ASSURANCE)
+    if directory is None:
+        directory = default_directory(repo, branch)
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = Path(os.path.abspath(str(directory)))
+    captured = m.capture(repo, envelope, directory, approver or name, clock=clock)
+    context = dict(contract=CONTEXT_CONTRACT, grant_sha256=captured['digest'], author_name=name, author_email=email)
+    _write(directory / 'context.json', d.canonical(context) + b'\n')
+    return captured, directory
+
+
+# ---- delivery under Gate 1 ----
+
+def _context(directory, gate1):
+    d.require(d.present(directory / 'context.json'), 'MISSION_CONTEXT_MISSING')
+    value = _private(directory / 'context.json', 'MISSION_CONTEXT_UNSAFE')
+    d.keys(value, 'contract grant_sha256 author_name author_email')
+    d.require(value['contract'] == CONTEXT_CONTRACT and value['grant_sha256'] == gate1['digest'],
+              'MISSION_CONTEXT_MISMATCH')
+    return value
+
+
+def _derive_plan(repo, gate1, message, body):
+    branch, base = gate1['branch'], gate1['base_sha']
+    d.require(_line(repo, 'rev-parse', '--verify', 'HEAD') == base, 'PLAN_SEALED_AFTER_MUTATION')
+    files = _changed(repo)
+    d.require(files, 'NO_CHANGES_TO_DELIVER')
+    for path in files:
+        d.require(any(path == a or (a.endswith('/') and path.startswith(a)) for a in gate1['allowed_paths']),
+                  'GRANT_PATH_OUTSIDE')
+    url = _line(repo, 'config', '--get', 'remote.origin.url')
+    request = dict(
+        repository=gate1['repository'], expected_branch=branch, base_sha=base, head_sha=base, authorized_files=files,
+        operations=['commit', 'push', 'pull_request'], commit=dict(message=message, signing='forbidden'),
+        remote=dict(name='origin', destination=url, expected_ref='refs/heads/' + branch, expected_sha=None),
+        pull_request=dict(title=message, body=body, base=gate1['pr_base'], draft=True),
+        required_ci=gate1['required_checks'], authorization_ref='mission-grant:' + gate1['digest'][:32],
+        executor='kuwaken-mission-resume', retry=dict(max_attempts=1, backoff_seconds=0))
+    plan, evidence = d.plan(repo, request)
+    d.require(evidence['status'] in ('READY', 'PARTIAL'), 'PLAN_NOT_READY')
+    return plan
+
+
+def _deliver(repo, directory, message, body):
+    with m.Mission(repo, directory) as held:
+        gate1 = held.grant
+        sealed = held._events('sealed')
+    context = _context(directory, gate1)
+    d.require(_branch(repo) == gate1['branch'], 'GRANT_BRANCH_MISMATCH')
+    path = directory / 'plan.json'
+    if sealed:
+        d.require(d.present(path), 'SEALED_PLAN_MISSING')
+    elif message is not None:
+        _write(path, d.canonical(_derive_plan(repo, gate1, message, body)) + b'\n')
+    elif not d.present(path):
+        return dict(phase='NEEDS_CANDIDATE', reasons=['CANDIDATE_DESCRIPTION_REQUIRED'],
+                    next=command('resume', repo, directory) + " --message 'ONE LINE'")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        native._execute(['--repo', str(repo), '--input', str(path), '--journal', str(directory / 'delivery.jsonl'),
+                         '--author-name', context['author_name'], '--author-email', context['author_email'],
+                         '--mission', str(directory)])
+    receipt = json.loads(out.getvalue())
+    _evidence(directory, 'delivery', receipt)
+    phase, action = {'CI_PASS': ('AWAITING_GATE_2', 'accept'), 'CI_PENDING': ('AWAITING_CI', 'resume'),
+                     'CI_FAILED': ('CI_FAILED', None)}.get(receipt['ci'], ('CI_UNKNOWN', 'resume'))
+    result = dict(phase=phase, candidate_sha=receipt['commit_sha'], pull_request=receipt['pull_request'],
+                  ci=receipt['ci'], reasons=[])
+    if action:
+        result['next'] = command(action, repo, directory)
+    return result
+
+
+# ---- Gate 2 and closure ----
+
+def _plan(directory, gate1_digest, repo):
+    """The sealed plan, re-checked against the Gate 1 journal."""
+    with m.Mission(repo, directory) as held:
+        gate1, sealed = held.grant, held._events('sealed')
+    d.require(gate1['digest'] == gate1_digest or gate1_digest is None, 'ACCEPTANCE_GRANT_MISMATCH')
+    d.require(sealed and d.present(directory / 'plan.json'), 'NOT_DELIVERED')
+    plan = d.load(directory / 'plan.json')
+    d.require(plan['digest'] == sealed[0]['plan_digest']
+              and plan['digest'] == d.digest({k: v for k, v in plan.items() if k != 'digest'}), 'DIGEST_MISMATCH')
+    return gate1, plan
+
+
+def _base_tip(remote, request):
+    return remote.ref(remote.destination, 'refs/heads/' + request['pull_request']['base'])
+
+
+def _acceptable(remote, request, accepted, draft):
+    """Fresh remote facts that must hold for the exact candidate before it can be accepted or merged."""
+    candidate = accepted['candidate_sha']
+    state = remote.pr_state(accepted['pr_number'])
+    d.require(state['state'] == 'OPEN', 'PR_NOT_OPEN')
+    d.require(state['head'] == candidate and remote.ref(remote.destination, remote.ref_name) == candidate,
+              'REMOTE_HEAD_CHANGED')
+    d.require(state['draft'] is draft, 'PR_DRAFT_STATE_UNEXPECTED')
+    d.require(_base_tip(remote, request) == accepted['base_sha'], 'REMOTE_BASE_MOVED')
+    ci = remote.ci(accepted['pr_number'])
+    d.require(ci == 'CI_PASS', {'CI_PENDING': 'REQUIRED_CHECKS_PENDING',
+                                'CI_FAILED': 'REQUIRED_CHECKS_FAILED'}.get(ci, 'REQUIRED_CHECKS_UNKNOWN'))
+
+
+def accept(repo, directory, retire=False, approver=None, hours=24, clock=time.time):
+    """Capture Gate 2 for the exact delivered candidate, from observations made now."""
+    repo, directory = d.safe_path(repo), Path(os.path.abspath(str(directory)))
+    acceptance, journal = directory / 'acceptance.json', directory / 'closure.jsonl'
+    d.require(not d.present(acceptance), 'GRANT_EXISTS')
+    d.require(sys.stdin.isatty(), 'NON_INTERACTIVE_APPROVAL_REQUIRED')
+    gate1, plan = _plan(directory, None, repo)
+    context = _context(directory, gate1)
+    request = plan['request']
+    sidecar = directory / 'delivery.jsonl.remote.json'
+    d.require(d.present(sidecar), 'NOT_DELIVERED')
+    declared = _private(sidecar, 'REMOTE_JOURNAL_UNSAFE')
+    candidate = _line(repo, 'rev-parse', '--verify', 'HEAD')
+    d.require(declared['binding']['sha'] == candidate and declared['binding']['plan_digest'] == plan['digest']
+              and type(declared['pr_number']) is int, 'COMMIT_IDENTITY_MISMATCH')
+    d.require(not _changed(repo), 'WORKTREE_CHANGED')
+    now = int(clock())
+    d.require(type(hours) is int and 0 < hours * 3600 <= m.MAX_LIFETIME, 'GRANT_EXPIRY_INVALID')
+    value = dict(
+        contract=ACCEPTANCE_CONTRACT, gate='gate2', gate1_sha256=gate1['digest'], repository=gate1['repository'],
+        base_sha=gate1['base_sha'], pr_base=gate1['pr_base'], branch=gate1['branch'], candidate_sha=candidate,
+        tree=_line(repo, 'rev-parse', '--verify', candidate + '^{tree}'), pr_number=declared['pr_number'],
+        required_checks=gate1['required_checks'], operations=CLOSURE_OPERATIONS + (['retire'] if retire else []),
+        retire=dict(ref='refs/heads/' + gate1['branch'], expected_sha=candidate,
+                    no_incident_or_hold_declared=True) if retire else None,
+        expires_at=now + hours * 3600, backend=m.BACKEND, assurance=m.ASSURANCE,
+        approver=approver or context['author_name'], captured_at=now, mission_directory=str(directory))
+    d.require(d.text(value['approver']), 'GRANT_INVALID')
+    value['digest'] = d.digest(value)
+    remote = native.NativeRemote(repo, request, str(directory))
+    remote.preflight()
+    _acceptable(remote, request, value, True)
+    print(json.dumps(value, sort_keys=True, indent=2), file=sys.stderr)
+    print('Assurance is POLICY_ONLY. This accepts exactly candidate %s and authorizes its guarded merge and closure.'
+          % candidate, file=sys.stderr)
+    if retire:
+        print('It also authorizes conditional retirement of %s, and declares that no incident or hold names it.'
+              % gate1['branch'], file=sys.stderr)
+    print('Type YES to accept: ', end='', flush=True, file=sys.stderr)
+    d.require(sys.stdin.readline().rstrip('\r\n') == 'YES', 'APPROVAL_REQUIRED')
+    if d.present(journal):
+        # An earlier capture was interrupted before its record existed. Keep it, only if nothing was attempted.
+        with ClosureJournal(journal, gate1['repository'], repo, create=False) as stale:
+            d.require(all(e['event'] == 'accept' for e in stale.entries[1:]), 'GRANT_EXISTS')
+        os.replace(str(journal), str(directory / ('closure.interrupted-%d.jsonl' % now)))
+    with ClosureJournal(journal, gate1['repository'], repo) as local:
+        local.append('accept', grant_sha256=value['digest'], candidate=candidate)
+        fd = os.open(str(acceptance), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(d.canonical(value) + b'\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+    return value
+
+
+def _acceptance(directory):
+    d.require(d.present(directory / 'acceptance.json') and d.present(directory / 'closure.jsonl'),
+              'ACCEPTANCE_INCOMPLETE')
+    value = _private(directory / 'acceptance.json', 'GRANT_UNSAFE')
+    d.require(isinstance(value, dict) and value.get('contract') == ACCEPTANCE_CONTRACT and value.get('gate') == 'gate2',
+              'GRANT_GATE_MISMATCH')
+    d.keys(value, ACCEPTANCE_KEYS)
+    d.require(value['digest'] == d.digest({k: v for k, v in value.items() if k != 'digest'}), 'GRANT_ALTERED')
+    d.require(value['backend'] == m.BACKEND and value['assurance'] == m.ASSURANCE, 'ASSURANCE_LABEL_UNPROVEN')
+    d.require(value['mission_directory'] == str(directory), 'GRANT_RELOCATED')
+    return value
+
+
+def _durable(directory):
+    volatile = {os.path.realpath(p) for p in (tempfile.gettempdir(), '/tmp', '/dev/shm', '/run')}
+    real = os.path.realpath(str(directory))
+    return not any(real == p or real.startswith(p + os.sep) for p in volatile)
+
+
+def _retirable(repo, directory, remote, accepted):
+    """Every prerequisite must be shown now; anything unreadable retains the branch."""
+    candidate, branch = accepted['candidate_sha'], accepted['branch']
+    target = accepted['retire']
+    d.require(target['ref'] == 'refs/heads/' + branch and target['expected_sha'] == candidate
+              and target['no_incident_or_hold_declared'] is True and 'retire' in accepted['operations'],
+              'RETIRE_NOT_GRANTED')
+    d.require(branch != accepted['pr_base'], 'RETIRE_PROTECTED_BRANCH')
+    d.require(remote.ref(remote.destination, remote.ref_name) == candidate, 'RETIRE_TIP_MOVED')
+    local = _line(repo, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, ok=(0, 1))
+    d.require(local in ('', candidate), 'RETIRE_LOCAL_COMMITS')
+    d.require(remote.contains(candidate, accepted['pr_base']), 'RETIRE_UNMERGED_COMMITS')
+    for block in _git(repo, 'worktree', 'list', '--porcelain').split('\n\n'):
+        fields = dict(line.partition(' ')[::2] for line in block.splitlines())
+        if fields:
+            d.require('prunable' not in fields and os.path.isdir(fields.get('worktree', '')), 'RETIRE_WORKTREE_UNKNOWN')
+            d.require(fields.get('branch') != 'refs/heads/' + branch, 'RETIRE_BRANCH_CHECKED_OUT')
+    d.require(not remote.open_pull_requests(), 'RETIRE_OPEN_PULL_REQUEST')
+    d.require(_durable(directory), 'RETIRE_EVIDENCE_NOT_DURABLE')
+    d.require(not d.present(directory / 'hold'), 'RETIRE_HOLD')
+
+
+class Closure:
+    def __init__(self, repo, directory, clock=time.time):
+        self.repo, self.directory, self.clock = repo, directory, clock
+        self.accepted = _acceptance(directory)
+        gate1, plan = _plan(directory, self.accepted['gate1_sha256'], repo)
+        self.request = plan['request']
+        d.require(self.accepted['repository'] == gate1['repository'] and self.accepted['branch'] == gate1['branch']
+                  and self.accepted['base_sha'] == gate1['base_sha'], 'ACCEPTANCE_GRANT_MISMATCH')
+        self.journal = ClosureJournal(directory / 'closure.jsonl', gate1['repository'], repo, create=False)
+        accepted = self._events('accept')
+        if len(accepted) != 1 or accepted[0]['grant_sha256'] != self.accepted['digest']:
+            self.journal.close()
+            raise d.Rejected('GRANT_ALTERED')
+
+    def _events(self, name, step=None):
+        return [e for e in self.journal.entries[1:] if e['event'] == name and (step is None or e['step'] == step)]
+
+    def _append(self, event, **fields):
+        self.journal.append(event, grant_sha256=self.accepted['digest'], **fields)
+
+    def _done(self, step, value):
+        if not self._events('done', step):
+            self._append('done', step=step, value=value)
+
+    def step(self, name, observe, guard, mutate):
+        """Observe, and mutate once only when no attempt was ever recorded. Nothing is replayed."""
+        value = observe()
+        if value is not None:
+            self._done(name, value)
+            return value
+        d.require(not self._events('done', name), 'CLOSURE_STATE_REGRESSED')
+        d.require(not self._events('begin', name), 'CLOSURE_OUTCOME_UNRESOLVED')
+        d.require(self.clock() < self.accepted['expires_at'], 'GRANT_EXPIRED')
+        guard()
+        self._append('begin', step=name)
+        cause = None
+        try:
+            mutate()
+        except d.Rejected as error:
+            cause = str(error)  # the command may still have applied; observation decides
+        value = observe()
+        if value is None:
+            if cause and REASON.fullmatch(cause):
+                self._append('stop', reason=cause)
+            raise d.Rejected('CLOSURE_OUTCOME_UNRESOLVED')
+        self._done(name, value)
+        return value
+
+    def run(self):
+        accepted, request = self.accepted, self.request
+        candidate, number = accepted['candidate_sha'], accepted['pr_number']
+        remote = native.NativeRemote(self.repo, request, str(self.directory))
+        remote.preflight()
+
+        def state():
+            value = remote.pr_state(number)
+            d.require(value['head'] == candidate, 'REMOTE_HEAD_CHANGED')
+            d.require(value['state'] in ('OPEN', 'MERGED'), 'PR_NOT_OPEN')
+            return value
+
+        def readied():
+            value = state()
+            return 'ready' if value['state'] == 'MERGED' or not value['draft'] else None
+
+        def merged():
+            value = state()
+            if value['state'] != 'MERGED':
+                return None
+            d.require(d.oid(value['merge_sha']), 'MERGE_IDENTITY_UNKNOWN')
+            return value['merge_sha']
+
+        try:
+            self.step('ready', readied, lambda: _acceptable(remote, request, accepted, True),
+                      lambda: remote.mark_ready(number))
+            merge = self.step('merge', merged, lambda: _acceptable(remote, request, accepted, False),
+                              lambda: remote.merge(number, candidate))
+            commit = remote.commit_object(merge)
+            d.require(commit['parents'] == [accepted['base_sha'], candidate], 'TRUNK_PARENTS_MISMATCH')
+            d.require(commit['tree'] == accepted['tree'], 'TRUNK_TREE_MISMATCH')
+            d.require(remote.contains(merge, accepted['pr_base']), 'TRUNK_MERGE_NOT_ON_BASE')
+            checks = remote.commit_checks(merge, accepted['required_checks'])
+            _evidence(self.directory, 'trunk', dict(merge_sha=merge, checks=checks, observed_at=int(self.clock())))
+            if any(v == 'fail' for v in checks.values()):
+                raise d.Rejected('TRUNK_CHECKS_FAILED')
+            if any(v != 'pass' for v in checks.values()):
+                return dict(phase='AWAITING_TRUNK_CHECKS', merge_sha=merge, checks=checks, reasons=[],
+                            next=command('resume', self.repo, self.directory))
+            self._done('trunk_verify', merge)
+            receipt = dict(
+                contract=LIFECYCLE_CONTRACT, status='CLOSED', repository=accepted['repository'],
+                candidate_sha=candidate, tree=accepted['tree'], merge_sha=merge, parents=commit['parents'],
+                pull_request=number, trunk_checks=checks, gate1_sha256=accepted['gate1_sha256'],
+                gate2_sha256=accepted['digest'], approver=accepted['approver'], assurance=accepted['assurance'],
+                independent_review='NOT_RUN')
+            path, data = self.directory / 'closure-receipt.json', d.canonical(receipt) + b'\n'
+            if d.present(path):
+                d.require(d.read(path) == data, 'RECEIPT_CONFLICT')
+            else:
+                _write(path, data)
+            self._done('receipt', hashlib.sha256(data).hexdigest())
+            retirement = self.retire(remote) if accepted['retire'] else 'NOT_GRANTED'
+            _evidence(self.directory, 'closure', dict(receipt=receipt, retirement=retirement))
+            return dict(phase='CLOSED', candidate_sha=candidate, merge_sha=merge, receipt=str(path),
+                        retirement=retirement, reasons=[],
+                        **({'next': command('resume', self.repo, self.directory)}
+                           if retirement.startswith('RETAINED') else {}))
+        except d.Rejected as error:
+            if REASON.fullmatch(str(error)):
+                self._append('stop', reason=str(error))
+            raise
+
+    def retire(self, remote):
+        """Closure stands whatever happens here; a failed prerequisite keeps the branch and says why."""
+        def gone():
+            return 'absent' if remote.ref(remote.destination, remote.ref_name) is None else None
+
+        try:
+            self.step('retire', gone,
+                      lambda: _retirable(self.repo, self.directory, remote, self.accepted),
+                      lambda: remote.delete_ref(self.accepted['candidate_sha']))
+        except d.Rejected as error:
+            reason = str(error)
+            if REASON.fullmatch(reason):
+                self._append('stop', reason=reason)
+            return 'RETAINED:' + reason
+        return 'RETIRED'
+
+
+def resume(repo, directory, message=None, body='', executor=None):
+    repo, directory = d.safe_path(repo), Path(os.path.abspath(str(directory)))
+    d.require(directory.is_dir(), 'GRANT_MISSING')
+    if executor is not None:
+        d.require(d.text(executor), 'USAGE')
+        with m.Mission(repo, directory):
+            pass  # a declaration is preserved only for a valid mission
+        _evidence(directory, 'executor', dict(declared_executor=executor, declared_at=int(time.time())))
+    if d.present(directory / 'acceptance.json') or d.present(directory / 'closure.jsonl'):
+        d.require(message is None, 'CANDIDATE_ALREADY_ACCEPTED')
+        closure = Closure(repo, directory)
+        try:
+            return closure.run()
+        except d.Rejected as error:
+            if str(error) == 'REQUIRED_CHECKS_PENDING':
+                return dict(phase='AWAITING_CHECKS', reasons=[str(error)], next=command('resume', repo, directory))
+            raise
+        finally:
+            closure.journal.close()
+    return _deliver(repo, directory, message, body)
+
+
+# ---- command line ----
+
+def _options(argv, single, repeated=(), switches=()):
+    values = {name: [] for name in repeated}
+    index = 0
+    while index < len(argv):
+        flag = argv[index]
+        if flag in switches and flag not in values:
+            values[flag] = True
+            index += 1
+            continue
+        d.require(index + 1 < len(argv) and (flag in repeated or (flag in single and flag not in values)), 'USAGE')
+        if flag in repeated:
+            values[flag].append(argv[index + 1])
+        else:
+            values[flag] = argv[index + 1]
+        index += 2
+    return values
+
+
+def _hours(raw, default):
+    if raw is None:
+        return default
+    d.require(raw.isdigit() and 1 <= int(raw) <= m.MAX_LIFETIME // 3600, 'USAGE')
+    return int(raw)
+
+
+def main(argv):
+    for name in DROPPED_ENVIRONMENT:
+        os.environ.pop(name, None)
+    action, repo, directory = argv[0], None, None
+    try:
+        if action == 'grant':
+            values = _options(argv[1:], ('--repo', '--mission', '--mission-text', '--base', '--approver', '--hours'),
+                              ('--allow', '--check'))
+            d.require('--mission-text' in values and values['--allow'], 'USAGE')
+        elif action == 'resume':
+            values = _options(argv[1:], ('--repo', '--mission', '--message', '--body', '--executor'))
+        else:
+            d.require(action == 'accept', 'USAGE')
+            values = _options(argv[1:], ('--repo', '--mission', '--approver', '--hours'), switches=('--retire-branch',))
+        repo = d.safe_path(values.get('--repo', '.'))
+        directory = values.get('--mission')
+        if directory is None and action != 'grant':
+            directory = default_directory(repo, _branch(repo))
+        if directory is not None:
+            directory = Path(os.path.abspath(str(directory)))
+        if action == 'grant':
+            captured, directory = grant(repo, directory, values['--mission-text'], values['--allow'], values['--check'],
+                                        values.get('--base'), values.get('--approver'), _hours(values.get('--hours'), 72))
+            result = dict(phase='GATE_1_GRANTED', grant_sha256=captured['digest'], assurance=m.ASSURANCE, reasons=[],
+                          next=command('resume', repo, directory) + " --message 'ONE LINE'")
+        elif action == 'resume':
+            result = resume(repo, directory, values.get('--message'), values.get('--body', ''),
+                            values.get('--executor'))
+        else:
+            accept(repo, directory, '--retire-branch' in values, values.get('--approver'),
+                   _hours(values.get('--hours'), 24))
+            # The accepting terminal continues straight into closure.
+            result = resume(repo, directory)
+        phase = result['phase']
+        code = 1 if phase in WAITING else 4 if phase == 'CI_FAILED' else 3 if phase == 'CI_UNKNOWN' \
+            else 2 if phase == 'NEEDS_CANDIDATE' else 0
+    except d.Rejected as error:
+        reason = str(error)
+        if reason == 'USAGE':
+            print(USAGE, file=sys.stderr)
+            return 2
+        result = dict(phase='HANDOFF' if reason in HANDOFF else 'BLOCKED', reasons=[reason])
+        code = 2
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError, KeyboardInterrupt):
+        result, code = dict(phase='UNKNOWN', reasons=['MISSION_UNREADABLE_OR_INTERRUPTED']), 3
+    if result['phase'] in ('HANDOFF', 'UNKNOWN', 'BLOCKED') and repo is not None and directory is not None \
+            and action != 'grant':
+        again = 'accept' if action == 'accept' and not d.present(directory / 'acceptance.json') else 'resume'
+        result['next'] = command(again, repo, directory)
+    print(json.dumps(dict(result, contract=LIFECYCLE_CONTRACT), sort_keys=True))
+    return code

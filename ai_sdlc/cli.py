@@ -61,6 +61,7 @@ USAGE = (
     '  status [--repo PATH]         read-only HEAD and active-task report\n'
     '  adapter list|validate|matrix read-only provider adapter declarations (see adapters/README.md)\n'
     '  delivery plan|verify|report|execute|recover  delivery preflight, local commit, and observe-only recovery (docs/DELIVERY_CONTRACT.md)\n'
+    '  mission grant|resume|accept|status  one mission from Gate 1 to verified closure (docs/DELIVERY_EXECUTOR.md)\n'
     '  result-template --repo PATH --out F [--baseline-record F] generate fail-closed result.json template\n'
     '  init                        set up offline Skills in the current Git repository\n'
     '  experience validate --journal F  EXPERIMENTAL offline Experience journal check (read-only)\n'
