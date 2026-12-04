@@ -761,6 +761,8 @@ def _lines(result, directory, failure):
     decision = DECISIONS.get(phase)
     if 'GRANT_MISSING' in result.get('reasons', ()):
         decision = 'Gate 1: grant this mission at a trusted terminal, or not'
+    elif 'NO_CHANGES_TO_DELIVER' in result.get('reasons', ()):
+        decision = 'Edit authorized paths and verify locally before running mission resume --message'
     lines.append('Decision:     %s' % (decision or 'none'))
     lines.append('Next:         %s' % (result.get('next') or 'none'))
     return lines

@@ -556,21 +556,92 @@ def _resolve_profile(provider, args, allow_mode_and_format=False):
     else:
         selected_mode = 'observe'
 
-    kuwaken_bin = _resolve_kuwaken_bin() if allow_kuwaken else None
+    existing_mission = mission_dir if (mission_dir is not None and mission_dir.is_dir()) else None
+    kuwaken_bin = _resolve_kuwaken_bin()
     profile, err = adapters.derive_profile(
         provider=provider,
         repo=repo,
         mode=selected_mode,
         grant=grant_data if selected_mode == 'implement' else None,
         evidence_dir=evidence_arg,
-        kuwaken_bin=kuwaken_bin,
+        kuwaken_bin=kuwaken_bin if allow_kuwaken else None,
         allow_kuwaken=allow_kuwaken,
+        mission_dir=existing_mission,
     )
     if err:
         return None, None, None, None, err
     skill_present = (repo / '.agents' / 'skills' / 'kuwaken' / 'SKILL.md').is_file() and not (
         repo / '.agents' / 'skills' / 'kuwaken' / 'SKILL.md').is_symlink()
-    return profile, repo, fmt, skill_present, None
+    return profile, repo, fmt, (skill_present, kuwaken_bin), None
+
+
+def _usage_fingerprint(path_str):
+    if not path_str:
+        return None
+    path = Path(path_str)
+    try:
+        st = os.lstat(str(path))
+    except OSError:
+        return (False, None)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return (True, 'UNSAFE')
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return (True, 'UNREADABLE')
+    return (True, hashlib.sha256(data).hexdigest())
+
+
+def _verify_usage_artifact(path_str, before):
+    """Verify usage artifact freshness and JSON validity; timestamps alone never prove session identity."""
+    if not path_str:
+        return 'NOT_CONFIGURED (metrics UNKNOWN)'
+    path = Path(path_str)
+    try:
+        st = os.lstat(str(path))
+    except OSError:
+        return 'MISSING (metrics UNKNOWN)'
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return 'INVALID:unsafe_file (metrics UNKNOWN)'
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return 'INVALID:unreadable (metrics UNKNOWN)'
+    digest = hashlib.sha256(data).hexdigest()
+    if before is not None and before[0] and before[1] == digest:
+        return 'STALE (unchanged from pre-launch file; metrics UNKNOWN)'
+    try:
+        payload = json.loads(data.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError):
+        return 'INVALID:malformed_json (metrics UNKNOWN)'
+    if not isinstance(payload, dict) or not any(k in payload for k in ('totalUserRequests', 'modelMetrics', 'providerModelMetrics')):
+        return 'INVALID:missing_usage_fields (metrics UNKNOWN)'
+    return 'OBSERVED sha256=%s (fresh valid JSON; timestamps alone do not prove session identity; dollar cost UNKNOWN)' % digest[:12]
+
+
+def _session_env(profile, repo, kuwaken_bin):
+    """Build validated provider-neutral session context env. Context only; never a security boundary."""
+    env = dict(os.environ)
+    env['KUWAKEN_SESSION'] = '1'
+    env['KUWAKEN_PROVIDER'] = profile['provider']
+    env['KUWAKEN_MODE'] = profile['mode']
+    env['KUWAKEN_REPO'] = str(repo)
+    for key in ('KUWAKEN_MISSION_DIR', 'KUWAKEN_GRANT_SHA256', 'KUWAKEN_EVIDENCE_DIR', 'KUWAKEN_BIN'):
+        env.pop(key, None)
+    if profile.get('mission_dir'):
+        env['KUWAKEN_MISSION_DIR'] = profile['mission_dir']
+    if profile.get('grant_sha256'):
+        env['KUWAKEN_GRANT_SHA256'] = profile['grant_sha256']
+    if profile.get('evidence_dir'):
+        env['KUWAKEN_EVIDENCE_DIR'] = profile['evidence_dir']
+    if kuwaken_bin:
+        env['KUWAKEN_BIN'] = kuwaken_bin
+        bin_dir = str(Path(kuwaken_bin).parent)
+        existing_path = env.get('PATH', '')
+        parts = existing_path.split(os.pathsep) if existing_path else []
+        if bin_dir not in parts:
+            env['PATH'] = bin_dir + (os.pathsep + existing_path if existing_path else '')
+    return env
 
 
 def _cmd_adapter_profile(rest):
@@ -594,10 +665,11 @@ def _cmd_adapter_profile(rest):
     if not provider:
         _err('ai_sdlc adapter profile: --provider is required')
         return 2
-    profile, _, fmt, skill_present, err = _resolve_profile(provider, filtered, allow_mode_and_format=True)
+    profile, _, fmt, meta, err = _resolve_profile(provider, filtered, allow_mode_and_format=True)
     if err:
         _err('ai_sdlc adapter profile: BLOCKED: %s' % err)
         return 2
+    skill_present, _ = meta
     if fmt == 'json':
         out = dict(profile, skill='PRESENT' if skill_present else 'NOT_SEEN')
         _emit(json.dumps(out, sort_keys=True) + '\n')
@@ -616,10 +688,14 @@ def _cmd_copilot(rest):
         sys.stdout.write(
             'usage: kuwaken copilot [--repo PATH] [--mission DIR] [--evidence DIR] [--allow-kuwaken]\n')
         return 0
-    profile, repo, _, skill_present, err = _resolve_profile('copilot', rest, allow_mode_and_format=False)
+    if os.environ.get('KUWAKEN_SESSION') == '1':
+        _err('kuwaken copilot: BLOCKED: already inside an active KUWAKEN session (KUWAKEN_SESSION=1); nested launch refused')
+        return 2
+    profile, repo, _, meta, err = _resolve_profile('copilot', rest, allow_mode_and_format=False)
     if err:
         _err('kuwaken copilot: BLOCKED: %s' % err)
         return 2
+    skill_present, kuwaken_bin = meta
     exe = shutil.which('copilot')
     if not exe:
         _err('kuwaken copilot: BLOCKED: native copilot executable not found on PATH')
@@ -634,11 +710,15 @@ def _cmd_copilot(rest):
     _err('Limitations: ' + '; '.join(profile['limitations']))
     sys.stdout.flush()
     sys.stderr.flush()
+    usage_before = _usage_fingerprint(profile.get('usage_file'))
+    child_env = _session_env(profile, repo, kuwaken_bin)
     try:
-        completed = subprocess.run([exe, *profile['args']], cwd=str(repo))
+        completed = subprocess.run([exe, *profile['args']], cwd=str(repo), env=child_env)
     except OSError as exc:
         _err('kuwaken copilot: BLOCKED: could not launch copilot: %s' % exc.__class__.__name__)
         return 2
+    if profile.get('usage_file'):
+        _err('kuwaken copilot: usage_artifact=%s' % _verify_usage_artifact(profile['usage_file'], usage_before))
     if completed.returncode < 0:
         _err('kuwaken copilot: BLOCKED: copilot ended by signal %d.' % (-completed.returncode))
         return 2

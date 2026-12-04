@@ -932,6 +932,66 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         self.assertIn('rejected without fallback', err)
         run_mock.assert_not_called()
 
+    def test_session_context_nested_launch_refusal_and_usage_artifact_freshness(self):
+        # Nested launch refused when KUWAKEN_SESSION=1
+        with mock.patch.dict(os.environ, {'KUWAKEN_SESSION': '1'}):
+            code, _, err, run_mock = self._run_cli_inproc(['copilot', '--repo', str(self.repo)], tty=True)
+        self.assertEqual(code, 2)
+        self.assertIn('nested launch refused', err)
+        run_mock.assert_not_called()
+
+        # Valid grant injects validated KUWAKEN_* context, prepends KUWAKEN_BIN dir to PATH, and exposes mission_dir POLICY_ONLY
+        captured, mdir = self._capture_grant()
+        code, _, err, run_mock = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo), '--evidence', str(self.evidence), '--allow-kuwaken'], tty=True)
+        self.assertEqual(code, 0, err)
+        called_argv = run_mock.call_args[0][0]
+        called_env = run_mock.call_args[1]['env']
+        self.assertIn(str(mdir), called_argv)
+        self.assertFalse(any(a == 'write(%s)' % mdir for a in called_argv))
+        self.assertEqual(called_env['KUWAKEN_SESSION'], '1')
+        self.assertEqual(called_env['KUWAKEN_PROVIDER'], 'copilot')
+        self.assertEqual(called_env['KUWAKEN_MODE'], 'implement')
+        self.assertEqual(called_env['KUWAKEN_MISSION_DIR'], str(mdir))
+        self.assertEqual(called_env['KUWAKEN_GRANT_SHA256'], captured['digest'])
+        self.assertEqual(called_env['KUWAKEN_EVIDENCE_DIR'], str(self.evidence))
+        self.assertEqual(called_env['KUWAKEN_BIN'], str(self.kuwaken_bin))
+        self.assertTrue(called_env['PATH'].startswith(str(self.fake_bin)))
+        self.assertIn('--add-dir grants path access (POLICY_ONLY)', err)
+        self.assertIn('not security boundaries', err)
+        self.assertIn('usage_artifact=MISSING (metrics UNKNOWN)', err)
+
+        # Stale usage artifact (unchanged pre-existing file) must be classified STALE / UNKNOWN
+        usage_path = self.evidence / 'copilot-usage.json'
+        usage_path.write_text(json.dumps({'totalUserRequests': 1}), encoding='utf-8')
+        code, _, err, _ = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo), '--evidence', str(self.evidence)], tty=True)
+        self.assertEqual(code, 0, err)
+        self.assertIn('usage_artifact=STALE (unchanged from pre-launch file; metrics UNKNOWN)', err)
+
+        # Malformed usage artifact written during run -> INVALID / UNKNOWN
+        def write_bad(*args, **kwargs):
+            usage_path.write_text('{not-json', encoding='utf-8')
+            return subprocess.CompletedProcess([], 0)
+
+        code, _, err, _ = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo), '--evidence', str(self.evidence)],
+            tty=True, run_side_effect=write_bad)
+        self.assertEqual(code, 0, err)
+        self.assertIn('usage_artifact=INVALID:malformed_json (metrics UNKNOWN)', err)
+
+        # Fresh valid JSON written during run -> OBSERVED with honest session-identity caveat
+        def write_fresh(*args, **kwargs):
+            usage_path.write_text(json.dumps({'totalUserRequests': 2, 'modelMetrics': {}}), encoding='utf-8')
+            return subprocess.CompletedProcess([], 0)
+
+        code, _, err, _ = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo), '--evidence', str(self.evidence)],
+            tty=True, run_side_effect=write_fresh)
+        self.assertEqual(code, 0, err)
+        self.assertIn('usage_artifact=OBSERVED', err)
+        self.assertIn('timestamps alone do not prove session identity', err)
+
 
 if __name__ == '__main__':
     unittest.main()

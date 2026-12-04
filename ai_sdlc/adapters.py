@@ -474,7 +474,7 @@ def _safe_abs_file(raw, label):
 
 
 def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha256=None,
-                   evidence_dir=None, kuwaken_bin=None, allow_kuwaken=False, grant=None):
+                   evidence_dir=None, kuwaken_bin=None, allow_kuwaken=False, grant=None, mission_dir=None):
     """Derive a deterministic, session-scoped native CLI argument profile without executing anything."""
     if grant is not None and mode == 'implement':
         allowed_paths = grant.get('allowed_paths', ()) if isinstance(grant, dict) else ()
@@ -489,6 +489,11 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
     ev_path = None
     if evidence_dir is not None:
         ev_path, err = _safe_abs_dir(evidence_dir, 'evidence')
+        if err:
+            return None, err
+    mission_path = None
+    if mission_dir is not None:
+        mission_path, err = _safe_abs_dir(mission_dir, 'mission')
         if err:
             return None, err
     bin_path = None
@@ -527,6 +532,8 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
     args = []
     if ev_path is not None:
         args += ['--add-dir', str(ev_path)]
+    if mission_path is not None:
+        args += ['--add-dir', str(mission_path)]
     if bin_path is not None:
         args += ['--add-dir', str(bin_path.parent)]
     for rule in ('shell(git status:*)', 'shell(git diff:*)', 'shell(git rev-parse:*)', 'shell(sha256sum:*)'):
@@ -537,14 +544,19 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         args += ['--allow-tool', 'write(%s)' % target]
     for deny in ('shell(git push:*)', 'shell(git commit:*)', 'shell(gh pr:*)', 'shell(copilot:*)'):
         args += ['--deny-tool', deny]
+    usage_file = None
     if ev_path is not None:
-        args += ['--usage-output-file', str(ev_path / 'copilot-usage.json')]
+        usage_file = str(ev_path / 'copilot-usage.json')
+        args += ['--usage-output-file', usage_file]
 
     limitations = [
         'assurance is POLICY_ONLY; no global provider configuration is modified',
         'absence of write rules is not strict read-only technical enforcement',
+        '--add-dir grants path access (POLICY_ONLY) and is not technical read-only enforcement',
+        'KUWAKEN_* environment variables provide session context only and are not security boundaries',
         'OS sandbox enforcement (--sandbox) is NOT VERIFIED on hosts missing slirp4netns',
         'permission mode changes require starting a new native session; mission state persists across sessions',
+        'seamless native authorization remains an outstanding DX requirement; gates stay POLICY_ONLY',
     ]
     if allow_kuwaken:
         limitations.append('opt-in shell(<kuwaken-bin>:*) permits all kuwaken subcommands and is classified POLICY_ONLY')
@@ -556,6 +568,9 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         'grant_sha256': grant_sha256 if mode == 'implement' else None,
         'allow_kuwaken': bool(allow_kuwaken),
         'repository': str(repo_path),
+        'mission_dir': str(mission_path) if mission_path is not None else None,
+        'evidence_dir': str(ev_path) if ev_path is not None else None,
+        'usage_file': usage_file,
         'args': args,
         'limitations': limitations,
     }, None
