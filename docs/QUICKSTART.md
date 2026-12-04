@@ -31,12 +31,16 @@ The same commit, build tool versions, `umask` and `SOURCE_DATE_EPOCH` give the s
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-pip install --no-index --no-deps /path/to/kuwaken-*.whl
+# reviewed-requirements.txt contains one local wheel path followed by --hash=sha256:<recorded-digest>.
+python -m pip install --no-index --no-deps --isolated --disable-pip-version-check \
+  --require-hashes --force-reinstall -r reviewed-requirements.txt
 kuwaken --version
 kuwaken doctor
 ```
 
 The wheel carries the CLI and the reviewed Skill bundle. An agent that finds no `kuwaken` command must stop and ask you to install it.
+
+Take the digest from the reviewed artifact record before installation. Use a requirements file with an explicit local path, for example `/path/to/kuwaken-2.0.0a1-py3-none-any.whl --hash=sha256:<recorded-digest>`. Pip refuses missing and mismatched hashes. A local sdist uses the same hash option and also requires `--no-build-isolation` and an already available build backend. For Python package upgrades and downgrades, install the selected reviewed artifact with the same command, then run `kuwaken --version`. Use `python -m pip uninstall kuwaken` to remove the package and its entry points from the active environment.
 
 From a checkout you can still install in place with `pip install --no-build-isolation --no-deps .`, or run without installing:
 
@@ -47,6 +51,8 @@ python3 -B -m ai_sdlc --help
 ### Native `uv` tool lifecycle (optional)
 
 With `uv` and a compatible Python already installed, install or upgrade from a local reviewed wheel. KUWAKEN is awaiting PyPI publication.
+
+Compare the wheel to its recorded digest before using these commands. Use `--reinstall` with the previous verified wheel to downgrade.
 
 ```bash
 uv tool install --offline /path/to/reviewed.whl
@@ -79,7 +85,7 @@ kuwaken init --repo /path/to/repo --target claude-code --uninstall
 
 ### Existing installations
 
-A v2 target contains exactly `SKILL.md`, `framework/LICENSE`, `.install-manifest.json` and `framework/README.md`. The last file preserves existing task-record links. For detailed contracts, templates, adapter evidence and the standalone verifier, run `kuwaken doctor` and use its offline framework root.
+A v2 target contains `SKILL.md`, `framework/LICENSE`, `framework/README.md`, `references/` and `.install-manifest.json`. The manifest lists the exact managed payload. The local framework README preserves existing task-record links. For detailed contracts, templates, adapter evidence and the standalone verifier, run `kuwaken doctor` and use its offline framework root.
 
 The v1 project-local `framework/scripts/verify_scope.py` path is deprecated. It remains available throughout the migration period while you keep the v1 installation and matching wheel. Ordinary install never converts v1. Update scripts to call `kuwaken verify` (or Python on `<framework root>/scripts/verify_scope.py`) before explicitly upgrading each target. Source checkouts and single-file native Skills have no managed receipt. A native provider smoke observation has its recorded platform/version and qualification limits.
 
@@ -103,6 +109,8 @@ kuwaken status --repo /path/to/repo
 ```
 
 `doctor` and `status` are read-only and never execute repository Git hooks or filters.
+
+Run `doctor` from the project directory to see canonical launchers found on PATH and matching project Skill markers. Native discovery and activation require separate evidence. Doctor identifies an `ai-sdlc-lite` Skill by project scope, name and SHA-256 and prints a backup command. Keep the backup outside the project before any owner-run retirement. To restore it, copy the saved directory back into its original Skill scope once that destination is clear. Package uninstall and managed KUWAKEN Skill uninstall preserve separate `ai-sdlc-lite` and unrelated Skills.
 
 ## 4. Run the Bounded Example
 

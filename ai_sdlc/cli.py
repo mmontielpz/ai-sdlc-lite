@@ -22,8 +22,10 @@ Boundaries (honest):
     is never printed; look-alike letters from different scripts are not detected.
 """
 
+import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -47,6 +49,11 @@ REQUIRED_FILES = (
     '.agents/skills/kuwaken/SKILL.md',
 )
 MIN_PYTHON = (3, 9)
+SKILL_SCOPES = (
+    ('project-agents', ('.agents', 'skills')),
+    ('project-claude', ('.claude', 'skills')),
+    ('project-github', ('.github', 'skills')),
+)
 USAGE = (
     'usage: python3 -m ai_sdlc <command> [args]\n'
     '  verify|baseline|seal|codes   run scripts/verify_scope.py with the same arguments (verify supports --format summary|json)\n'
@@ -94,7 +101,6 @@ def _passthrough(command, rest):
 
 def _git_version():
     """Return the first line of `git --version`, or None. Reads no repository, so no repository config can run."""
-    import shutil
     exe = shutil.which('git')
     if not exe:
         return None
@@ -105,6 +111,63 @@ def _git_version():
         return None
     line = out.stdout.strip().splitlines()[0] if out.returncode == 0 and out.stdout.strip() else ''
     return line or None
+
+
+def _skill_inventory(cwd):
+    """Inventory regular project Skill markers without reading global provider configuration."""
+    from .adapters import _read_limited, _regular_file
+
+    rows = []
+    actions = []
+    markers = set()
+    for scope, parts in SKILL_SCOPES:
+        base = cwd.joinpath(*parts)
+        if not all(_safe_dir(cwd.joinpath(*parts[:depth])) for depth in range(1, len(parts) + 1)):
+            continue
+        try:
+            names = sorted(item.name for item in base.iterdir())
+        except OSError:
+            rows.append(f'skill inventory {scope}: UNKNOWN (directory unreadable)')
+            continue
+        for name in names:
+            if not _display_safe(name):
+                continue
+            marker = _regular_file(cwd, (*parts, name, 'SKILL.md'))
+            if marker is None:
+                continue
+            content = _read_limited(marker)
+            digest = hashlib.sha256(content).hexdigest() if content is not None else 'UNKNOWN'
+            legacy = name == 'ai-sdlc-lite'
+            rows.append(f'skill {scope} {name}: PRESENT sha256={digest} legacy={"yes" if legacy else "no"}')
+            markers.add(marker.relative_to(cwd))
+            if legacy:
+                directory = marker.parent.relative_to(cwd).as_posix()
+                actions.append(
+                    f'action: back up legacy skill {directory} before owner-run retirement (POSIX shell): '
+                    f'backup=$(mktemp -d) && cp -RP {directory} "$backup/" && printf "%s\\n" "$backup"')
+    if not rows:
+        rows.append('skill inventory: NONE in the current directory')
+    return rows + actions, markers
+
+
+def _provider_discovery(markers):
+    from .initializer import NATIVE_LAUNCHERS
+    from .adapters import SKILL_SOURCE
+
+    rows = []
+    for launcher, (provider, target) in NATIVE_LAUNCHERS.items():
+        state = 'INSTALLED' if shutil.which(launcher, path=os.environ.get('PATH', '')) else 'ABSENT'
+        marker = Path(SKILL_SOURCE)
+        if target == 'claude-code':
+            marker = Path('.claude', *marker.parts[1:])
+        skill = 'PRESENT' if marker in markers else 'NOT_SEEN'
+        qualification = 'PENDING_M05' if provider == 'copilot' else 'UNKNOWN'
+        rows.append(f'provider {provider}: {state} launcher={launcher} project_skill={skill} '
+                    f'discoverable=UNKNOWN activated=NOT_RUN qualified={qualification}')
+        if state == 'ABSENT':
+            version = 'copilot --no-auto-update --version' if provider == 'copilot' else f'{launcher} --version'
+            rows.append(f'action: install or expose the {provider} CLI on PATH, then run `{version}`.')
+    return rows
 
 
 def _doctor():
@@ -120,26 +183,33 @@ def _doctor():
     else:
         failed = True
         row('python', 'FAIL', f'{version}; minimum {MIN_PYTHON[0]}.{MIN_PYTHON[1]}')
+        lines.append('action: activate Python 3.9 or newer and run `python -m ai_sdlc doctor`.')
     git = _git_version()
     if git:
         row('git', 'OK', git)
     else:
         failed = True
         row('git', 'FAIL', 'not found or not runnable')
+        lines.append('action: install or expose Git on PATH, then run `git --version`.')
     for name in REQUIRED_FILES:
         path = ROOT / name
         if path.is_symlink():
-            failed = True
-            row(f'file {name}', 'FAIL', 'is a symlink')
+            problem = 'is a symlink'
         elif path.is_file():
             row(f'file {name}', 'OK')
+            continue
         else:
-            failed = True
-            row(f'file {name}', 'FAIL', 'missing')
+            problem = 'missing'
+        failed = True
+        row(f'file {name}', 'FAIL', problem)
+        lines.append('action: restore this file from the reviewed checkout or reinstall from the verified wheel.')
     row('framework root', 'INFO', str(ROOT))
     for label in ('native agent sandbox and permissions', 'agent skill discovery', 'network policy',
                   'platform qualification (macOS, Windows)', 'live agent qualification'):
         row(label, 'UNKNOWN', 'not inspected; this tool does not establish it')
+    inventory, markers = _skill_inventory(Path.cwd())
+    lines.extend(inventory)
+    lines.extend(_provider_discovery(markers))
     lines.append('note: doctor reads files and runs `git --version` only. It enforces nothing and grants no authority.')
     lines.append('RESULT: ' + ('BLOCKED' if failed else 'READY (required checks only; UNKNOWN items remain UNKNOWN)'))
     sys.stdout.write('\n'.join(lines) + '\n')
