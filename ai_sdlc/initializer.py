@@ -18,12 +18,12 @@ from ._root import framework_root
 
 ROOT = framework_root()
 USAGE = ('usage: kuwaken init [--dry-run]\n'
-         '       kuwaken init --repo PATH [--target agents|claude-code] [--dry-run | --apply | --check | --upgrade [--dry-run] | --uninstall]\n'
+         '       kuwaken init --repo PATH [--target agents|claude-code] [--dry-run | --apply | --check | --upgrade [--dry-run] | --uninstall [--dry-run]]\n'
          'Without --repo, initialize the current repository using providers on PATH; --dry-run previews.\n'
          'With --repo and no action, preview the selected target (default: agents).\n'
          '--target claude-code selects .claude/skills/kuwaken; the bundle is identical.\n'
          '--apply creates only the offline Skill bundle; --upgrade replaces an intact older managed bundle; add --dry-run to preview.\n'
-         '--uninstall removes only an intact manifest-verified bundle.\n'
+         '--uninstall removes only an intact manifest-verified bundle; add --dry-run to preview.\n'
          '--check verifies local files only; no provider is probed or authorized.\n'
          'Optional EXPERIMENTAL capture (with --apply or --check only): --journal FILE --repo-classification C\n'
          '[--run-id R] [--allow-in-repo] appends one Experience event after the result is final; a journal\n'
@@ -527,6 +527,8 @@ def _parse(args):
             modes = seen & {'--dry-run', '--apply', '--check', '--upgrade', '--uninstall'}
             if modes == {'--upgrade', '--dry-run'}:
                 mode = 'upgrade-preview'
+            elif modes == {'--uninstall', '--dry-run'}:
+                mode = 'uninstall-preview'
             elif len(modes) > 1:
                 return None
             else:
@@ -545,6 +547,14 @@ def _parse(args):
     return repo, mode, target, journal
 
 
+def _preview_removal(skill, owned, installer):
+    """The paths --uninstall would remove, after the same manifest verification. Nothing is changed."""
+    for name in sorted(set(owned) | {installer.MANIFEST}):
+        print('REMOVE ' + json.dumps((skill / name).as_posix(), ensure_ascii=True))
+    print('RESULT: PREVIEW')
+    return 0, {'ok': True, 'result': 'PREVIEW'}
+
+
 def _execute(repo, mode, target):
     """Run the explicit single-target interface and return its exit code and outcome."""
     started = False
@@ -559,13 +569,16 @@ def _execute(repo, mode, target):
         try:
             with _directory(anchor, root.parts[1:]) as fd:
                 _validate_git(anchor, fd, root)
-                skill, legacy = _installation_layout(fd, installer, target, uninstall=mode == 'uninstall')
+                removing = mode in ('uninstall', 'uninstall-preview')
+                skill, legacy = _installation_layout(fd, installer, target, uninstall=removing)
                 if legacy:
-                    if mode == 'uninstall':
+                    if removing:
                         print('AI-SDLC INIT 1')
                         print('repository: ' + json.dumps(str(root), ensure_ascii=True))
                         with _directory(fd, legacy.parts) as destination:
                             owned = _validate_owned_manifest(destination, installer)
+                        if mode == 'uninstall-preview':
+                            return _preview_removal(legacy, owned, installer)
                         started = True
                         _remove_owned(fd, owned, installer, legacy)
                         print('RESULT: UNINSTALLED')
@@ -594,7 +607,7 @@ def _execute(repo, mode, target):
                         return 0, {'ok': True, 'result': 'UPGRADED', 'file_count': len(content),
                                    'manifest_sha256': installer.digest(content[installer.MANIFEST])}
                     raise Refused('legacy_installation_present')
-                if mode == 'uninstall':
+                if removing:
                     print('AI-SDLC INIT 1')
                     print('repository: ' + json.dumps(str(root), ensure_ascii=True))
                     if not _destination_exists(fd, skill):
@@ -602,6 +615,8 @@ def _execute(repo, mode, target):
                         return 0, {'ok': True, 'result': 'NOT_INSTALLED'}
                     with _directory(fd, skill.parts) as destination:
                         owned = _validate_owned_manifest(destination, installer)
+                    if mode == 'uninstall-preview':
+                        return _preview_removal(skill, owned, installer)
                     started = True
                     _remove_owned(fd, owned, installer, skill)
                     print('RESULT: UNINSTALLED')

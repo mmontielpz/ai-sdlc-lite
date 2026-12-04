@@ -3,6 +3,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -55,9 +56,9 @@ class LifecycleDouble(fx.HostedDouble):
 
             def apply():
                 assert sha == self.remote_head
+                self.parents = self.parents or [self.base_tip, sha]
                 self.merged, self.base_tip = MERGE, MERGE
                 self.tree = self.tree or self._git_line('rev-parse', sha + '^{tree}')
-                self.parents = self.parents or [self.request['base_sha'], sha]
             self._effect('merge', apply)
         else:
             return super().run(tool, args, **kwargs)
@@ -90,7 +91,11 @@ class LifecycleDouble(fx.HostedDouble):
             assert expected == self.remote_head
             self._effect('delete', lambda: setattr(self, 'remote_head', None))
             return
-        self._effect('push', lambda: setattr(self, 'remote_head', sha))
+        def apply():
+            self.remote_head = sha
+            if self.pr is not None:
+                self.pr['headRefOid'] = sha
+        self._effect('push', apply)
 
 
 # A fresh interpreter: only the mission directory and the hosted state cross the process boundary.
@@ -139,12 +144,21 @@ class LifecycleTests(unittest.TestCase):
 
     def invoke(self, *argv, answer='', tty=False, host=None):
         stdin, out, err = fx.io.StringIO(answer), fx.io.StringIO(), fx.io.StringIO()
-        with patch('ai_sdlc.delivery_native.NativeRemote', return_value=host or self.host), \
+        double = host or self.host
+
+        def bound(repo, request, *args):
+            double.request = request  # the real adapter is built for the plan in hand
+            return double
+
+        with patch('ai_sdlc.delivery_native.NativeRemote', side_effect=bound), \
                 patch('sys.stdin', stdin), patch.object(stdin, 'isatty', return_value=tty), \
                 fx.redirect_stdout(out), fx.redirect_stderr(err):
             from ai_sdlc import cli
             code = cli.main(['mission', *argv])
-        return code, json.loads(out.getvalue().splitlines()[-1]), err.getvalue()
+        # The terminal summary is always on stderr; anything before it would be a prompt or notice.
+        prompts, found, rest = err.getvalue().partition('KUWAKEN mission:')
+        self.summary = found + rest
+        return code, json.loads(out.getvalue().splitlines()[-1]), prompts
 
     def here(self, action, *more, **kwargs):
         return self.invoke(action, '--repo', str(self.repo), *more, **kwargs)
@@ -471,6 +485,224 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual((result['result']['phase'], result['mutations']), ('CLOSED', CLOSURE_MUTATIONS))
         declared = json.loads((self.directory / 'evidence' / 'executor.json').read_text())
         self.assertEqual(declared['declared_executor'], 'another-provider')
+
+    # ---- one correction under one grant ----
+
+    def corrected(self, text='corrected'):
+        (self.repo / 'a.txt').write_text(text)
+        return self.here('resume', '--message', 'Correct a')
+
+    def failed_candidate(self, attempts='2'):
+        self.grant('--attempts', attempts)
+        self.host.ci_rows = [{'name': 'ci-gate', 'bucket': 'fail'}]
+        result = self.here('resume', '--message', 'Change a')[1]
+        self.assertEqual(result['phase'], 'CI_FAILED', result)
+        self.host.ci_rows = [{'name': 'ci-gate', 'bucket': 'pass'}]
+        return result['candidate_sha']
+
+    def test_one_correction_gets_its_own_identity_journal_and_evidence_then_closes(self):
+        first = self.failed_candidate()
+        before = {n: (self.directory / n).read_bytes() for n in ('mission.jsonl', 'delivery.jsonl', 'plan.json')}
+        code, result, _ = self.corrected()
+        self.assertEqual((code, result['phase']), (0, 'AWAITING_GATE_2'), result)
+        second = result['candidate_sha']
+        self.assertEqual(self.git('rev-parse', second + '^').strip(), first)
+        self.assertEqual(self.host.mutations, ['push', 'create', 'push'])
+        for name, data in before.items():
+            self.assertEqual((self.directory / name).read_bytes(), data, name)
+        for name in ('mission-2.jsonl', 'delivery-2.jsonl', 'plan-2.json', 'evidence/delivery-2.json'):
+            self.assertTrue((self.directory / name).exists(), name)
+        self.assertIn('attempt 2', self.summary)
+        (self.repo / 'a.txt').write_text('third')
+        self.blocked('GRANT_ATTEMPT_EXHAUSTED', 'resume', '--message', 'Again')
+        self.git('checkout', '--', 'a.txt')
+        code, closed, _ = self.accept()
+        self.assertEqual((closed['phase'], closed['candidate_sha']), ('CLOSED', second), closed)
+        self.assertEqual(json.loads(Path(closed['receipt']).read_text())['parents'], [self.base, second])
+        (self.repo / 'a.txt').write_text('after acceptance')
+        self.blocked('CANDIDATE_ALREADY_ACCEPTED', 'resume', '--message', 'Late')
+
+    def test_correction_refuses_without_spending_anything(self):
+        def moved_base():
+            self.host.base_tip = 'd' * 40
+
+        def ready_pr():
+            self.host.draft = False
+
+        def moved_head():
+            self.host.remote_head = 'f' * 40
+
+        def outside():
+            (self.repo / 'b.txt').write_text('outside')
+
+        for reason, attempts, prepare in (
+                ('GRANT_ATTEMPT_EXHAUSTED', '1', None), ('REMOTE_BASE_MOVED', '2', moved_base),
+                ('CORRECTION_REMOTE_STATE', '2', ready_pr), ('CORRECTION_REMOTE_STATE', '2', moved_head),
+                ('GRANT_PATH_OUTSIDE', '2', outside)):
+            with self.subTest(reason=reason, prepare=prepare):
+                self.failed_candidate(attempts)
+                if prepare:
+                    prepare()
+                (self.repo / 'a.txt').write_text('corrected')
+                self.blocked(reason, 'resume', '--message', 'Correct a')
+                self.assertFalse((self.directory / 'mission-2.jsonl').exists())
+                self.fresh()
+
+    def test_expired_grant_allows_no_correction(self):
+        self.failed_candidate()
+        later = time.time() + 80 * 3600
+        with patch.object(run.m.time, 'time', return_value=later):
+            with self.assertRaisesRegex(native.d.Rejected, 'GRANT_EXPIRED'):
+                with run.m.Mission(self.repo, self.directory, clock=lambda: later) as held:
+                    held.correctable()
+
+    def test_unsettled_first_attempt_cannot_be_corrected(self):
+        self.grant('--attempts', '2')
+        self.host.interrupt = 'create'
+        self.assertEqual(self.here('resume', '--message', 'Change a')[1]['phase'], 'UNKNOWN')
+        self.host.interrupt = None
+        self.corrected()
+        self.assertFalse((self.directory / 'mission-2.jsonl').exists())
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+
+    def test_a_candidate_replaced_during_the_gate_two_question_is_not_accepted(self):
+        self.delivered()
+        real, calls = run._plan, []
+
+        def replaced(*args):
+            gate1, plan = real(*args)
+            calls.append(1)
+            return gate1, dict(plan, digest='0' * 64) if len(calls) > 1 else plan
+
+        with patch.object(run, '_plan', replaced):
+            self.blocked('ACCEPTANCE_STALE', 'accept')
+        self.assertFalse((self.directory / 'acceptance.json').exists())
+
+    def test_an_acceptance_never_carries_over_to_another_candidate(self):
+        self.delivered()
+        self.host.trunk = {}
+        self.assertEqual(self.accept()[1]['phase'], 'AWAITING_TRUNK_CHECKS')
+        with patch.object(run, '_sidecar', return_value={'binding': {'sha': 'a' * 40}}):
+            self.blocked('ACCEPTANCE_STALE')
+
+    def test_attempt_limit_is_bounded_at_capture(self):
+        stdin = fx.io.StringIO('YES\n')
+        with patch('sys.stdin', stdin), patch.object(stdin, 'isatty', return_value=True), \
+                fx.redirect_stderr(fx.io.StringIO()):
+            from ai_sdlc import cli
+            self.assertEqual(cli.main(['mission', 'grant', '--repo', str(self.repo), '--mission-text', 'x',
+                                       '--allow', 'a.txt', '--check', 'ci-gate', '--base', 'master',
+                                       '--attempts', '3']), 2)
+        self.assertFalse((self.directory / 'grant.json').exists())
+
+    # ---- bounded waiting ----
+
+    def waiting(self, seconds, steps, **kwargs):
+        now = [0.0]
+
+        def sleep(interval):
+            now[0] += interval
+            if steps:
+                steps.pop(0)()
+
+        def bound(repo, request, *args):
+            self.host.request = request
+            return self.host
+
+        err = fx.io.StringIO()
+        with patch('ai_sdlc.delivery_native.NativeRemote', side_effect=bound), fx.redirect_stderr(err):
+            result = run.wait(self.repo, self.directory, seconds, clock=lambda: now[0], sleep=sleep, **kwargs)
+        return result, err.getvalue(), now[0]
+
+    def test_wait_covers_the_grant_capture_and_pending_checks(self):
+        self.host.ci_rows = [{'name': 'ci-gate', 'bucket': 'pending'}]
+        result, said, elapsed = self.waiting(
+            100, [lambda: self.grant(), lambda: setattr(self.host, 'ci_rows', [{'name': 'ci-gate', 'bucket': 'pass'}])],
+            message='Change a', facts=('Change a', ['a.txt'], ['ci-gate']))
+        self.assertEqual((result['phase'], elapsed), ('AWAITING_GATE_2', 20.0), result)
+        self.assertIn("mission grant", said)
+        self.assertIn("--mission-text 'Change a' --allow a.txt --check ci-gate", said)
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+
+    def test_wait_is_bounded_and_never_retries_a_refusal(self):
+        with self.assertRaisesRegex(native.d.Rejected, 'GRANT_MISSING'):
+            self.waiting(25, [])
+        self.grant()
+        self.host.ci_rows = [{'name': 'ci-gate', 'bucket': 'pending'}]
+        result, _, elapsed = self.waiting(25, [], message='Change a')
+        self.assertEqual((result['phase'], elapsed), ('AWAITING_CI', 25.0))
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+        self.host.remote_head = 'f' * 40
+        with self.assertRaises(native.d.Rejected):
+            self.waiting(1000, [self.fail])
+        for value in ('0', '3601', 'x'):
+            self.assertEqual(self.refused_usage('--wait', value), 2)
+
+    def refused_usage(self, *more):
+        with fx.redirect_stderr(fx.io.StringIO()):
+            from ai_sdlc import cli
+            return cli.main(['mission', 'resume', '--repo', str(self.repo), *more])
+
+    # ---- terminal outcomes ----
+
+    def test_missing_grant_prints_the_complete_command_from_the_given_facts(self):
+        code, result, _ = self.here('resume', '--mission-text', "Fix the owner's bug", '--allow', 'a.txt',
+                                    '--check', 'ci-gate', '--attempts', '2')
+        self.assertEqual(result['reasons'], ['GRANT_MISSING'])
+        argv = shlex.split(result['next'])
+        self.assertEqual(argv[1:3], ['mission', 'grant'])
+        self.assertEqual(argv[argv.index('--mission-text') + 1], "Fix the owner's bug")
+        self.assertEqual(argv[-2:], ['--attempts', '2'])
+        self.assertIn('Decision:     Gate 1', self.summary)
+
+    def test_next_uses_the_launcher_that_was_invoked(self):
+        launcher = Path(self.tmp.name) / 'kuwaken'
+        launcher.write_text('')
+        with patch.object(sys, 'argv', [str(launcher)]):
+            self.assertEqual(shlex.split(run.command('resume', self.repo, self.directory))[0], str(launcher))
+        with patch.object(sys, 'argv', ['/x/unittest']):
+            self.assertTrue(run.command('resume', self.repo, self.directory).startswith('kuwaken mission resume '))
+
+    def test_every_phase_states_outcome_limits_decision_and_next_on_stderr(self):
+        self.here('resume')
+        summaries = [self.summary]
+        self.grant()
+        self.here('resume')
+        summaries.append(self.summary)
+        self.here('resume', '--message', 'Change a')
+        summary = self.summary
+        summaries.append(summary)
+        self.assertIn('required checks CI_PASS', summary)
+        self.assertIn('Decision:     Gate 2', summary)
+        self.host.crash = ('after', 'merge')
+        code, result, _ = self.accept()
+        summary = self.summary
+        summaries.append(summary)
+        self.assertEqual(result['phase'], 'UNKNOWN')
+        for needle in ('Interrupted:  KeyboardInterrupt', 'Acceptance:   persisted',
+                       'done ready; begun without a recorded outcome merge'):
+            self.assertIn(needle, summary)
+        self.assertIn('CLOSURE_INTERRUPTED', (self.directory / 'closure.jsonl').read_text())
+        self.host.crash = None
+        code, result, _ = self.here('resume')
+        summary = self.summary
+        summaries.append(summary)
+        self.assertEqual(result['phase'], 'CLOSED', result)
+        self.assertNotIn('next', result)
+        self.assertIn('Next:         none', summary)
+        for text in summaries:
+            for label in ('KUWAKEN mission:', 'Outcome:', 'Limitations:', 'Decision:', 'Next:'):
+                self.assertIn(label, text)
+
+    def test_a_retained_branch_offers_no_misleading_next(self):
+        self.assertNotIn('next', self.merged_with_retirement())
+
+    def test_unreadable_state_never_breaks_the_summary(self):
+        self.directory.mkdir(parents=True, mode=0o700)
+        (self.directory / 'closure.jsonl').write_bytes(b'\xff\n')
+        text = run.render(dict(phase='BLOCKED', reasons=['A\x1b[2J'], next='x\ny'), self.directory)
+        self.assertNotIn('\x1b', text)
+        self.assertIn('Next:         x?y', text)
 
     def test_volatile_directories_are_not_durable_evidence(self):
         patch.stopall()
