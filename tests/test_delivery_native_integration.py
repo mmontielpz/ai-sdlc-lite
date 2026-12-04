@@ -811,6 +811,12 @@ class NativeCLITests(unittest.TestCase):
                     ['--delivery', 'o/r', '--delivery', 'o/r', '--evidence', 'd']):
             self.assertIsNone(preflight.parse_arguments(bad), bad)
 
+    def test_delivery_preflight_reports_capture_apart_from_execution(self):
+        facts, _ = self.probe(tty=False)
+        self.assertEqual(facts['classification.mission.capture'], 'NOT_SUPPORTED')
+        self.assertEqual(facts['classification.mission.execution'], 'NATIVE_DELIVER')
+        self.assertEqual(facts['classification.delivery.profile'], 'NATIVE_HANDOFF')
+
     def test_delivery_preflight_keeps_transport_read_apart_from_push_capability(self):
         facts, _ = self.probe()
         self.assertEqual(facts['fact.delivery.transport_readback'], 'OBSERVED')
@@ -919,6 +925,12 @@ class NativeCLITests(unittest.TestCase):
         self.assertEqual(self.git('ls-remote', str(bare), ref).split()[0], moved)
         remote._guarded_push(str(bare), ref, candidate, moved)
         self.assertEqual(self.git('ls-remote', str(bare), ref).split()[0], candidate)
+        # Deletion goes through the same guard: a stale expected tip is refused and nothing is forced.
+        with self.assertRaisesRegex(d.Rejected, 'NATIVE_COMMAND_FAILED'):
+            remote._guarded_push(str(bare), ref, '0' * 40, moved)
+        self.assertEqual(self.git('ls-remote', str(bare), ref).split()[0], candidate)
+        remote._guarded_push(str(bare), ref, '0' * 40, candidate)
+        self.assertEqual(self.git('ls-remote', str(bare), ref), '')
         self.assertEqual(list(self.private.glob('kuwaken-push-*')), [])
 
 

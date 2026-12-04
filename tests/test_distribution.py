@@ -384,6 +384,22 @@ class InstalledProductTests(unittest.TestCase):
             shutil.rmtree(source)
             shutil.rmtree(unpacked)
             installed_product_checks(virtualenv / 'bin/python', virtualenv / 'bin/kuwaken', tmp)
+            # The lifecycle runs from the installed package; only the test doubles are copied beside it.
+            doubles = tmp / 'doubles'
+            doubles.mkdir()
+            for name in ('test_delivery_native_integration.py', 'test_mission_run.py'):
+                shutil.copyfile(ROOT / 'tests' / name, doubles / name)
+            cases = ['test_mission_run.LifecycleTests.' + name for name in (
+                'test_grant_resume_accept_reaches_verified_closure_without_prompts_or_files',
+                'test_unavailable_capability_hands_off_the_one_resume_command',
+                'test_each_missing_retirement_prerequisite_retains_the_branch',
+                'test_a_fresh_process_resumes_from_the_mission_directory_alone')]
+            run(str(virtualenv / 'bin/python'), '-I', '-B', '-c',
+                'import sys,sysconfig,unittest; sys.path.insert(0, sys.argv[1]); import ai_sdlc.mission_run as m; '
+                'assert m.__file__.startswith(sysconfig.get_path("purelib")), m.__file__; '
+                'r = unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromNames(sys.argv[2:])); '
+                'sys.exit(0 if r.wasSuccessful() and r.testsRun == len(sys.argv[2:]) else 1)',
+                str(doubles), *cases, cwd=tmp)
 
 
 class RepositoryPublicIdentityTest(unittest.TestCase):

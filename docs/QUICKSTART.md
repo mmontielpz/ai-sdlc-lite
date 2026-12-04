@@ -192,3 +192,13 @@ kuwaken delivery recover --repo /path/to/repo --journal /safe/place/delivery-jou
 ```
 
 `delivery recover` is observe-only with respect to Git (never commits, retries, or rolls back), may append reconciliation events to the external journal, and exits `0` (`RECONCILED`), `1` (`PARTIAL` when ambiguous/unresolved operations remain), `2` (`BLOCKED` on tampered, missing, or mismatched journal), or `3` (`UNKNOWN`).
+
+## 8. One Mission from Gate 1 to Closure
+
+For a GitHub repository with an authenticated `gh`, on a new mission branch at the base:
+
+1. At a trusted terminal, grant Gate 1: `kuwaken mission grant --mission-text 'One line' --allow src/ --check <required check>`.
+2. Describe the mission to your native provider. After verification it runs `kuwaken mission resume --message 'One line'`, then `kuwaken mission resume` while checks are pending.
+3. At `AWAITING_GATE_2`, review the draft pull request and run `kuwaken mission accept` at a trusted terminal. It accepts that exact commit and closes the mission.
+
+If a session cannot complete a step, it prints the exact command to run elsewhere. Both gates are `POLICY_ONLY`; see [the lifecycle and its limits](DELIVERY_EXECUTOR.md#mission-lifecycle).

@@ -445,6 +445,9 @@ def _delivery_lines(name, evidence):
     lines = [f'fact.delivery.{key}={_state(facts[key])}' for key in _DELIVERY_FACTS]
     lines.append('fact.delivery.push_capability=' + _state('UNKNOWN'))
     lines.append(f'classification.delivery.profile={delivery_profile(facts)}')
+    # With a captured mission grant, execution needs no terminal; capturing either gate always does.
+    lines.append(f'classification.mission.capture={_state(facts["terminal"])}')
+    lines.append(f'classification.mission.execution={delivery_profile(dict(facts, terminal="OBSERVED"))}')
     lines.append('note=the delivery profile describes this invocation only and grants no authority; terminal means '
                  'standard input is a TTY, not that an approver is trusted; transport readback is read access only; push '
                  'capability, token scopes, branch rules and the sealed plan are checked by delivery itself or remain '

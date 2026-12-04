@@ -1,0 +1,487 @@
+"""Mission lifecycle from Gate 1 to verified closure. Disposable repositories and a hosted double only."""
+import copy
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_delivery_native_integration as fx  # noqa: E402  (module import: its cases are not collected twice)
+
+from ai_sdlc import delivery as d  # noqa: E402
+from ai_sdlc import delivery_native as native  # noqa: E402
+from ai_sdlc import mission_run as run  # noqa: E402
+
+MERGE = 'e' * 40
+CLOSURE_MUTATIONS = ['push', 'create', 'ready', 'merge']
+
+
+class LifecycleDouble(fx.HostedDouble):
+    """The hosted double extended with ready, merge, trunk objects and ref deletion."""
+
+    def __init__(self, repo, request):
+        super().__init__(repo, request)
+        self.draft, self.merged, self.base_tip = True, None, request['base_sha']
+        self.trunk = {'ci-gate': ('completed', 'success')}
+        self.tree = self.parents = None
+        self.open_rows, self.fail, self.crash, self.deny = [], None, None, None
+        self.ci_rows = [{'name': 'ci-gate', 'bucket': 'pass'}]
+
+    def _git_line(self, *args):
+        return subprocess.check_output(['git', '-C', str(self.repo), *args]).decode().strip()
+
+    def _effect(self, name, apply):
+        """Perform one hosted mutation, optionally interrupted around it or refused."""
+        if self.crash == ('before', name):
+            raise KeyboardInterrupt
+        if self.deny == name:
+            raise native.d.Rejected('NATIVE_COMMAND_FAILED')
+        self.mutations.append(name)
+        apply()
+        if self.crash == ('after', name):
+            raise KeyboardInterrupt
+
+    def run(self, tool, args, **kwargs):
+        if tool == self.gh and args[:2] == ['pr', 'ready']:
+            self._effect('ready', lambda: setattr(self, 'draft', False))
+        elif tool == self.gh and args[:2] == ['pr', 'merge']:
+            sha = args[args.index('--match-head-commit') + 1]
+            assert '--merge' in args and not any(a in args for a in ('--admin', '--auto', '--delete-branch'))
+
+            def apply():
+                assert sha == self.remote_head
+                self.merged, self.base_tip = MERGE, MERGE
+                self.tree = self.tree or self._git_line('rev-parse', sha + '^{tree}')
+                self.parents = self.parents or [self.request['base_sha'], sha]
+            self._effect('merge', apply)
+        else:
+            return super().run(tool, args, **kwargs)
+        return subprocess.CompletedProcess(args, 0, b'', b'')
+
+    def gh_json(self, *args):
+        if args[:2] == ('pr', 'view'):
+            row = dict(self.pr, isDraft=self.draft, state='MERGED' if self.merged else self.pr['state'],
+                       mergeCommit={'oid': self.merged} if self.merged else None)
+            return row
+        if args[:2] == ('pr', 'list') and 'number' == args[-1]:
+            return self.open_rows
+        if args[0] == 'api':
+            path = args[1].split('/', 3)[3]
+            if path.startswith('git/commits/'):
+                return {'sha': MERGE, 'tree': {'sha': self.tree}, 'parents': [{'sha': p} for p in self.parents]}
+            if path.startswith('compare/'):
+                return {'status': 'ahead' if self.merged else 'diverged'}
+            rows = [{'name': n, 'status': s, 'conclusion': c} for n, (s, c) in self.trunk.items()]
+            return {'total_count': len(rows), 'check_runs': rows}
+        return super().gh_json(*args)
+
+    def git_transport(self, *args, **kwargs):
+        if args[0] == 'ls-remote' and args[-1] == 'refs/heads/master':
+            return f'{self.base_tip}\t{args[-1]}\n'.encode()
+        return super().git_transport(*args, **kwargs)
+
+    def _guarded_push(self, destination, ref, sha, expected):
+        if set(sha) == {'0'}:
+            assert expected == self.remote_head
+            self._effect('delete', lambda: setattr(self, 'remote_head', None))
+            return
+        self._effect('push', lambda: setattr(self, 'remote_head', sha))
+
+
+# A fresh interpreter: only the mission directory and the hosted state cross the process boundary.
+CHILD = """
+import io, json, sys
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+sys.path[:0] = [sys.argv[1], sys.argv[2]]
+spec = json.loads(Path(sys.argv[3]).read_text())
+import test_mission_run as t
+from ai_sdlc import cli
+host = t.LifecycleDouble(Path(spec['repo']), spec['request'])
+vars(host).update(spec['state'])
+host.trunk = {'ci-gate': ('completed', 'success')}
+out = io.StringIO()
+with patch('ai_sdlc.delivery_native.NativeRemote', return_value=host), redirect_stdout(out):
+    cli.main(spec['argv'])
+print(json.dumps({'result': json.loads(out.getvalue().splitlines()[-1]), 'mutations': host.mutations}))
+"""
+
+
+REAL_OPEN = os.open
+
+
+def _interrupted_record(path, *args, **kwargs):
+    if str(path).endswith('acceptance.json'):
+        raise KeyboardInterrupt
+    return REAL_OPEN(path, *args, **kwargs)
+
+
+class LifecycleTests(unittest.TestCase):
+    git = fx.NativeCLITests.git
+
+    def setUp(self):
+        fx.NativeCLITests.setUp(self)
+        os.environ['XDG_STATE_HOME'] = str(Path(self.tmp.name) / 'state')
+        self.git('config', 'user.name', fx.IDENTITY[0])
+        self.git('config', 'user.email', fx.IDENTITY[1])
+        self.request['pull_request']['title'] = 'Change a'
+        self.host = LifecycleDouble(self.repo, self.request)
+        self.directory = run.default_directory(self.repo, 'feature/test')
+        durable = patch.object(run, '_durable', return_value=True)
+        durable.start()
+        self.addCleanup(durable.stop)
+
+    def invoke(self, *argv, answer='', tty=False, host=None):
+        stdin, out, err = fx.io.StringIO(answer), fx.io.StringIO(), fx.io.StringIO()
+        with patch('ai_sdlc.delivery_native.NativeRemote', return_value=host or self.host), \
+                patch('sys.stdin', stdin), patch.object(stdin, 'isatty', return_value=tty), \
+                fx.redirect_stdout(out), fx.redirect_stderr(err):
+            from ai_sdlc import cli
+            code = cli.main(['mission', *argv])
+        return code, json.loads(out.getvalue().splitlines()[-1]), err.getvalue()
+
+    def here(self, action, *more, **kwargs):
+        return self.invoke(action, '--repo', str(self.repo), *more, **kwargs)
+
+    def grant(self, *more):
+        code, result, _ = self.here('grant', '--mission-text', 'Change a', '--allow', 'a.txt', '--check', 'ci-gate',
+                                    '--base', 'master', *more, answer='YES\n', tty=True)
+        self.assertEqual((code, result['phase']), (0, 'GATE_1_GRANTED'), result)
+        return result
+
+    def delivered(self):
+        self.grant()
+        code, result, prompts = self.here('resume', '--message', 'Change a')
+        self.assertEqual((code, result['phase'], prompts), (0, 'AWAITING_GATE_2', ''), result)
+        return result['candidate_sha']
+
+    def accept(self, *more, **kwargs):
+        kwargs.setdefault('answer', 'YES\n')
+        kwargs.setdefault('tty', True)
+        return self.here('accept', *more, **kwargs)
+
+    def blocked(self, reason, action='resume', *more, **kwargs):
+        before = list(self.host.mutations)
+        code, result, _ = (self.accept(*more, **kwargs) if action == 'accept' else self.here(action, *more, **kwargs))
+        self.assertEqual((result['reasons'], self.host.mutations), ([reason], before), result)
+        self.assertIn(code, (1, 2, 3, 4))
+        return result
+
+    def fresh(self):
+        self.tmp.cleanup()
+        self.setUp()
+
+    def test_grant_resume_accept_reaches_verified_closure_without_prompts_or_files(self):
+        candidate = self.delivered()
+        code, result, prompts = self.accept()
+        self.assertEqual((code, result['phase'], result['merge_sha'], result['retirement']),
+                         (0, 'CLOSED', MERGE, 'NOT_GRANTED'), result)
+        self.assertEqual(prompts.count('Type YES'), 1)
+        self.assertEqual(self.host.mutations, CLOSURE_MUTATIONS)
+        receipt = json.loads(Path(result['receipt']).read_text())
+        self.assertEqual((receipt['candidate_sha'], receipt['assurance'], receipt['independent_review']),
+                         (candidate, 'POLICY_ONLY', 'NOT_RUN'))
+        data = Path(result['receipt']).read_bytes()
+        code, again, prompts = self.here('resume')
+        self.assertEqual((code, again['phase'], prompts), (0, 'CLOSED', ''))
+        self.assertEqual((Path(result['receipt']).read_bytes(), self.host.mutations), (data, CLOSURE_MUTATIONS))
+        for line in (self.directory / 'MANIFEST.sha256').read_text().splitlines():
+            digest, name = line.split('  ')
+            if not name.endswith('.jsonl'):
+                self.assertEqual(fx_sha(self.directory / name), digest, name)
+        self.assertEqual(self.directory.stat().st_mode & 0o077, 0)
+
+    def test_resume_without_a_description_or_a_terminal_says_exactly_what_next(self):
+        self.blocked('GRANT_MISSING')
+        self.grant()
+        code, result, _ = self.here('resume')
+        self.assertEqual((code, result['phase']), (2, 'NEEDS_CANDIDATE'))
+        self.assertEqual(self.host.mutations, [])
+        self.here('resume', '--message', 'Change a')
+        result = self.blocked('NON_INTERACTIVE_APPROVAL_REQUIRED', 'accept', tty=False)
+        self.assertEqual((result['phase'], result['next']),
+                         ('HANDOFF', run.command('accept', self.repo, self.directory)))
+        self.blocked('APPROVAL_REQUIRED', 'accept', answer='no\n')
+        self.assertFalse((self.directory / 'acceptance.json').exists())
+
+    def test_unavailable_capability_hands_off_the_one_resume_command(self):
+        self.grant()
+        with patch.object(self.host, 'gh_json', side_effect=native.d.Rejected('NATIVE_COMMAND_FAILED')):
+            result = self.blocked('NATIVE_COMMAND_FAILED', 'resume', '--message', 'Change a')
+        self.assertEqual((result['phase'], result['next']),
+                         ('HANDOFF', run.command('resume', self.repo, self.directory)))
+        self.assertEqual(self.git('rev-parse', 'HEAD').strip(), self.base)
+        self.assertEqual(self.here('resume', '--message', 'Change a')[1]['phase'], 'AWAITING_GATE_2')
+
+    def test_changes_outside_the_envelope_and_foreign_git_variables_refuse(self):
+        self.grant()
+        (self.repo / 'b.txt').write_text('outside')
+        self.blocked('GRANT_PATH_OUTSIDE', 'resume', '--message', 'Change a')
+        (self.repo / 'b.txt').unlink()
+        os.environ['GIT_DIR'] = str(self.repo / '.git')
+        self.blocked('UNSAFE_GIT_ENVIRONMENT', 'resume', '--message', 'Change a')
+        del os.environ['GIT_DIR']
+        os.environ.update(GIT_EDITOR='false', GIT_PAGER='cat')
+        self.assertEqual(self.here('resume', '--message', 'Change a')[1]['phase'], 'AWAITING_GATE_2')
+
+    def test_ci_states_stay_distinct_through_delivery_and_acceptance(self):
+        self.grant()
+        for rows, phase, code, reason in (
+                ([{'name': 'ci-gate', 'bucket': 'pending'}], 'AWAITING_CI', 1, 'REQUIRED_CHECKS_PENDING'),
+                ([{'name': 'ci-gate', 'bucket': 'fail'}], 'CI_FAILED', 4, 'REQUIRED_CHECKS_FAILED'),
+                (b'authorization unavailable\n', 'CI_UNKNOWN', 3, 'REQUIRED_CHECKS_UNKNOWN')):
+            self.host.ci_rows = rows
+            done = self.here('resume', '--message', 'Change a')
+            self.assertEqual((done[0], done[1]['phase']), (code, phase), done[1])
+            self.blocked(reason, 'accept')
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+
+    def test_acceptance_drift_mutates_nothing(self):
+        self.delivered()
+        for change, restore, reason in (
+                (dict(base_tip='f' * 40), dict(base_tip=self.base), 'REMOTE_BASE_MOVED'),
+                (dict(draft=False), dict(draft=True), 'PR_DRAFT_STATE_UNEXPECTED')):
+            vars(self.host).update(change)
+            self.blocked(reason, 'accept')
+            vars(self.host).update(restore)
+        head, self.host.remote_head = self.host.remote_head, 'f' * 40
+        self.blocked('REMOTE_HEAD_CHANGED', 'accept')
+        self.host.remote_head = head
+        self.host.pr['isCrossRepository'] = True
+        self.blocked('PR_IDENTITY_MISMATCH', 'accept')
+        self.host.pr['isCrossRepository'] = False
+        (self.repo / 'a.txt').write_text('later')
+        self.blocked('WORKTREE_CHANGED', 'accept')
+        self.git('commit', '-am', 'later')
+        self.blocked('COMMIT_IDENTITY_MISMATCH', 'accept')
+        self.assertFalse((self.directory / 'acceptance.json').exists())
+
+    def test_altered_expired_relocated_or_substituted_acceptance_never_merges(self):
+        self.delivered()
+        self.host.deny = 'ready'
+        self.assertEqual(self.accept()[1]['reasons'], ['CLOSURE_OUTCOME_UNRESOLVED'])
+        self.host.deny = None
+        path = self.directory / 'acceptance.json'
+        original = path.read_bytes()
+
+        def rewrite(reseal, **changes):
+            value = dict(json.loads(original), **changes)
+            if reseal:
+                value['digest'] = d.digest({k: v for k, v in value.items() if k != 'digest'})
+            path.write_bytes(d.canonical(value))
+
+        rewrite(False, candidate_sha='f' * 40)
+        self.blocked('GRANT_ALTERED')
+        rewrite(True, candidate_sha='f' * 40)
+        self.blocked('GRANT_ALTERED')
+        rewrite(True, assurance='TECHNICALLY_ENFORCED')
+        self.blocked('ASSURANCE_LABEL_UNPROVEN')
+        path.write_bytes((self.directory / 'grant.json').read_bytes())
+        self.blocked('GRANT_GATE_MISMATCH')
+        path.write_bytes(original)
+        copied = self.directory.parent / 'copied'
+        shutil.copytree(self.directory, copied)
+        copied.chmod(0o700)
+        self.blocked('GRANT_RELOCATED', 'resume', '--mission', str(copied))
+        self.assertEqual(self.host.mutations, ['push', 'create'])
+
+    def test_expired_acceptance_cannot_mutate(self):
+        self.delivered()
+        past = time.time() - 7200
+        with patch.object(run.Closure, 'run', return_value=dict(phase='CLOSED', reasons=[])):
+            real = run.accept
+            with patch.object(run, 'accept', lambda *a, **k: real(*a[:4], hours=1, clock=lambda: past)):
+                self.accept()
+        self.blocked('GRANT_EXPIRED')
+
+    def test_denied_merge_is_not_retried_and_a_native_merge_is_reconciled(self):
+        self.delivered()
+        self.host.deny = 'merge'
+        self.assertEqual(self.accept()[1]['reasons'], ['CLOSURE_OUTCOME_UNRESOLVED'])
+        self.host.deny = None
+        self.blocked('CLOSURE_OUTCOME_UNRESOLVED')
+        self.assertEqual(self.host.mutations, ['push', 'create', 'ready'])
+        sha = self.host.remote_head
+        self.host.run('/bin/gh', ['pr', 'merge', '42', '--merge', '--match-head-commit', sha])  # owner, natively
+        self.assertEqual(self.here('resume')[1]['phase'], 'CLOSED')
+        self.assertEqual(self.host.mutations, CLOSURE_MUTATIONS)
+
+    def test_trunk_results_gate_closure(self):
+        for change, reason in ((dict(tree='f' * 40), 'TRUNK_TREE_MISMATCH'),
+                               (dict(parents=['f' * 40, 'a' * 40]), 'TRUNK_PARENTS_MISMATCH'),
+                               (dict(trunk={'ci-gate': ('completed', 'skipped')}), 'TRUNK_CHECKS_FAILED'),
+                               (dict(trunk={'ci-gate': ('completed', 'failure')}), 'TRUNK_CHECKS_FAILED')):
+            self.delivered()
+            vars(self.host).update(change)
+            self.assertEqual(self.accept()[1]['reasons'], [reason])
+            self.assertFalse((self.directory / 'closure-receipt.json').exists())
+            self.fresh()
+        self.delivered()
+        for trunk in ({}, {'ci-gate': ('in_progress', None)}):
+            self.host.trunk = trunk
+            code, result, _ = self.here('resume') if self.host.merged else self.accept()
+            self.assertEqual((code, result['phase']), (1, 'AWAITING_TRUNK_CHECKS'))
+        self.host.trunk = {'ci-gate': ('completed', 'success')}
+        self.assertEqual(self.here('resume')[1]['phase'], 'CLOSED')
+        self.assertEqual(self.host.mutations, CLOSURE_MUTATIONS)
+
+    def test_interruption_around_ready_and_merge_never_replays(self):
+        for name in ('ready', 'merge'):
+            for when in ('before', 'after'):
+                with self.subTest(step=name, when=when):
+                    self.delivered()
+                    self.host.crash = (when, name)
+                    self.assertEqual(self.accept()[1]['phase'], 'UNKNOWN')
+                    self.host.crash = None
+                    written = list(self.host.mutations)
+                    code, result, _ = self.here('resume')
+                    if when == 'after':
+                        self.assertEqual(result['phase'], 'CLOSED', result)
+                        self.assertEqual(self.host.mutations, CLOSURE_MUTATIONS)
+                    else:
+                        self.assertEqual((result['reasons'], self.host.mutations),
+                                         (['CLOSURE_OUTCOME_UNRESOLVED'], written))
+                    self.fresh()
+
+    def test_interruption_around_the_receipt_reconciles(self):
+        real = run._write
+        for when in ('before', 'after'):
+            self.delivered()
+
+            def write(path, data):
+                if path.name == 'closure-receipt.json':
+                    if when == 'after':
+                        real(path, data)
+                    raise KeyboardInterrupt
+                real(path, data)
+
+            with patch.object(run, '_write', write):
+                self.assertEqual(self.accept()[1]['phase'], 'UNKNOWN')
+            self.assertEqual(self.here('resume')[1]['phase'], 'CLOSED')
+            self.assertEqual(self.host.mutations, CLOSURE_MUTATIONS)
+            self.fresh()
+
+    def merged_with_retirement(self):
+        """Accept with retirement while the checkout still holds the branch, so the branch is retained."""
+        self.delivered()
+        code, result, _ = self.accept('--retire-branch')
+        self.assertEqual((result['phase'], result['retirement']), ('CLOSED', 'RETAINED:RETIRE_BRANCH_CHECKED_OUT'))
+        self.assertEqual(self.host.mutations, CLOSURE_MUTATIONS)
+        return result
+
+    def retirement(self):
+        code, result, _ = self.here('resume', '--mission', str(self.directory))
+        self.assertEqual(result['phase'], 'CLOSED', result)
+        return result['retirement']
+
+    def test_each_missing_retirement_prerequisite_retains_the_branch(self):
+        self.merged_with_retirement()
+        self.git('switch', '--detach')
+        candidate = self.host.remote_head
+        other = Path(self.tmp.name) / 'linked'
+        self.git('worktree', 'add', str(other), 'feature/test')
+        self.assertEqual(self.retirement(), 'RETAINED:RETIRE_BRANCH_CHECKED_OUT')
+        shutil.rmtree(other)
+        self.assertEqual(self.retirement(), 'RETAINED:RETIRE_WORKTREE_UNKNOWN')
+        self.git('worktree', 'prune')
+        self.host.remote_head = 'f' * 40
+        self.assertEqual(self.retirement(), 'RETAINED:RETIRE_TIP_MOVED')
+        self.host.remote_head = candidate
+        self.git('update-ref', 'refs/heads/feature/test', self.base)
+        self.assertEqual(self.retirement(), 'RETAINED:RETIRE_LOCAL_COMMITS')
+        self.git('update-ref', 'refs/heads/feature/test', candidate)
+        self.host.open_rows = [{'number': 7}]
+        self.assertEqual(self.retirement(), 'RETAINED:RETIRE_OPEN_PULL_REQUEST')
+        self.host.open_rows = []
+        with patch.object(run, '_durable', return_value=False):
+            self.assertEqual(self.retirement(), 'RETAINED:RETIRE_EVIDENCE_NOT_DURABLE')
+        (self.directory / 'hold').write_text('incident')
+        self.assertEqual(self.retirement(), 'RETAINED:RETIRE_HOLD')
+        (self.directory / 'hold').unlink()
+        with patch.object(self.host, 'contains', side_effect=[True, False]):
+            self.assertEqual(self.retirement(), 'RETAINED:RETIRE_UNMERGED_COMMITS')
+        self.assertEqual(self.host.mutations, CLOSURE_MUTATIONS)
+        self.assertEqual(self.retirement(), 'RETIRED')
+        self.assertEqual(self.retirement(), 'RETIRED')
+        self.assertEqual(self.host.mutations, CLOSURE_MUTATIONS + ['delete'])
+
+    def test_retirement_interruption_and_denial_never_replay(self):
+        for fault in (('before', None), ('after', None), (None, 'delete')):
+            with self.subTest(fault=fault):
+                self.merged_with_retirement()
+                self.git('switch', '--detach')
+                if fault[0]:
+                    self.host.crash = (fault[0], 'delete')
+                    self.assertEqual(self.here('resume', '--mission', str(self.directory))[1]['phase'], 'UNKNOWN')
+                    self.host.crash = None
+                else:
+                    self.host.deny = fault[1]
+                    self.assertEqual(self.retirement(), 'RETAINED:CLOSURE_OUTCOME_UNRESOLVED')
+                    self.host.deny = None
+                self.assertEqual(self.retirement(),
+                                 'RETIRED' if fault[0] == 'after' else 'RETAINED:CLOSURE_OUTCOME_UNRESOLVED')
+                self.assertEqual(self.host.mutations.count('delete'), 1 if fault[0] == 'after' else 0)
+                self.fresh()
+
+    def test_interrupted_delivery_resumes_through_the_one_command(self):
+        for name in ('push', 'create'):
+            with self.subTest(after=name):
+                self.grant()
+                if name == 'push':
+                    self.host.crash = ('after', 'push')
+                else:
+                    self.host.interrupt = 'create'
+                self.assertEqual(self.here('resume', '--message', 'Change a')[1]['phase'], 'UNKNOWN')
+                self.host.crash = self.host.interrupt = None
+                self.assertEqual(self.here('resume')[1]['phase'], 'AWAITING_GATE_2')
+                self.assertEqual(self.host.mutations, ['push', 'create'])
+                self.assertEqual(self.git('rev-list', '--count', 'HEAD').strip(), '2')
+                self.fresh()
+
+    def test_interrupted_gate_two_capture_is_preserved_and_captured_again(self):
+        self.delivered()
+        with patch.object(run.os, 'open', _interrupted_record):
+            self.assertEqual(self.accept()[1]['phase'], 'UNKNOWN')
+        self.blocked('ACCEPTANCE_INCOMPLETE')
+        self.assertEqual(self.accept()[1]['phase'], 'CLOSED')
+        self.assertEqual(len(list(self.directory.glob('closure.interrupted-*.jsonl'))), 1)
+
+    def test_a_fresh_process_resumes_from_the_mission_directory_alone(self):
+        self.delivered()
+        self.host.trunk = {}
+        self.assertEqual(self.accept()[1]['phase'], 'AWAITING_TRUNK_CHECKS')
+        keys = ('remote_head', 'pr', 'draft', 'merged', 'base_tip', 'tree', 'parents', 'mutations')
+        spec = Path(self.tmp.name) / 'process.json'
+        spec.write_text(json.dumps(dict(
+            repo=str(self.repo), request=self.request, state={k: getattr(self.host, k) for k in keys},
+            argv=['mission', 'resume', '--repo', str(self.repo), '--mission', str(self.directory),
+                  '--executor', 'another-provider'])))
+        tests = str(Path(__file__).resolve().parent)
+        root = str(Path(run.__file__).resolve().parents[1])
+        done = subprocess.run([sys.executable, '-I', '-B', '-c', CHILD, root, tests, str(spec)],
+                              capture_output=True, text=True, timeout=120, cwd=self.tmp.name)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        result = json.loads(done.stdout.splitlines()[-1])
+        self.assertEqual((result['result']['phase'], result['mutations']), ('CLOSED', CLOSURE_MUTATIONS))
+        declared = json.loads((self.directory / 'evidence' / 'executor.json').read_text())
+        self.assertEqual(declared['declared_executor'], 'another-provider')
+
+    def test_volatile_directories_are_not_durable_evidence(self):
+        patch.stopall()
+        self.assertFalse(run._durable(Path('/tmp/mission')))
+        self.assertTrue(run._durable(Path('/var/lib/kuwaken/mission')))
+
+
+def fx_sha(path):
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+if __name__ == '__main__':
+    unittest.main()
