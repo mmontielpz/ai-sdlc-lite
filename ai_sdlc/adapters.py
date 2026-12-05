@@ -693,8 +693,10 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         limitations.append(
             'verify-runner permission (shell(<mission>/verify-runner)) is POLICY_ONLY: mode 0500 is not an immutability '
             'or security boundary for same-UID processes, native shell(<path>) matches by executable name while extra '
-            'arguments are rejected by the runner, and running authorized verification commands executes repository/test '
-            'code with host-user filesystem privileges without OS sandbox containment'
+            'arguments are rejected by the runner, Python -I isolation and environment allowlisting do not provide OS '
+            'sandbox containment, pre-start dynamic-linker variables (such as LD_PRELOAD) and same-UID mutations remain '
+            'outside process-level boundaries, and running authorized verification commands executes repository/test '
+            'code with host-user filesystem privileges'
         )
     return {
         'contract': PROFILE_SCHEMA,

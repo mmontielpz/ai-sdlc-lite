@@ -1260,7 +1260,8 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         self.assertFalse(any('python' in a for a in prof['args']))
         self.assertIn('shell(git push:*)', prof['args'])
         self.assertTrue(any('not an immutability' in note and 'POLICY_ONLY' in note for note in prof['limitations']))
-        self.assertTrue(any('without OS sandbox containment' in note for note in prof['limitations']))
+        self.assertTrue(any('do not provide OS sandbox containment' in note and 'LD_PRELOAD' in note
+                            for note in prof['limitations']))
 
         # Codex rejects verify_runner
         _, err = adapters.derive_profile('codex', self.repo, mode='implement', grant=captured,
