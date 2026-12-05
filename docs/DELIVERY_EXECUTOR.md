@@ -285,11 +285,22 @@ kuwaken mission reconcile --repo /path/to/checkout --mission /private/mission \
 
 The command validates the exact candidate, base, branch, repository, sealed plan
 digest, remote sidecar and PR identity, delivery journal, candidate proof,
-separate hosted authorization, and the local Gate 1 envelope. The local envelope
-is never treated as hosted authorization. Imported files are created exclusively
-with provenance digests; repeated execution verifies the existing record and is
-idempotent. Changed, incomplete, conflicting, or unauthorized evidence fails
-closed without overwriting artifacts. Gate 2 remains a separate owner decision.
+separate hosted authorization, and the local Gate 1 envelope. The native sidecar
+stores operation steps and the receipt at the top level. Older reconciliation
+evidence stores them inside the binding. Both exact layouts are read through the
+same validator. Imported copies preserve their original bytes and digests.
+Reconciliation can resume an interrupted import when the copies and journal
+still match. Changed, incomplete, mixed, or unauthorized evidence fails closed.
+
+After import, `mission resume` reports the imported candidate for review
+without running delivery. For Gate 2, supply the applicable security checks
+with one `--security-check NAME` option per context on `mission accept`.
+The owner reviews the exact candidate, reconciliation digest, and check names
+at the existing Gate 2 prompt. The executor requires fresh checks on that
+candidate, the recorded base, and the applicable checks on the actual trunk
+merge. Historical import can preserve evidence after the hosted head or base
+has moved. Such a record cannot authorize closure. An older acceptance without the
+bound security list also blocks imported closure.
 
 ## Mission lifecycle
 
