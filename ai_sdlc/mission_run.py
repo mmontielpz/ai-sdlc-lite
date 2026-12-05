@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -757,6 +758,64 @@ def _verify_guided(repo, directory, gate1, context):
     _scope_command('verify', repo, directory, result=result, baseline_record=directory / 'baseline.json')
 
 
+def _codex_config(exe, repo, env):
+    '''Read native configuration through stdio only. Never start a thread or model turn.'''
+    with subprocess.Popen([exe, 'app-server', '--listen', 'stdio://'], cwd=repo, env=env,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as server:
+        deadline = time.monotonic() + 15
+        pending = bytearray()
+        received = 0
+
+        def send(method, params, identity=None):
+            request = {'method': method, 'params': params}
+            if identity is not None:
+                request['id'] = identity
+            server.stdin.write((json.dumps(request) + '\n').encode())
+            server.stdin.flush()
+
+        def read(identity):
+            nonlocal received
+            while time.monotonic() < deadline:
+                end = pending.find(b'\n')
+                if end < 0:
+                    ready, _, _ = select.select([server.stdout], [], [], max(0, deadline - time.monotonic()))
+                    if not ready:
+                        break
+                    chunk = os.read(server.stdout.fileno(), 65536)
+                    received += len(chunk)
+                    if not chunk or received > 1024 * 1024:
+                        break
+                    pending.extend(chunk)
+                    continue
+                value = json.loads(pending[:end])
+                del pending[:end + 1]
+                if isinstance(value, dict) and 'id' not in value and 'method' in value and 'error' not in value:
+                    continue
+                if (not isinstance(value, dict) or type(value.get('id')) is not int or value['id'] != identity
+                        or 'error' in value or not isinstance(value.get('result'), dict)):
+                    break
+                return value['result']
+            raise ValueError('native configuration unavailable')
+
+        try:
+            send('initialize', {'clientInfo': {'name': 'kuwaken', 'title': 'KUWAKEN', 'version': '1'},
+                                'capabilities': {'experimentalApi': True}}, 0)
+            identity = read(0)
+            agent = identity.get('userAgent')
+            if (not isinstance(agent, str) or not agent.startswith('kuwaken/0.174.0 ')
+                    or identity.get('platformOs') != 'linux'):
+                raise ValueError('unsupported native Codex version or platform')
+            send('initialized', {})
+            send('config/read', {'cwd': str(repo), 'includeLayers': False}, 1)
+            config = read(1)['config']
+            send('configRequirements/read', {}, 2)
+            return config, read(2)['requirements']
+        finally:
+            # The probe owns only this short-lived stdio process.
+            if server.poll() is None:
+                server.kill()
+
+
 def _run_guided_worker(repo, directory, captured, codex, verification):
     baseline, worker = directory / 'baseline.json', directory / 'worker'
     worker.mkdir(mode=0o700)
@@ -770,12 +829,16 @@ def _run_guided_worker(repo, directory, captured, codex, verification):
         f'list in {worker / "result.json"} under RESULT_CONTRACT.md. '
         'Use the exact allowed paths above. Finish only after verification.'
     )
-    argv = [codex, 'exec', '--ephemeral', '--sandbox', 'workspace-write', '--cd', str(repo),
-            '--add-dir', str(worker), '--json', prompt]
+    from .cli import _native_invocation, _resolve_profile
+
+    flags = ['--repo', str(repo), '--mission', str(directory), '--mode', 'implement', '--evidence', str(worker)]
+    profile, _, _, meta, error = _resolve_profile('codex', flags, allow_mode_and_format=True)
+    d.require(error is None and profile['grant_sha256'] == captured['digest'], error or 'GRANT_BINDING_CHANGED')
+    argv, env = _native_invocation('codex', codex, repo, profile, meta[1], ('exec', '--ephemeral', '--json', prompt))
     started = time.monotonic()
     usage = 'UNKNOWN'
     with os.fdopen(os.open(worker / 'codex.jsonl', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as log:
-        with subprocess.Popen(argv, cwd=repo, stdin=subprocess.DEVNULL, stdout=log, start_new_session=True) as worker_process:
+        with subprocess.Popen(argv, cwd=repo, env=env, stdin=subprocess.DEVNULL, stdout=log, start_new_session=True) as worker_process:
             try:
                 exit_code = worker_process.wait(timeout=MAX_WAIT)
             except (KeyboardInterrupt, subprocess.TimeoutExpired):
@@ -792,8 +855,13 @@ def _run_guided_worker(repo, directory, captured, codex, verification):
                 event = json.loads(line)
                 if isinstance(event, dict) and event.get('type') == 'turn.completed':
                     counts = event.get('usage')
-                    if isinstance(counts, dict) and all(type(n) is int and n >= 0 for n in counts.values()):
-                        usage = counts
+                    fields = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens',
+                              'output_tokens', 'reasoning_output_tokens')
+                    if isinstance(counts, dict):
+                        sample = {name: counts[name] for name in fields if name in counts}
+                        if (all(name in sample for name in ('input_tokens', 'cached_input_tokens', 'output_tokens'))
+                                and all(type(n) is int and n >= 0 for n in sample.values()) and any(sample.values())):
+                            usage = sample
     _evidence(directory, 'guided-worker', dict(worker_commands=1, exit_code=exit_code,
                                               elapsed_ms=int((time.monotonic() - started) * 1000),
                                               reported_usage=usage, native_approval_prompts='UNKNOWN'))

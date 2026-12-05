@@ -59,6 +59,7 @@ USAGE = (
     '  verify|baseline|seal|codes   run scripts/verify_scope.py with the same arguments (verify supports --format summary|json)\n'
     '  doctor                       read-only environment and framework check\n'
     '  status [--repo PATH]         read-only HEAD and active-task report\n'
+    '  codex                        launch native Codex with checked mission scope\n'
     '  adapter list|validate|matrix read-only provider adapter declarations (see adapters/README.md)\n'
     '  delivery plan|verify|report|execute|recover  delivery preflight, local commit, and observe-only recovery (docs/DELIVERY_CONTRACT.md)\n'
     '  mission grant|resume|accept|status  one mission from Gate 1 to verified closure (docs/DELIVERY_EXECUTOR.md)\n'
@@ -545,6 +546,15 @@ def _resolve_profile(provider, args, allow_mode_and_format=False):
         try:
             with mission.Mission(repo, mission_dir) as held:
                 grant_data = held.grant
+                if provider == 'codex':
+                    held._live()
+                    bound_branch = mission_run._branch(repo)
+                    bound_head = mission_run._line(repo, 'rev-parse', '--verify', 'HEAD')
+                    origin = mission_run._line(repo, 'config', '--local', '--get', 'remote.origin.url')
+                    delivery.require((repo / '.git').is_dir() and not (repo / '.git').is_symlink()
+                                     and bound_branch == grant_data['branch'] and bound_head == held.base
+                                     and origin.removesuffix('.git') == grant_data['repository'],
+                                     'GRANT_REPOSITORY_MISMATCH')
         except (delivery.Rejected, OSError, ValueError, KeyError, TypeError) as exc:
             return None, None, None, None, 'invalid mission grant (%s); rejected without fallback' % exc
         if branch is not None and grant_data.get('branch') != branch:
@@ -686,6 +696,9 @@ def _cmd_adapter_profile(rest):
         _err('ai_sdlc adapter profile: BLOCKED: %s' % err)
         return 2
     skill_present, _ = meta
+    if provider == 'codex' and fmt != 'json':
+        _err('ai_sdlc adapter profile: Codex profiles are diagnostic only; use --format json or kuwaken codex')
+        return 2
     if fmt == 'json':
         out = dict(profile, skill='PRESENT' if skill_present else 'NOT_SEEN')
         _emit(json.dumps(out, sort_keys=True) + '\n')
@@ -699,45 +712,82 @@ def _cmd_adapter_profile(rest):
     return 0
 
 
-def _cmd_copilot(rest):
+def _native_invocation(provider, exe, repo, profile, kuwaken_bin, mode_args=()):
+    from ai_sdlc import adapters, delivery, mission_run
+
+    delivery.require(os.environ.get('KUWAKEN_SESSION') != '1', 'NESTED_NATIVE_LAUNCH')
+    env = _session_env(profile, repo, kuwaken_bin)
+    if provider == 'codex':
+        for name in ('GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN',
+                     'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN'):
+            env.pop(name, None)
+        try:
+            config, requirements = mission_run._codex_config(exe, repo, env)
+        except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+            raise delivery.Rejected('native Codex policy UNKNOWN (%s)' % type(exc).__name__) from None
+        error = adapters.codex_policy(profile, config, requirements)
+        delivery.require(error is None, error or '')
+        if profile['mode'] == 'implement':
+            # Configuration inspection can take time. Re-read the live grant and checkout before launch.
+            flags = ['--repo', str(repo), '--mission', profile['mission_dir'], '--mode', 'implement']
+            if profile['evidence_dir']:
+                flags += ['--evidence', profile['evidence_dir']]
+            current, _, _, _, error = _resolve_profile('codex', flags, allow_mode_and_format=True)
+            delivery.require(error is None and current['grant_sha256'] == profile['grant_sha256'],
+                             'GRANT_BINDING_CHANGED')
+    return [exe, *mode_args, *profile['args']], env
+
+
+def _cmd_native(provider, rest):
+    from ai_sdlc import delivery
+
+    codex = provider == 'codex'
     if rest and rest[0] in ('-h', '--help', 'help'):
-        sys.stdout.write(
-            'usage: kuwaken copilot [--repo PATH] [--mission DIR] [--evidence DIR] [--allow-kuwaken] [--no-auto-update]\n')
+        flags = '[--mode observe|implement]' if codex else '[--allow-kuwaken] [--no-auto-update]'
+        sys.stdout.write('usage: kuwaken %s [--repo PATH] [--mission DIR] [--evidence DIR] %s\n' %
+                         (provider, flags))
         return 0
     if os.environ.get('KUWAKEN_SESSION') == '1':
-        _err('kuwaken copilot: BLOCKED: already inside an active KUWAKEN session (KUWAKEN_SESSION=1); nested launch refused')
+        _err('kuwaken %s: BLOCKED: already inside an active KUWAKEN session (KUWAKEN_SESSION=1); nested launch refused'
+             % provider)
         return 2
-    profile, repo, _, meta, err = _resolve_profile('copilot', rest, allow_mode_and_format=False)
+    if codex and any(arg in ('--format', '--allow-kuwaken') for arg in rest):
+        _err('kuwaken codex: BLOCKED: unsupported launch option')
+        return 2
+    profile, repo, _, meta, err = _resolve_profile(provider, rest, allow_mode_and_format=codex)
     if err:
-        _err('kuwaken copilot: BLOCKED: %s' % err)
+        _err('kuwaken %s: BLOCKED: %s' % (provider, err))
         return 2
     skill_present, kuwaken_bin = meta
-    exe = shutil.which('copilot')
+    exe = shutil.which(provider)
     if not exe:
-        _err('kuwaken copilot: BLOCKED: native copilot executable not found on PATH')
+        _err('kuwaken %s: BLOCKED: native %s executable not found on PATH' % (provider, provider))
         return 2
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        _err('kuwaken copilot: BLOCKED: interactive terminal required')
+        _err('kuwaken %s: BLOCKED: interactive terminal required' % provider)
         return 2
-    version = _probe_copilot_version(exe)
-    _err('kuwaken copilot: mode=%s assurance=%s grant=%s skill=%s version=%s' % (
-        profile['mode'], profile['assurance'],
-        profile['grant_sha256'][:12] if profile['grant_sha256'] else 'none',
-        'PRESENT' if skill_present else 'NOT_SEEN', version))
-    _err('Limitations: ' + '; '.join(profile['limitations']))
-    sys.stdout.flush()
-    sys.stderr.flush()
-    usage_before = _usage_fingerprint(profile.get('usage_file'))
-    child_env = _session_env(profile, repo, kuwaken_bin)
+    version = '0.174.0' if codex else _probe_copilot_version(exe)
     try:
-        completed = subprocess.run([exe, *profile['args']], cwd=str(repo), env=child_env)
+        argv, env = _native_invocation(provider, exe, repo, profile, kuwaken_bin)
+        _err('kuwaken %s: mode=%s assurance=%s grant=%s skill=%s version=%s' % (
+            provider, profile['mode'], profile['assurance'],
+            profile['grant_sha256'][:12] if profile['grant_sha256'] else 'none',
+            'PRESENT' if skill_present else 'NOT_SEEN', version))
+        _err('Limitations: ' + '; '.join(profile['limitations']))
+        sys.stdout.flush()
+        sys.stderr.flush()
+        usage_before = _usage_fingerprint(profile.get('usage_file'))
+        completed = subprocess.run(argv, cwd=str(repo), env=env)
+    except delivery.Rejected as exc:
+        _err('kuwaken %s: BLOCKED: %s' % (provider, exc))
+        return 2
     except OSError as exc:
-        _err('kuwaken copilot: BLOCKED: could not launch copilot: %s' % exc.__class__.__name__)
+        _err('kuwaken %s: BLOCKED: could not launch %s: %s' % (provider, provider, exc.__class__.__name__))
         return 2
     if profile.get('usage_file'):
-        _err('kuwaken copilot: usage_artifact=%s' % _verify_usage_artifact(profile['usage_file'], usage_before))
+        _err('kuwaken %s: usage_artifact=%s' % (provider, _verify_usage_artifact(profile['usage_file'], usage_before)))
     if completed.returncode < 0:
-        _err('kuwaken copilot: BLOCKED: copilot ended by signal %d.' % (-completed.returncode))
+        _err('kuwaken %s: BLOCKED: %s ended by signal %d.' % (provider, provider, -completed.returncode))
         return 2
     return completed.returncode
 
@@ -780,8 +830,8 @@ def main(argv=None):
             return _cmd_adapter_profile(rest[1:])
         from ai_sdlc import adapters  # imported lazily so the other commands are unaffected
         return adapters.main(rest)
-    if command == 'copilot':
-        return _cmd_copilot(rest)
+    if command in ('copilot', 'codex'):
+        return _cmd_native(command, rest)
     if command == 'delivery':
         from ai_sdlc import delivery
         return delivery.main(rest)
