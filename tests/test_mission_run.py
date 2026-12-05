@@ -1226,6 +1226,55 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(d.Rejected, 'GUIDED_VERIFY_EXECUTABLE_UNSAFE'):
             run._resolve_trusted_executable(str(ww_tool), rev_repo, rev_dir, trusted_path)
 
+        # Group-writable paths require verified user-private-group membership (ownership alone is insufficient).
+        import grp as _grp
+        import pwd as _pwd
+        from types import SimpleNamespace
+        upg_dir = Path(self.tmp.name) / 'upg-bin'
+        upg_dir.mkdir(mode=0o775)
+        upg_dir.chmod(0o775)
+        upg_tool = upg_dir / 'tool'
+        upg_tool.write_text('#!%s -I\nprint("UPG_OK")\n' % os.path.realpath(sys.executable), encoding='utf-8')
+        upg_tool.chmod(0o775)
+        upg_st = upg_tool.stat()
+        euid = os.geteuid()
+        me_pw = SimpleNamespace(pw_name='me', pw_uid=euid, pw_gid=upg_st.st_gid)
+        root_pw = SimpleNamespace(pw_name='root', pw_uid=0, pw_gid=0)
+        other_pw = SimpleNamespace(pw_name='other', pw_uid=euid + 1, pw_gid=upg_st.st_gid)
+        # Positive: verified single-user primary group (no other non-root members) is accepted.
+        with patch.object(_pwd, 'getpwuid', return_value=me_pw), \
+                patch.object(_pwd, 'getpwall', return_value=[root_pw, me_pw]), \
+                patch.object(_grp, 'getgrgid', return_value=SimpleNamespace(gr_mem=['me'])):
+            spec_ok = run._resolve_trusted_executable(str(upg_tool), rev_repo, rev_dir, trusted_path)
+            self.assertEqual(spec_ok['canonical'], str(upg_tool.resolve()))
+        # Negative: another user in gr_mem fails closed despite current-user ownership.
+        with patch.object(_pwd, 'getpwuid', return_value=me_pw), \
+                patch.object(_pwd, 'getpwall', return_value=[root_pw, me_pw]), \
+                patch.object(_grp, 'getgrgid', return_value=SimpleNamespace(gr_mem=['me', 'other'])):
+            with self.assertRaisesRegex(d.Rejected, 'GUIDED_VERIFY_EXECUTABLE_UNSAFE'):
+                run._resolve_trusted_executable(str(upg_tool), rev_repo, rev_dir, trusted_path)
+        # Negative: another user sharing primary pw_gid fails closed.
+        with patch.object(_pwd, 'getpwuid', return_value=me_pw), \
+                patch.object(_pwd, 'getpwall', return_value=[root_pw, me_pw, other_pw]), \
+                patch.object(_grp, 'getgrgid', return_value=SimpleNamespace(gr_mem=[])):
+            with self.assertRaisesRegex(d.Rejected, 'GUIDED_VERIFY_EXECUTABLE_UNSAFE'):
+                run._resolve_trusted_executable(str(upg_tool), rev_repo, rev_dir, trusted_path)
+        # Negative: non-primary group (st_gid != pw_gid) fails closed.
+        wrong_gid_pw = SimpleNamespace(pw_name='me', pw_uid=euid, pw_gid=upg_st.st_gid + 1)
+        with patch.object(_pwd, 'getpwuid', return_value=wrong_gid_pw), \
+                patch.object(_pwd, 'getpwall', return_value=[root_pw, wrong_gid_pw]), \
+                patch.object(_grp, 'getgrgid', return_value=SimpleNamespace(gr_mem=[])):
+            with self.assertRaisesRegex(d.Rejected, 'GUIDED_VERIFY_EXECUTABLE_UNSAFE'):
+                run._resolve_trusted_executable(str(upg_tool), rev_repo, rev_dir, trusted_path)
+        # Negative: unresolvable group fails closed.
+        with patch.object(_pwd, 'getpwuid', return_value=me_pw), \
+                patch.object(_grp, 'getgrgid', side_effect=KeyError(upg_st.st_gid)):
+            with self.assertRaisesRegex(d.Rejected, 'GUIDED_VERIFY_EXECUTABLE_UNSAFE'):
+                run._resolve_trusted_executable(str(upg_tool), rev_repo, rev_dir, trusted_path)
+        # Negative: foreign-owned group-writable stat fails closed.
+        foreign_st = SimpleNamespace(st_mode=0o100775, st_uid=euid + 1, st_gid=upg_st.st_gid)
+        self.assertFalse(run._is_trusted_executable_mode(foreign_st))
+
         # Legitimate executable symlink resolves canonically and fails closed on retargeting or binary replacement.
         safe_bin = Path(self.tmp.name) / 'safe-bin'
         safe_bin.mkdir(mode=0o700)

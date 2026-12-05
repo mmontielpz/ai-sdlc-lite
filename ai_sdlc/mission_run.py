@@ -1375,6 +1375,38 @@ def _path_overlaps(candidate, *roots):
     return False
 
 
+def _is_trusted_executable_mode(st):
+    """Reject world-writable paths; accept group-writable only when st_gid is a verified single-user primary group."""
+    if (st.st_mode & 0o002) != 0:
+        return False
+    if (st.st_mode & 0o020) == 0:
+        return True
+    if not hasattr(os, 'geteuid'):
+        return False
+    euid = os.geteuid()
+    if st.st_uid != euid:
+        return False
+    try:
+        import grp
+        import pwd
+    except ImportError:
+        return False
+    try:
+        me = pwd.getpwuid(euid)
+        if st.st_gid != me.pw_gid:
+            return False
+        group = grp.getgrgid(st.st_gid)
+        all_users = pwd.getpwall()
+    except (KeyError, OSError):
+        return False
+    allowed_names = {me.pw_name, 'root'}
+    if any(member not in allowed_names for member in group.gr_mem):
+        return False
+    if any(entry.pw_gid == st.st_gid and entry.pw_uid not in (euid, 0) for entry in all_users):
+        return False
+    return True
+
+
 def _trusted_launch_path(repo, mission_dir, raw_path=None):
     source = os.environ.get('PATH', '') if raw_path is None else raw_path
     kept, seen = [], set()
@@ -1387,7 +1419,7 @@ def _trusted_launch_path(repo, mission_dir, raw_path=None):
             st = real_p.stat()
         except OSError:
             continue
-        if not stat.S_ISDIR(st.st_mode) or (st.st_mode & 0o022) != 0:
+        if not stat.S_ISDIR(st.st_mode) or not _is_trusted_executable_mode(st):
             continue
         if _path_overlaps(p, repo, mission_dir) or _path_overlaps(real_p, repo, mission_dir):
             continue
@@ -1399,7 +1431,7 @@ def _trusted_launch_path(repo, mission_dir, raw_path=None):
         for fallback in ('/usr/bin', '/bin'):
             try:
                 st = Path(os.path.realpath(fallback)).stat()
-                if stat.S_ISDIR(st.st_mode) and (st.st_mode & 0o022) == 0:
+                if stat.S_ISDIR(st.st_mode) and _is_trusted_executable_mode(st):
                     kept.append(fallback)
             except OSError:
                 pass
@@ -1436,7 +1468,7 @@ def _resolve_trusted_executable(raw_prog, repo, mission_dir, trusted_path, code=
     except OSError:
         raise d.Rejected(code) from None
     d.require(not _path_overlaps(canonical, repo, mission_dir), code)
-    d.require((found_parent_st.st_mode & 0o022) == 0 and (canon_parent_st.st_mode & 0o022) == 0, code)
+    d.require(_is_trusted_executable_mode(found_parent_st) and _is_trusted_executable_mode(canon_parent_st), code)
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
     try:
         fd = os.open(str(canonical), flags)
@@ -1444,7 +1476,7 @@ def _resolve_trusted_executable(raw_prog, repo, mission_dir, trusted_path, code=
         raise d.Rejected(code) from None
     with os.fdopen(fd, 'rb') as stream:
         st = os.fstat(stream.fileno())
-        d.require(stat.S_ISREG(st.st_mode) and (st.st_mode & 0o022) == 0 and os.access(str(canonical), os.X_OK), code)
+        d.require(stat.S_ISREG(st.st_mode) and _is_trusted_executable_mode(st) and os.access(str(canonical), os.X_OK), code)
         digest = hashlib.sha256(stream.read()).hexdigest()
     return dict(exec_path=str(found_path), canonical=str(canonical), sha256=digest, dev=st.st_dev, ino=st.st_ino)
 
@@ -1616,7 +1648,7 @@ def run_verify_runner(expected_runner, expected_mission, expected_repo, expected
         try:
             done = subprocess.run(argv, cwd=str(repo), env=clean_env, stdin=subprocess.DEVNULL, shell=False)
         except FileNotFoundError:
-            sys.stderr.write('verify-runner: command not found: %s\n' % argv[0])
+            sys.stderr.write('verify-runner: authorized executable not found\n')
             return 127
         if done.returncode != 0:
             return done.returncode
