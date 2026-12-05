@@ -1026,7 +1026,66 @@ def _verify_existing_baseline(baseline_path, start):
     claimed = data.get('digest')
     body = {key: value for key, value in data.items() if key != 'digest'}
     d.require(isinstance(claimed, str) and d.digest(body) == claimed, 'PREPARE_BASELINE_UNSAFE')
-    d.require(data.get('baseline_sha') == start and data.get('baseline_dirty_paths') == [], 'PREPARE_BASELINE_MISMATCH')
+    d.require(data.get('baseline_sha') == start and data.get('baseline_dirty_paths') == []
+              and data.get('baseline_dirty_sha256') == {} and data.get('baseline_dirty_state') == {},
+              'PREPARE_BASELINE_MISMATCH')
+    return data
+
+
+def _check_mission_binding(target, branch, start, origin, mission_dir):
+    """Verify any existing mission metadata in mission_dir matches this exact checkout and mission."""
+    repo_url = origin[:-4] if origin.endswith('.git') else origin
+    bound, grant_data = False, None
+    grant_path = mission_dir / 'grant.json'
+    if d.present(grant_path):
+        grant_data = _private(grant_path, 'PREPARE_IDENTITY_MISMATCH')
+        d.require(isinstance(grant_data, dict) and grant_data.get('repository') == repo_url
+                  and grant_data.get('branch') == branch and grant_data.get('base_sha') == start
+                  and grant_data.get('mission_directory') == str(mission_dir), 'PREPARE_IDENTITY_MISMATCH')
+        bound = True
+    context_path = mission_dir / 'context.json'
+    if d.present(context_path):
+        ctx = _private(context_path, 'PREPARE_IDENTITY_MISMATCH')
+        d.require(grant_data is not None and isinstance(ctx, dict)
+                  and ctx.get('grant_sha256') == grant_data.get('digest'), 'PREPARE_IDENTITY_MISMATCH')
+    for journal_name in ('mission.jsonl', 'closure.jsonl'):
+        jpath = mission_dir / journal_name
+        if d.present(jpath):
+            info = d.safe_path(jpath).lstat()
+            d.require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                      and info.st_nlink == 1 and not info.st_mode & 0o077, 'PREPARE_IDENTITY_MISMATCH')
+            lines = d.read(jpath).decode('utf-8').splitlines()
+            d.require(bool(lines), 'PREPARE_IDENTITY_MISMATCH')
+            try:
+                header = json.loads(lines[0], object_pairs_hook=d.object_pairs)
+            except (ValueError, UnicodeError):
+                raise d.Rejected('PREPARE_IDENTITY_MISMATCH') from None
+            d.require(isinstance(header, dict) and header.get('event') == 'header'
+                      and header.get('repository') == repo_url and header.get('root') == str(target),
+                      'PREPARE_IDENTITY_MISMATCH')
+            bound = True
+    return bound
+
+
+def _capture_staged_baseline(target, mission_dir, start, publish_to=None):
+    with tempfile.TemporaryDirectory(prefix='.baseline-', dir=mission_dir) as stage:
+        os.chmod(stage, 0o700)
+        staged = Path(stage) / 'baseline.json'
+        _scope_command('baseline', target, mission_dir, out=staged)
+        staged.chmod(0o600)
+        data = _verify_existing_baseline(staged, start)
+        if publish_to is not None:
+            try:
+                os.link(staged, publish_to)
+            except FileExistsError:
+                raise d.Rejected('PREPARE_BASELINE_EXISTS') from None
+    if publish_to is not None:
+        dir_fd = os.open(mission_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+        return _verify_existing_baseline(publish_to, start)
     return data
 
 
@@ -1088,7 +1147,9 @@ def prepare(source, target, branch, start=None, base=None, directory=None, provi
                   'UNSAFE_PATH')
         mission_dir = Path(os.path.abspath(os.path.expanduser(raw_dir)))
     is_default = mission_dir == default
+    d.require(is_default or mission_dir.parent != default.parent, 'PREPARE_IDENTITY_MISMATCH')
     _check_prepare_directory(source, target, mission_dir, is_default)
+    bound = _check_mission_binding(target, branch, start, origin, mission_dir) if d.present(mission_dir) else False
     baseline_path = mission_dir / 'baseline.json'
     existed = d.present(target)
     if not existed:
@@ -1115,12 +1176,13 @@ def prepare(source, target, branch, start=None, base=None, directory=None, provi
         _init_default_directory(target, mission_dir)
         _check_prepare_directory(source, target, mission_dir, is_default)
     if d.present(baseline_path):
-        _verify_existing_baseline(baseline_path, start)
+        d.require(is_default or bound, 'PREPARE_IDENTITY_MISMATCH')
+        existing = _verify_existing_baseline(baseline_path, start)
+        live = _capture_staged_baseline(target, mission_dir, start)
+        d.require(existing == live, 'PREPARE_BASELINE_MISMATCH')
         baseline_state = 'REUSED'
     else:
-        _scope_command('baseline', target, mission_dir, out=baseline_path)
-        baseline_path.chmod(0o600)
-        _verify_existing_baseline(baseline_path, start)
+        _capture_staged_baseline(target, mission_dir, start, publish_to=baseline_path)
         baseline_state = 'CREATED'
 
     tree_sha = _line(target, 'rev-parse', '--verify', 'HEAD^{tree}')

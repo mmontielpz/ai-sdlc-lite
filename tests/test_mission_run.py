@@ -1269,19 +1269,15 @@ class MissionPrepareTests(unittest.TestCase):
         self.assertEqual(preexisting.read_text(encoding='utf-8'), '{"keep": true}\n')
 
         # Existing prepared checkout refuses tampered baseline.json without overwriting it.
-        clean_dir = Path(self.tmp.name) / 'custom-clean'
-        clean_dir.mkdir(mode=0o700)
         target = Path(self.tmp.name) / 'tamper-target'
-        code, ok, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target),
-                                  '--branch', 'feat/prep', '--mission', str(clean_dir))
+        code, ok, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target), '--branch', 'feat/prep')
         self.assertEqual(code, 0, ok)
-        bpath = clean_dir / 'baseline.json'
+        bpath = Path(ok['baseline_record'])
         tampered = json.loads(bpath.read_text(encoding='utf-8'))
         tampered['baseline_sha'] = 'f' * 40
         tampered_text = json.dumps(tampered)
         bpath.write_text(tampered_text, encoding='utf-8')
-        code, bad_base, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target),
-                                        '--branch', 'feat/prep', '--mission', str(clean_dir))
+        code, bad_base, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target), '--branch', 'feat/prep')
         self.assertEqual((code, bad_base['reasons']), (2, ['PREPARE_BASELINE_UNSAFE']), bad_base)
         self.assertEqual(bpath.read_text(encoding='utf-8'), tampered_text)
 
@@ -1291,6 +1287,76 @@ class MissionPrepareTests(unittest.TestCase):
                                        '--branch', 'feat/prep', '--mission', str(absent))
         self.assertEqual((code, bad_dir['reasons']), (2, ['NATIVE_PRIVATE_JOURNAL_REQUIRED']), bad_dir)
         self.assertFalse(absent.exists())
+
+    def test_prepare_rejects_cross_mission_baseline_reuse_and_recovers_interrupted_capture(self):
+        # 1. Cross-checkout / cross-mission baseline reuse fails closed without new schemas.
+        target_a = Path(self.tmp.name) / 'checkout-a'
+        target_b = Path(self.tmp.name) / 'checkout-b'
+        code, res_a, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target_a), '--branch', 'feat/a')
+        self.assertEqual(code, 0, res_a)
+        code, res_b, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target_b), '--branch', 'feat/b')
+        self.assertEqual(code, 0, res_b)
+
+        # Passing checkout A's default mission dir to checkout B fails closed.
+        code, cross_def, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target_b),
+                                         '--branch', 'feat/b', '--mission', res_a['mission_dir'])
+        self.assertEqual((code, cross_def['reasons']), (2, ['PREPARE_IDENTITY_MISMATCH']), cross_def)
+
+        # Custom --mission dir with an unbound existing baseline.json fails closed without overwriting.
+        custom = Path(self.tmp.name) / 'custom-shared'
+        custom.mkdir(mode=0o700)
+        (custom / 'baseline.json').write_bytes(Path(res_a['baseline_record']).read_bytes())
+        (custom / 'baseline.json').chmod(0o600)
+        before = (custom / 'baseline.json').read_bytes()
+        code, unbound, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target_b),
+                                       '--branch', 'feat/b', '--mission', str(custom))
+        self.assertEqual((code, unbound['reasons']), (2, ['PREPARE_IDENTITY_MISMATCH']), unbound)
+        self.assertEqual((custom / 'baseline.json').read_bytes(), before)
+
+        # Custom --mission dir bound by a grant for feat/b reuses matching baseline, rejects feat/a.
+        with patch('sys.stdin', fx.io.StringIO('YES\n')), patch.object(sys.stdin, 'isatty', return_value=True), \
+                contextlib.redirect_stderr(fx.io.StringIO()):
+            run.grant(target_b, custom, 'Scoped task', ['a.txt'], ['ci-gate'], base='master', approver='Owner')
+        code, bound_ok, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target_b),
+                                        '--branch', 'feat/b', '--mission', str(custom))
+        self.assertEqual((code, bound_ok['checkout_state'], bound_ok['baseline_state']), (0, 'REUSED', 'REUSED'), bound_ok)
+        code, wrong_br, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target_a),
+                                        '--branch', 'feat/a', '--mission', str(custom))
+        self.assertEqual((code, wrong_br['reasons']), (2, ['PREPARE_IDENTITY_MISMATCH']), wrong_br)
+
+        # Mismatched ignored-file baseline evidence fails closed without overwriting baseline.json.
+        b_default = Path(res_b['baseline_record'])
+        altered = json.loads(b_default.read_text(encoding='utf-8'))
+        altered['baseline_ignored_paths'] = ['stale.log']
+        altered['digest'] = d.digest({k: v for k, v in altered.items() if k != 'digest'})
+        altered_bytes = (json.dumps(altered, sort_keys=True) + '\n').encode('utf-8')
+        b_default.write_bytes(altered_bytes)
+        code, bad_ign, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target_b), '--branch', 'feat/b')
+        self.assertEqual((code, bad_ign['reasons']), (2, ['PREPARE_BASELINE_MISMATCH']), bad_ign)
+        self.assertEqual(b_default.read_bytes(), altered_bytes)
+
+        # 2. Interrupted preparation (checkout created, baseline capture fails) recovers cleanly.
+        target_c = Path(self.tmp.name) / 'checkout-interrupted'
+        mission_c = run.default_directory(target_c, 'feat/c')
+        with patch.object(run, '_scope_command', side_effect=d.Rejected('GUIDED_BASELINE_FAILED')):
+            code, failed, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target_c), '--branch', 'feat/c')
+        self.assertEqual((code, failed['reasons']), (2, ['GUIDED_BASELINE_FAILED']), failed)
+        self.assertTrue((target_c / '.git').is_dir())
+        self.assertFalse((mission_c / 'baseline.json').exists())
+
+        # User edit after interruption blocks recovery without overwriting user changes.
+        (target_c / 'a.txt').write_text('keep user edit\n', encoding='utf-8')
+        code, blocked_edit, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target_c), '--branch', 'feat/c')
+        self.assertEqual((code, blocked_edit['reasons']), (2, ['PREPARE_CHECKOUT_DIRTY']), blocked_edit)
+        self.assertEqual((target_c / 'a.txt').read_text(encoding='utf-8'), 'keep user edit\n')
+        self.assertFalse((mission_c / 'baseline.json').exists())
+        subprocess.run(['git', '-C', str(target_c), 'checkout', '--', 'a.txt'], check=True)
+
+        # Clean retry completes deterministically with reused checkout and newly created baseline.
+        code, recovered, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target_c), '--branch', 'feat/c')
+        self.assertEqual((code, recovered['phase'], recovered['checkout_state'], recovered['baseline_state']),
+                         (0, 'PREPARED', 'REUSED', 'CREATED'), recovered)
+        self.assertTrue((mission_c / 'baseline.json').is_file())
 
 
 def fx_sha(path):
