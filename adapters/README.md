@@ -74,3 +74,11 @@ Declaration validity is configuration consistency only. It does not establish th
 version works, that a Skill is discovered, what a native sandbox or approval policy enforces, or that a task may run.
 Live discovery, execution, cancellation and timeout behavior require separately approved qualification (CODEX-003,
 CODEX-004 and the equivalent gates for other providers).
+
+## Native Codex launcher
+
+`kuwaken codex --repo PATH --mode observe` opens the native interactive CLI after a read-only configuration check. `--mode implement` requires a valid persisted Gate 1 grant bound to that checkout, branch and base. Without an explicit mode, an existing grant selects implement mode. The profile command's Codex JSON is diagnostic and does not authorize launch.
+
+The supported configuration subset is explicit native Codex 0.174.0 on Linux. KUWAKEN reads the effective configuration and requirements over one short-lived local stdio connection without opening a model thread. It passes no permission overrides. Observation requires native read-only settings. Implementation requires a named, non-inherited profile with literal absolute filesystem entries, `:minimal` read access, disabled command network access, and write entries within the exact grant or its authorized directories. Explicit worker evidence is a separate private directory and must have its own write entry. Broad workspace permissions, unknown policy, managed requirements outside this subset, and unverified paths stop before launch. Native tool rules and runtime enforcement remain authoritative. Fixture coverage does not establish runtime enforcement.
+
+Both modes retain native approvals. Gate 1 and Gate 2 stay explicit owner decisions with POLICY_ONLY assurance. The interactive CLI receives the existing validated session context. Guided execution reuses the same check and starts one ephemeral worker. Use existing mission status and resume for delivery recovery. Resume of a native conversation through this wrapper is outside this slice. Missing usage, native prompt counts and unverified enforcement are UNKNOWN.
