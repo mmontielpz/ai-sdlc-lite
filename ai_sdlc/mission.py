@@ -23,7 +23,7 @@ ENVELOPE = ('contract gate tier mission repository base_sha branch pr_base allow
             'required_checks expires_at attempt_limit minimum_assurance')
 CAPTURE = 'backend assurance approver captured_at mission_directory'
 SOURCES = ('local-journal', 'local-git', 'remote-readback')
-USAGE = ('usage: kuwaken mission grant|resume|accept (see docs/DELIVERY_EXECUTOR.md)\n'
+USAGE = ('usage: kuwaken mission prepare|grant|resume|accept (see docs/DELIVERY_EXECUTOR.md)\n'
          '       kuwaken mission grant --repo PATH --envelope FILE --mission DIR --approver NAME\n'
          '       kuwaken mission status --repo PATH --mission DIR')
 
@@ -309,7 +309,7 @@ class Mission:
 
 
 def main(argv):
-    if argv and (argv[0] in ('resume', 'accept') or (argv[0] == 'grant' and '--envelope' not in argv)):
+    if argv and (argv[0] in ('prepare', 'resume', 'accept') or (argv[0] == 'grant' and '--envelope' not in argv)):
         from . import mission_run
 
         return mission_run.main(argv)
