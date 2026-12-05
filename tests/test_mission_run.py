@@ -1,4 +1,5 @@
 """Mission lifecycle from Gate 1 to verified closure. Disposable repositories and a hosted double only."""
+import contextlib
 import copy
 import json
 import os
@@ -1104,6 +1105,192 @@ class ReconciliationTests(unittest.TestCase):
         with self.assertRaisesRegex(d.Rejected, 'RECONCILIATION_CONFLICT'):
             run.reconcile_external(self.repo, self.directory, self.delivery, self.authorization, self.candidate)
         self.assertEqual((self.directory / 'plan.json').read_text(), 'tampered\n')
+
+
+class MissionPrepareTests(unittest.TestCase):
+    git = fx.NativeCLITests.git
+
+    def setUp(self):
+        fx.NativeCLITests.setUp(self)
+        self.git('restore', '--', 'a.txt')
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.state = Path(self.tmp.name) / 'prepare-state'
+        self.state.mkdir(mode=0o700)
+        self.env = patch.dict(os.environ, {'XDG_STATE_HOME': str(self.state)})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def invoke(self, *args):
+        out, err = fx.io.StringIO(), fx.io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = run.m.main(['prepare', *args])
+        raw = out.getvalue().strip()
+        return code, (json.loads(raw) if raw else None), err.getvalue()
+
+    def _add_copilot_context(self):
+        (self.repo / 'AGENTS.md').write_text('Repository instructions.\n', encoding='utf-8')
+        skill = self.repo / '.agents' / 'skills' / 'kuwaken' / 'SKILL.md'
+        skill.parent.mkdir(parents=True, exist_ok=True)
+        skill.write_text('KUWAKEN skill.\n', encoding='utf-8')
+        self.git('add', 'AGENTS.md', '.agents/skills/kuwaken/SKILL.md')
+        self.git('commit', '-m', 'Add context')
+        self.base = self.git('rev-parse', 'HEAD').strip()
+
+    def test_prepare_minimal_provider_neutral_and_idempotent(self):
+        target = Path(self.tmp.name) / 'prepared-repo'
+        code, first, summary = self.invoke('--repo', str(self.repo), '--checkout', str(target),
+                                           '--branch', 'feat/prep')
+        self.assertEqual((code, first['phase']), (0, 'PREPARED'), (first, summary))
+        self.assertEqual((first['checkout_state'], first['baseline_state']), ('CREATED', 'CREATED'))
+        self.assertEqual(first['baseline_sha'], self.base)
+        self.assertEqual(first['authorization'], 'NONE')
+        self.assertIsNone(first['provider'])
+        self.assertIsNone(first['context'])
+        self.assertTrue(os.path.isdir(target / '.git') and not os.path.islink(target / '.git'))
+        baseline_path = Path(first['baseline_record'])
+        self.assertTrue(baseline_path.is_file())
+        self.assertEqual(baseline_path.stat().st_mode & 0o077, 0)
+        self.assertNotIn(target, baseline_path.parents)
+        self.assertFalse((Path(first['mission_dir']) / 'grant.json').exists())
+        self.assertIn('KUWAKEN mission: PREPARED', summary)
+        self.assertIn('mission grant', first['next'])
+
+        # Prepared ordinary checkout is compatible with the offline delivery planner.
+        req = dict(self.request, expected_branch='feat/prep', base_sha=self.base, head_sha=self.base)
+        req['remote'] = dict(self.request['remote'], expected_ref='refs/heads/feat/prep')
+        _, evidence = d.plan(target, req)
+        self.assertNotIn('UNSUPPORTED_GIT_LAYOUT', evidence['reasons'])
+
+        # Re-running the exact command is deterministic, idempotent, and never rewrites baseline.json.
+        before_bytes = baseline_path.read_bytes()
+        before_ino = baseline_path.stat().st_ino
+        code, second, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target),
+                                      '--branch', 'feat/prep')
+        self.assertEqual((code, second['phase']), (0, 'PREPARED'), second)
+        self.assertEqual((second['checkout_state'], second['baseline_state']), ('REUSED', 'REUSED'))
+        self.assertEqual(second['baseline_sha'], first['baseline_sha'])
+        self.assertEqual(second['tree_sha'], first['tree_sha'])
+        self.assertEqual(baseline_path.read_bytes(), before_bytes)
+        self.assertEqual(baseline_path.stat().st_ino, before_ino)
+
+    def test_prepare_reuses_copilot_context_validation_without_launching_provider(self):
+        # Missing context blocks before creating checkout or baseline.
+        missing_target = Path(self.tmp.name) / 'copilot-missing'
+        code, blocked, _ = self.invoke('--repo', str(self.repo), '--checkout', str(missing_target),
+                                       '--branch', 'feat/copilot', '--provider', 'copilot')
+        self.assertEqual((code, blocked['phase'], blocked['reasons']),
+                         (2, 'BLOCKED', ['COPILOT_CONTEXT_UNAVAILABLE']), blocked)
+        self.assertFalse(missing_target.exists())
+
+        # Valid context prepares checkout and reports repository-local paths with NOT_QUALIFIED discovery.
+        self._add_copilot_context()
+        target = Path(self.tmp.name) / 'copilot-ok'
+        from ai_sdlc import cli
+        out, err = fx.io.StringIO(), fx.io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(['mission', 'prepare', '--repo', str(self.repo), '--checkout', str(target),
+                             '--branch', 'feat/copilot', '--provider', 'copilot'])
+        result = json.loads(out.getvalue().strip())
+        self.assertEqual((code, result['phase']), (0, 'PREPARED'), (result, err.getvalue()))
+        self.assertEqual(result['context']['availability'], 'OBSERVED')
+        self.assertEqual(result['context']['native_discovery'], 'NOT_QUALIFIED')
+        self.assertEqual(result['context']['instruction_consumption'], 'NOT_QUALIFIED')
+        self.assertEqual(result['context']['paths'],
+                         [str(target / 'AGENTS.md'), str(target / '.agents/skills/kuwaken/SKILL.md')])
+
+    def test_prepare_fails_closed_on_dirty_incompatible_identity_drift_and_unsafe_paths(self):
+        target = Path(self.tmp.name) / 'prepared-fail'
+        code, ok, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target), '--branch', 'feat/prep')
+        self.assertEqual(code, 0, ok)
+
+        # User edits in existing checkout must fail closed and never be overwritten.
+        (target / 'a.txt').write_text('user edit\n', encoding='utf-8')
+        code, dirty, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target), '--branch', 'feat/prep')
+        self.assertEqual((code, dirty['reasons']), (2, ['PREPARE_CHECKOUT_DIRTY']), dirty)
+        self.assertEqual((target / 'a.txt').read_text(encoding='utf-8'), 'user edit\n')
+        subprocess.run(['git', '-C', str(target), 'checkout', '--', 'a.txt'], check=True)
+
+        # Identity mismatch (different origin) fails closed.
+        subprocess.run(['git', '-C', str(target), 'remote', 'set-url', 'origin',
+                        'https://github.com/other/repo.git'], check=True)
+        code, bad_id, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target), '--branch', 'feat/prep')
+        self.assertEqual((code, bad_id['reasons']), (2, ['PREPARE_IDENTITY_MISMATCH']), bad_id)
+        subprocess.run(['git', '-C', str(target), 'remote', 'set-url', 'origin',
+                        self.request['remote']['destination']], check=True)
+
+        # Branch mismatch fails closed.
+        code, bad_br, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target), '--branch', 'feat/other')
+        self.assertEqual((code, bad_br['reasons']), (2, ['PREPARE_BRANCH_MISMATCH']), bad_br)
+
+        # Baseline drift (--start-sha mismatch) fails closed.
+        code, drift, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target),
+                                     '--branch', 'feat/prep', '--start-sha', '0' * 40)
+        self.assertEqual((code, drift['reasons']), (2, ['PREPARE_BASELINE_MISMATCH']), drift)
+
+        # Dirty source repository fails closed without touching target.
+        (self.repo / 'a.txt').write_text('dirty source\n', encoding='utf-8')
+        code, dirty_src, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target),
+                                         '--branch', 'feat/prep')
+        self.assertEqual((code, dirty_src['reasons']), (2, ['PREPARE_BASELINE_MISMATCH']), dirty_src)
+        self.git('restore', '--', 'a.txt')
+
+        # Linked worktree at --checkout fails closed with UNSUPPORTED_GIT_LAYOUT.
+        wt = Path(self.tmp.name) / 'linked-wt'
+        self.git('worktree', 'add', '-q', '-b', 'feat/wt', str(wt), self.base)
+        code, bad_wt, _ = self.invoke('--repo', str(self.repo), '--checkout', str(wt), '--branch', 'feat/wt')
+        self.assertEqual((code, bad_wt['reasons']), (2, ['UNSUPPORTED_GIT_LAYOUT']), bad_wt)
+
+        # Symlink target and in-repo target fail closed.
+        link_target = Path(self.tmp.name) / 'symlink-checkout'
+        os.symlink(target, link_target)
+        code, bad_link, _ = self.invoke('--repo', str(self.repo), '--checkout', str(link_target),
+                                        '--branch', 'feat/prep')
+        self.assertEqual((code, bad_link['reasons']), (2, ['UNSAFE_PATH']), bad_link)
+
+        inside_target = self.repo / 'nested-checkout'
+        code, bad_in, _ = self.invoke('--repo', str(self.repo), '--checkout', str(inside_target),
+                                      '--branch', 'feat/nested')
+        self.assertEqual((code, bad_in['reasons']), (2, ['PREPARE_CHECKOUT_UNSAFE']), bad_in)
+        self.assertFalse(inside_target.exists())
+
+    def test_prepare_never_replaces_existing_or_tampered_baseline_record(self):
+        custom = Path(self.tmp.name) / 'custom-mission'
+        custom.mkdir(mode=0o700)
+        preexisting = custom / 'baseline.json'
+        preexisting.write_text('{"keep": true}\n', encoding='utf-8')
+        preexisting.chmod(0o600)
+
+        # Brand-new checkout refuses pre-existing baseline.json without overwriting it.
+        fresh_target = Path(self.tmp.name) / 'fresh-target'
+        code, exists, _ = self.invoke('--repo', str(self.repo), '--checkout', str(fresh_target),
+                                      '--branch', 'feat/prep', '--mission', str(custom))
+        self.assertEqual((code, exists['reasons']), (2, ['PREPARE_BASELINE_EXISTS']), exists)
+        self.assertFalse(fresh_target.exists())
+        self.assertEqual(preexisting.read_text(encoding='utf-8'), '{"keep": true}\n')
+
+        # Existing prepared checkout refuses tampered baseline.json without overwriting it.
+        clean_dir = Path(self.tmp.name) / 'custom-clean'
+        clean_dir.mkdir(mode=0o700)
+        target = Path(self.tmp.name) / 'tamper-target'
+        code, ok, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target),
+                                  '--branch', 'feat/prep', '--mission', str(clean_dir))
+        self.assertEqual(code, 0, ok)
+        bpath = clean_dir / 'baseline.json'
+        tampered = json.loads(bpath.read_text(encoding='utf-8'))
+        tampered['baseline_sha'] = 'f' * 40
+        tampered_text = json.dumps(tampered)
+        bpath.write_text(tampered_text, encoding='utf-8')
+        code, bad_base, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target),
+                                        '--branch', 'feat/prep', '--mission', str(clean_dir))
+        self.assertEqual((code, bad_base['reasons']), (2, ['PREPARE_BASELINE_UNSAFE']), bad_base)
+        self.assertEqual(bpath.read_text(encoding='utf-8'), tampered_text)
+
+        # Absent custom --mission directory is never auto-created.
+        absent = Path(self.tmp.name) / 'absent-mission'
+        code, bad_dir, _ = self.invoke('--repo', str(self.repo), '--checkout', str(target),
+                                       '--branch', 'feat/prep', '--mission', str(absent))
+        self.assertEqual((code, bad_dir['reasons']), (2, ['NATIVE_PRIVATE_JOURNAL_REQUIRED']), bad_dir)
+        self.assertFalse(absent.exists())
 
 
 def fx_sha(path):

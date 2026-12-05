@@ -50,7 +50,9 @@ WAITING = ('AWAITING_CI', 'AWAITING_SECURITY_CHECKS', 'AWAITING_CHECKS', 'AWAITI
 GUIDED_BINDING = ' | KUWAKEN guided checks SHA256 '
 MAX_WAIT, POLL_SECONDS = 3600, 10
 USAGE = (
-    'usage: kuwaken mission grant --mission-text TEXT --allow PATH [--allow PATH ...] --check NAME [--check NAME ...]\n'
+    'usage: kuwaken mission prepare --checkout PATH --branch BRANCH [--repo PATH] [--start-sha SHA]\n'
+    '           [--base BRANCH] [--mission DIR] [--provider copilot|codex]\n'
+    '       kuwaken mission grant --mission-text TEXT --allow PATH [--allow PATH ...] --check NAME [--check NAME ...]\n'
     '           [--repo PATH] [--mission DIR] [--base BRANCH] [--approver NAME] [--hours 1-168] [--attempts 1-2]\n'
     '       kuwaken mission resume [--repo PATH] [--mission DIR] [--message LINE] [--body LINE] [--executor NAME]\n'
     '           [--wait SECONDS] [--mission-text TEXT --allow PATH --check NAME [--attempts 1-2]]\n'
@@ -957,7 +959,179 @@ def wait(repo, directory, seconds, message=None, body='', executor=None, facts=N
         sleep(max(0.0, min(POLL_SECONDS, deadline - clock())))
 
 
-# ---- guided owner invocation ----
+# ---- guided owner invocation and mission preparation ----
+
+def _source_metadata(source):
+    origin = _line(source, 'config', '--get', 'remote.origin.url', ok=(0, 1))
+    identity = {key: _line(source, 'config', '--get', key, global_config=True, ok=(0, 1))
+                for key in ('user.name', 'user.email')}
+    d.require(all(d.text(value) for value in identity.values()), 'AUTHOR_IDENTITY_UNKNOWN')
+    d.require(bool(origin)
+              and re.fullmatch(r'https://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', origin)
+              and not origin.endswith('/.git'), 'NATIVE_DESTINATION_UNSUPPORTED')
+    return origin, identity
+
+
+def _require_external_dir(path, code):
+    from .result_template import _require_external, _vs
+
+    d.safe_path(path)
+    d.require(d.present(path) and stat.S_ISDIR(path.lstat().st_mode), code)
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        _require_external(fd)
+    except _vs.Blocked:
+        raise d.Rejected(code) from None
+    finally:
+        os.close(fd)
+
+
+def _clone_checkout(source, target, start, branch, origin, identity, mismatch_code):
+    _git(source, 'clone', '--no-local', '--no-checkout', '--template=', '--', str(source), str(target))
+    _git(target, 'remote', 'set-url', 'origin', origin)
+    for key, value in identity.items():
+        _git(target, 'config', '--local', '--', key, value)
+    _git(target, 'switch', '--no-track', '-c', branch, start)
+    git_dir = target / '.git'
+    d.require(d.present(git_dir) and stat.S_ISDIR(git_dir.lstat().st_mode), 'UNSUPPORTED_GIT_LAYOUT')
+    d.require(_line(target, 'rev-parse', '--verify', 'HEAD') == start and not _changed(target), mismatch_code)
+
+
+def _check_prepare_directory(source, target, directory, is_default):
+    d.require(source not in directory.parents and directory != source
+              and target not in directory.parents and directory != target, 'JOURNAL_INSIDE_REPOSITORY')
+    current = Path(directory.anchor)
+    deepest = current
+    for part in directory.parts[1:]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            break
+        d.require(not stat.S_ISLNK(info.st_mode), 'UNSAFE_PATH')
+        d.require(stat.S_ISDIR(info.st_mode), 'NATIVE_PRIVATE_JOURNAL_REQUIRED')
+        deepest = current
+    _require_external_dir(deepest, 'JOURNAL_OUTSIDE_REPOSITORIES_REQUIRED')
+    if d.present(directory):
+        info = directory.lstat()
+        d.require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077,
+                  'NATIVE_PRIVATE_JOURNAL_REQUIRED')
+    else:
+        d.require(is_default, 'NATIVE_PRIVATE_JOURNAL_REQUIRED')
+
+
+def _verify_existing_baseline(baseline_path, start):
+    data = _private(baseline_path, 'PREPARE_BASELINE_UNSAFE')
+    d.require(isinstance(data, dict) and data.get('schema') == 'ai-sdlc-lite-baseline/1', 'PREPARE_BASELINE_MISMATCH')
+    claimed = data.get('digest')
+    body = {key: value for key, value in data.items() if key != 'digest'}
+    d.require(isinstance(claimed, str) and d.digest(body) == claimed, 'PREPARE_BASELINE_UNSAFE')
+    d.require(data.get('baseline_sha') == start and data.get('baseline_dirty_paths') == [], 'PREPARE_BASELINE_MISMATCH')
+    return data
+
+
+def _check_existing_checkout(source, target, start, branch, origin):
+    d.safe_path(target)
+    d.require(stat.S_ISDIR(target.lstat().st_mode), 'PREPARE_CHECKOUT_INCOMPATIBLE')
+    git_dir = target / '.git'
+    d.require(d.present(git_dir) and stat.S_ISDIR(git_dir.lstat().st_mode), 'UNSUPPORTED_GIT_LAYOUT')
+    active_ops = ('MERGE_HEAD', 'REBASE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG',
+                  'rebase-merge', 'rebase-apply')
+    d.require(not any(d.present(git_dir / name) for name in active_ops), 'PREPARE_CHECKOUT_INCOMPATIBLE')
+    d.require(not _changed(target), 'PREPARE_CHECKOUT_DIRTY')
+    d.require(_line(target, 'config', '--local', '--get', 'remote.origin.url', ok=(0, 1)) == origin,
+              'PREPARE_IDENTITY_MISMATCH')
+    d.require(_branch(target) == branch, 'PREPARE_BRANCH_MISMATCH')
+    d.require(_line(target, 'rev-parse', '--verify', 'HEAD') == start, 'PREPARE_BASELINE_MISMATCH')
+    identity = {key: _line(target, 'config', '--get', key, global_config=True, ok=(0, 1))
+                for key in ('user.name', 'user.email')}
+    d.require(all(d.text(value) for value in identity.values()), 'AUTHOR_IDENTITY_UNKNOWN')
+
+
+def prepare(source, target, branch, start=None, base=None, directory=None, provider=None):
+    """Prepare or idempotently verify an isolated ordinary mission checkout and private baseline record."""
+    from . import adapters
+
+    source = d.safe_path(source)
+    d.require(d.ref('refs/heads/' + branch), 'USAGE')
+    if provider is not None:
+        d.require(provider in adapters.SUPPORTED_PROFILE_PROVIDERS, 'USAGE')
+    actual = _line(source, 'rev-parse', '--verify', 'HEAD')
+    if start is None:
+        start = actual
+    else:
+        d.require(d.oid(start), 'USAGE')
+        d.require(actual == start, 'PREPARE_BASELINE_MISMATCH')
+    d.require(not _changed(source), 'PREPARE_BASELINE_MISMATCH')
+    if base is not None:
+        d.require(d.ref('refs/heads/' + base) and branch != base, 'USAGE')
+    else:
+        head = _line(source, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD', ok=(0, 1))
+        if head.startswith('origin/'):
+            base = head[len('origin/'):]
+            d.require(branch != base, 'PREPARE_BRANCH_MISMATCH')
+    origin, identity = _source_metadata(source)
+    raw_target = str(target)
+    d.require(raw_target.strip() and '..' not in Path(raw_target).parts and not any(ord(c) < 32 for c in raw_target),
+              'UNSAFE_PATH')
+    target = Path(os.path.abspath(os.path.expanduser(raw_target)))
+    d.require(target != source and target not in source.parents and source not in target.parents,
+              'PREPARE_CHECKOUT_UNSAFE')
+    _require_external_dir(target.parent, 'PREPARE_CHECKOUT_UNSAFE')
+
+    default = default_directory(target, branch)
+    if directory is None:
+        mission_dir = default
+    else:
+        raw_dir = str(directory)
+        d.require(raw_dir.strip() and '..' not in Path(raw_dir).parts and not any(ord(c) < 32 for c in raw_dir),
+                  'UNSAFE_PATH')
+        mission_dir = Path(os.path.abspath(os.path.expanduser(raw_dir)))
+    is_default = mission_dir == default
+    _check_prepare_directory(source, target, mission_dir, is_default)
+    baseline_path = mission_dir / 'baseline.json'
+    existed = d.present(target)
+    if not existed:
+        d.require(not d.present(baseline_path), 'PREPARE_BASELINE_EXISTS')
+        if provider == 'copilot':
+            _, err = adapters._copilot_context(source)
+            if err:
+                raise d.Rejected('COPILOT_CONTEXT_INVALID' if 'COPILOT_CONTEXT_INVALID' in err
+                                 else 'COPILOT_CONTEXT_UNAVAILABLE')
+        _clone_checkout(source, target, start, branch, origin, identity, 'PREPARE_BASELINE_MISMATCH')
+        checkout_state = 'CREATED'
+    else:
+        _check_existing_checkout(source, target, start, branch, origin)
+        checkout_state = 'REUSED'
+
+    context = None
+    if provider == 'copilot':
+        context, err = adapters._copilot_context(target)
+        if err:
+            raise d.Rejected('COPILOT_CONTEXT_INVALID' if 'COPILOT_CONTEXT_INVALID' in err
+                             else 'COPILOT_CONTEXT_UNAVAILABLE')
+
+    if not d.present(mission_dir):
+        _init_default_directory(target, mission_dir)
+        _check_prepare_directory(source, target, mission_dir, is_default)
+    if d.present(baseline_path):
+        _verify_existing_baseline(baseline_path, start)
+        baseline_state = 'REUSED'
+    else:
+        _scope_command('baseline', target, mission_dir, out=baseline_path)
+        baseline_path.chmod(0o600)
+        _verify_existing_baseline(baseline_path, start)
+        baseline_state = 'CREATED'
+
+    tree_sha = _line(target, 'rev-parse', '--verify', 'HEAD^{tree}')
+    return dict(
+        phase='PREPARED', checkout=str(target), checkout_state=checkout_state, branch=branch, base=base,
+        baseline_sha=start, tree_sha=tree_sha, mission_dir=str(mission_dir),
+        baseline_record=str(baseline_path), baseline_state=baseline_state, provider=provider,
+        context=context, authorization='NONE', reasons=[],
+        next=command('grant', target, mission_dir),
+    )
+
 
 def _guided_checkout(source, target, start, branch, base):
     d.require(sys.stdin.isatty(), 'NON_INTERACTIVE_APPROVAL_REQUIRED')
@@ -965,31 +1139,11 @@ def _guided_checkout(source, target, start, branch, base):
               and branch != base, 'USAGE')
     actual = _line(source, 'rev-parse', '--verify', 'HEAD')
     d.require(actual == start and not _changed(source), 'GUIDED_BASELINE_MISMATCH')
-    origin = _line(source, 'config', '--get', 'remote.origin.url')
-    identity = {key: _line(source, 'config', '--get', key, global_config=True, ok=(0, 1))
-                for key in ('user.name', 'user.email')}
-    d.require(all(d.text(value) for value in identity.values()), 'AUTHOR_IDENTITY_UNKNOWN')
-    d.require(re.fullmatch(r'https://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', origin)
-              and not origin.endswith('/.git'), 'NATIVE_DESTINATION_UNSUPPORTED')
-    from .result_template import _require_external, _vs
-
-    d.safe_path(target.parent)
-    parent = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        _require_external(parent)
-    except _vs.Blocked:
-        raise d.Rejected('GUIDED_CHECKOUT_EXISTS_OR_UNSAFE') from None
-    finally:
-        os.close(parent)
+    origin, identity = _source_metadata(source)
+    _require_external_dir(target.parent, 'GUIDED_CHECKOUT_EXISTS_OR_UNSAFE')
     d.require(not d.present(target) and target not in source.parents and source not in target.parents,
               'GUIDED_CHECKOUT_EXISTS_OR_UNSAFE')
-    _git(source, 'clone', '--no-local', '--no-checkout', '--template=', '--', str(source), str(target))
-    _git(target, 'remote', 'set-url', 'origin', origin)
-    for key, value in identity.items():
-        _git(target, 'config', '--local', '--', key, value)
-    _git(target, 'switch', '--no-track', '-c', branch, start)
-    d.require(_line(target, 'rev-parse', '--verify', 'HEAD') == start and not _changed(target),
-              'GUIDED_BASELINE_MISMATCH')
+    _clone_checkout(source, target, start, branch, origin, identity, 'GUIDED_BASELINE_MISMATCH')
 
 
 def _scope_command(action, repo, directory, **files):
@@ -1150,6 +1304,7 @@ def _guided(repo, directory, values, seconds):
 # fresh remote observations, and nothing rendered here is read back as authority. Rendering never fails a command.
 
 OUTCOMES = {
+    'PREPARED': 'Isolated mission checkout and private baseline prepared. No authority granted.',
     'GATE_1_GRANTED': 'Gate 1 captured for delivery. This is not acceptance.',
     'NEEDS_CANDIDATE': 'Nothing delivered yet; the candidate needs a one-line description.',
     'AWAITING_CI': 'Candidate delivered; required checks are still running.',
@@ -1165,6 +1320,7 @@ OUTCOMES = {
     'UNKNOWN': 'Interrupted or unreadable. Do not repeat any step by hand; resume observes before it acts.',
 }
 DECISIONS = {
+    'PREPARED': 'Gate 1: capture a bounded mission grant before implementation',
     'NEEDS_CANDIDATE': 'none from the owner',
     'AWAITING_GATE_2': 'Gate 2: review the pull request, then accept this exact commit or not',
     'CI_FAILED': 'none yet; correct the candidate if the grant allows another, or stop',
@@ -1312,7 +1468,11 @@ def main(argv):
     action, repo, directory, failure, facts = argv[0], None, None, None, None
     guided = False
     try:
-        if action == 'grant':
+        if action == 'prepare':
+            values = _options(argv[1:], ('--repo', '--checkout', '--branch', '--start-sha', '--base',
+                                         '--mission', '--provider'))
+            d.require(values.get('--checkout') and values.get('--branch'), 'USAGE')
+        elif action == 'grant':
             values = _options(argv[1:], ('--repo', '--mission', '--mission-text', '--base', '--approver', '--hours',
                                          '--attempts'), ('--allow', '--check'))
             d.require('--mission-text' in values and values['--allow'], 'USAGE')
@@ -1341,39 +1501,48 @@ def main(argv):
             values = _options(argv[1:], ('--repo', '--mission', '--approver', '--hours', '--wait'),
                               ('--security-check',), ('--retire-branch',))
         repo = d.safe_path(values.get('--repo', '.'))
-        if guided:
+        if action == 'prepare':
+            result = prepare(repo, values['--checkout'], values['--branch'], start=values.get('--start-sha'),
+                             base=values.get('--base'), directory=values.get('--mission'),
+                             provider=values.get('--provider'))
+            directory = Path(result['mission_dir'])
+        elif guided:
             seconds = _count(values.get('--wait'), 900, MAX_WAIT)
             target = Path(values['--checkout']).expanduser().absolute()
             _guided_checkout(repo, target, values['--start-sha'], values['--branch'], values['--base'])
             repo = target
-        directory = values.get('--mission')
-        if directory is None:
-            directory = default_directory(repo, _branch(repo))
-        directory = Path(os.path.abspath(os.path.expanduser(str(directory))))
-        if guided:
+            directory = values.get('--mission')
+            if directory is None:
+                directory = default_directory(repo, _branch(repo))
+            directory = Path(os.path.abspath(os.path.expanduser(str(directory))))
             result = _guided(repo, directory, values, seconds)
-        elif action == 'grant':
-            captured, directory = grant(repo, directory, values['--mission-text'], values['--allow'], values['--check'],
-                                        values.get('--base'), values.get('--approver'), _hours(values.get('--hours'), 72),
-                                        attempts=_count(values.get('--attempts'), 1, m.MAX_CANDIDATES))
-            result = dict(phase='GATE_1_GRANTED', grant_sha256=captured['digest'], assurance=m.ASSURANCE, reasons=[],
-                          next=command('resume', repo, directory) + " --message 'ONE LINE'")
-        elif action == 'reconcile':
-            result = reconcile_external(repo, directory, values['--delivery'], values['--authorization'],
-                                        values['--candidate'])
-        elif action == 'resume':
-            given = (values.get('--mission-text'), values['--allow'], values['--check'])
-            facts = given + (values.get('--attempts'),) if all(given) else None
-            arguments = (values.get('--message'), values.get('--body', ''), values.get('--executor'))
-            if '--wait' in values:
-                result = wait(repo, directory, _count(values['--wait'], None, MAX_WAIT), *arguments, facts=facts)
-            else:
-                result = resume(repo, directory, *arguments)
         else:
-            seconds = _count(values.get('--wait'), None, MAX_WAIT)
-            accept(repo, directory, '--retire-branch' in values, values.get('--approver'),
-                   _hours(values.get('--hours'), 24), security_checks=values['--security-check'])
-            result = wait(repo, directory, seconds) if seconds else resume(repo, directory)
+            directory = values.get('--mission')
+            if directory is None:
+                directory = default_directory(repo, _branch(repo))
+            directory = Path(os.path.abspath(os.path.expanduser(str(directory))))
+            if action == 'grant':
+                captured, directory = grant(repo, directory, values['--mission-text'], values['--allow'], values['--check'],
+                                            values.get('--base'), values.get('--approver'), _hours(values.get('--hours'), 72),
+                                            attempts=_count(values.get('--attempts'), 1, m.MAX_CANDIDATES))
+                result = dict(phase='GATE_1_GRANTED', grant_sha256=captured['digest'], assurance=m.ASSURANCE, reasons=[],
+                              next=command('resume', repo, directory) + " --message 'ONE LINE'")
+            elif action == 'reconcile':
+                result = reconcile_external(repo, directory, values['--delivery'], values['--authorization'],
+                                            values['--candidate'])
+            elif action == 'resume':
+                given = (values.get('--mission-text'), values['--allow'], values['--check'])
+                facts = given + (values.get('--attempts'),) if all(given) else None
+                arguments = (values.get('--message'), values.get('--body', ''), values.get('--executor'))
+                if '--wait' in values:
+                    result = wait(repo, directory, _count(values['--wait'], None, MAX_WAIT), *arguments, facts=facts)
+                else:
+                    result = resume(repo, directory, *arguments)
+            else:
+                seconds = _count(values.get('--wait'), None, MAX_WAIT)
+                accept(repo, directory, '--retire-branch' in values, values.get('--approver'),
+                       _hours(values.get('--hours'), 24), security_checks=values['--security-check'])
+                result = wait(repo, directory, seconds) if seconds else resume(repo, directory)
         phase = result['phase']
         code = 1 if phase in WAITING else 4 if phase == 'CI_FAILED' else 3 if phase == 'CI_UNKNOWN' \
             else 2 if phase == 'NEEDS_CANDIDATE' else 0
