@@ -912,7 +912,7 @@ class ReconciliationTests(unittest.TestCase):
             contract=run.m.GRANT_CONTRACT, gate='gate1', tier='supervised',
             mission='reconciliation fixture', repository=self.request['repository'],
             base_sha=self.base, branch='feature/test', pr_base='master',
-            allowed_paths=['a.txt'], operations=['stage', 'commit'], required_checks=[],
+            allowed_paths=['a.txt'], operations=['stage', 'commit'], required_checks=self.request['required_ci'],
             expires_at=int(time.time()) + 3600, attempt_limit=1, minimum_assurance=run.m.ASSURANCE)
         with patch('sys.stdin', fx.io.StringIO('YES\n')), patch.object(sys.stdin, 'isatty', return_value=True):
             run.m.capture(self.repo, envelope, self.directory, 'Test')
@@ -979,6 +979,102 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(sources, {path: path.read_bytes() for path in self.delivery.iterdir()})
         self.assertTrue((self.directory / run.RECONCILIATION_FILE).exists())
         self.assertEqual(run._plan(self.directory, None, self.repo)[1]['digest'], self.plan_digest)
+
+    def native_sidecar(self):
+        path = self.delivery / 'delivery.jsonl.remote.json'
+        sidecar = d.load(path)
+        for key in ('steps', 'receipt'):
+            sidecar[key] = sidecar['binding'].pop(key)
+        del sidecar['binding']['pr_number']
+        sidecar['receipt'].update(remote_journal=str(path), status='DELIVERED')
+        path.write_bytes(d.canonical(sidecar) + b'\n')
+        return path, sidecar
+
+    def test_native_import_and_interrupted_copy_preserve_exact_bytes(self):
+        path, _ = self.native_sidecar()
+        original = path.read_bytes()
+        real_copy = run._copy_external
+
+        def interrupt(data, target):
+            if target.name == 'delivery.jsonl':
+                raise KeyboardInterrupt
+            real_copy(data, target)
+
+        with patch.object(run, '_copy_external', side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+            run.reconcile_external(self.repo, self.directory, self.delivery, self.authorization, self.candidate)
+        saved = (self.directory / 'plan.json').read_bytes()
+        result = run.reconcile_external(self.repo, self.directory, self.delivery, self.authorization, self.candidate)
+        self.assertTrue(result['imported'])
+        self.assertEqual((self.directory / path.name).read_bytes(), original)
+        self.assertEqual((self.directory / 'plan.json').read_bytes(), saved)
+        self.assertEqual(path.read_bytes(), original)
+        with patch.object(run, '_deliver', side_effect=AssertionError('delivery replay')):
+            self.assertEqual(run.resume(self.repo, self.directory)['phase'], 'RECONCILED')
+            with self.assertRaisesRegex(d.Rejected, 'OPERATION_NOT_GRANTED'):
+                run.resume(self.repo, self.directory, message='Do not replay')
+        (self.directory / path.name).write_bytes(original + b'\n')
+        with self.assertRaisesRegex(d.Rejected, 'RECONCILIATION_IMPORT_CHANGED'):
+            run.reconcile_external(self.repo, self.directory, self.delivery, self.authorization, self.candidate)
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_native_import_rejects_hybrid_and_inconsistent_bindings(self):
+        path, original = self.native_sidecar()
+        for name, mutate in (
+            ('hybrid', lambda row: row['binding'].update(steps=row['steps'])),
+            ('unknown', lambda row: row.update(extra=True)),
+            ('destination', lambda row: row['binding'].update(destination='https://github.com/o/other')),
+            ('expected ref', lambda row: row['binding'].update(ref='refs/heads/other')),
+            ('pending', lambda row: row['steps'].update({self.plan_digest + ':push': 'pending'})),
+            ('invalid PR number', lambda row: row.update(pr_number=True)),
+            ('receipt identity', lambda row: row['receipt'].update(branch='other')),
+        ):
+            with self.subTest(name=name):
+                sidecar = copy.deepcopy(original)
+                mutate(sidecar)
+                path.write_bytes(d.canonical(sidecar) + b'\n')
+                with self.assertRaises(d.Rejected):
+                    run.reconcile_external(self.repo, self.directory, self.delivery,
+                                           self.authorization, self.candidate)
+                self.assertFalse((self.directory / 'plan.json').exists())
+                self.assertFalse((self.directory / run.RECONCILIATION_FILE).exists())
+
+    def test_imported_acceptance_binds_security_without_replaying_delivery(self):
+        self.native_sidecar()
+        run.reconcile_external(self.repo, self.directory, self.delivery, self.authorization, self.candidate)
+        host = LifecycleDouble(self.repo, self.request)
+        host.remote_head = self.candidate
+        host.pr = dict(number=7, url='https://github.com/o/r/pull/7', state='OPEN', isDraft=True,
+                       isCrossRepository=False, headRefName='feature/test', headRefOid=self.candidate,
+                       headRepository={'name': 'r'}, headRepositoryOwner={'login': 'o'}, baseRefName='master')
+        tty = fx.io.StringIO('YES\n')
+        with patch.object(native, 'NativeRemote', return_value=host), patch('sys.stdin', tty), \
+                patch.object(tty, 'isatty', return_value=True), fx.redirect_stderr(fx.io.StringIO()):
+            with self.assertRaisesRegex(d.Rejected, 'IMPORTED_SECURITY_REQUIRED'):
+                run.accept(self.repo, self.directory)
+            host.security = {}
+            with self.assertRaisesRegex(d.Rejected, 'SECURITY_CHECKS_PENDING'):
+                run.accept(self.repo, self.directory, security_checks=['CodeQL'])
+            host.security = {'CodeQL': ('completed', 'failure')}
+            with self.assertRaisesRegex(d.Rejected, 'SECURITY_CHECKS_FAILED'):
+                run.accept(self.repo, self.directory, security_checks=['CodeQL'])
+            host.security = {'CodeQL': ('completed', 'success')}
+            host.base_tip = 'f' * 40
+            with self.assertRaisesRegex(d.Rejected, 'REMOTE_BASE_MOVED'):
+                run.accept(self.repo, self.directory, security_checks=['CodeQL'])
+            self.assertEqual(host.mutations, [])
+            host.base_tip = self.base
+            accepted = run.accept(self.repo, self.directory, security_checks=['CodeQL'])
+            self.assertEqual(accepted['security_checks'], ['CodeQL'])
+            self.assertEqual(accepted['reconciliation_digest'],
+                             d.digest(d.load(self.directory / run.RECONCILIATION_FILE)))
+            host.security = {}
+            self.assertEqual(run.resume(self.repo, self.directory)['phase'], 'AWAITING_CHECKS')
+            self.assertEqual(host.mutations, [])
+            host.security = {'CodeQL': ('completed', 'success')}
+            self.assertEqual(run.resume(self.repo, self.directory)['phase'], 'AWAITING_TRUNK_CHECKS')
+            host.trunk['CodeQL'] = ('completed', 'success')
+            self.assertEqual(run.resume(self.repo, self.directory)['phase'], 'CLOSED')
+        self.assertEqual(host.mutations, ['ready', 'merge'])
 
     def test_negative_controls_fail_closed_without_import(self):
         cases = (
