@@ -1357,8 +1357,8 @@ def _run_guided_worker(repo, directory, captured, executable, verification, prov
         f'Allowed paths: {json.dumps(captured["allowed_paths"])}. Baseline: {baseline}. '
         f'The owner handles all Git/GitHub delivery and gates. Do not commit, push, accept, launch '
         f'another worker, or call mission resume. Run these authorized checks on the final edits: '
-        f'{json.dumps(verification)}. Record their actual evidence and use this exact required_verification '
-        f'list in {worker / "result.json"} under RESULT_CONTRACT.md. '
+        f'{json.dumps(verification)}. Save check output in {worker / "verification.log"} and use this exact '
+        f'required_verification list in {worker / "result.json"} under RESULT_CONTRACT.md. '
         'Use the exact allowed paths above. Finish only after verification.'
     )
     if provider == 'codex':
@@ -1383,8 +1383,8 @@ def _run_guided_worker(repo, directory, captured, executable, verification, prov
             provider='copilot', repo=repo, mode='implement', grant=captured,
             evidence_dir=worker, mission_dir=directory, no_auto_update=True, guided_evidence_write=True)
         d.require(error is None and profile['grant_sha256'] == captured['digest'], error or 'GRANT_BINDING_CHANGED')
-        d.require(not d.present(worker / 'result.json') and not d.present(Path(profile['usage_file'])),
-                  'GUIDED_STALE_ARTIFACT')
+        d.require(not d.present(worker / 'result.json') and not d.present(worker / 'verification.log')
+                  and not d.present(Path(profile['usage_file'])), 'GUIDED_STALE_ARTIFACT')
         usage_before = _usage_fingerprint(profile['usage_file'])
         argv, env = _native_invocation('copilot', executable, repo, profile, None,
                                        ('--output-format', 'json', '-p', prompt))

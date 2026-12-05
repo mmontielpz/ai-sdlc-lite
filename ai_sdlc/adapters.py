@@ -605,15 +605,16 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
             return None, 'guided_evidence_write requires implement mode with worker evidence directory'
         if ev_path == repo_path or repo_path in ev_path.parents or ev_path in repo_path.parents:
             return None, 'worker evidence overlaps repository'
-        result_path = ev_path / 'result.json'
-        try:
-            if stat.S_ISLNK(os.lstat(str(result_path)).st_mode):
-                return None, 'worker result path is a symlink'
-        except FileNotFoundError:
-            pass
-        except OSError:
-            return None, 'worker result path is unreadable'
-        guided_write_targets = [str(result_path), str(ev_path / '*.log')]
+        for name in ('result.json', 'verification.log'):
+            candidate = ev_path / name
+            try:
+                if stat.S_ISLNK(os.lstat(str(candidate)).st_mode):
+                    return None, 'worker %s path is a symlink' % name
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return None, 'worker %s path is unreadable' % name
+            guided_write_targets.append(str(candidate))
 
     args = []
     if no_auto_update:

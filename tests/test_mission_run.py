@@ -929,11 +929,11 @@ class LifecycleTests(unittest.TestCase):
                 seen_env.update(env)
                 worker_dir = Path(env['KUWAKEN_EVIDENCE_DIR'])
                 (Path(cwd) / 'a.txt').write_text('copilot guided change\n', encoding='utf-8')
-                (worker_dir / 'check.log').write_text('ok\n', encoding='utf-8')
+                (worker_dir / 'verification.log').write_text('ok\n', encoding='utf-8')
                 (worker_dir / 'result.json').write_text(json.dumps({
                     'schema': 'ai-sdlc-lite-result/1', 'task_id': 'guided-copilot', 'baseline_sha': base,
                     'baseline_dirty_paths': [], 'allowed_paths': ['a.txt'], 'modified_paths': ['a.txt'],
-                    'verification': [{'command': 'fixture-check', 'exit_code': 0, 'evidence': 'check.log'}],
+                    'verification': [{'command': 'fixture-check', 'exit_code': 0, 'evidence': 'verification.log'}],
                     'required_verification': ['fixture-check'], 'execution_state': 'complete',
                     'claimed_status': 'PASS',
                 }), encoding='utf-8')
@@ -981,6 +981,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn('-p', seen_argv)
         self.assertIn('--no-auto-update', seen_argv)
         self.assertIn('write(%s)' % (target / 'a.txt'), seen_argv)
+        self.assertFalse(any(a.startswith('write(') and '*' in a for a in seen_argv))
         self.assertIn('shell(git commit:*)', seen_argv)
         self.assertIn('shell(git push:*)', seen_argv)
         self.assertFalse(any(a.startswith('--allow-all') or a == '--yolo' for a in seen_argv))
@@ -1067,6 +1068,11 @@ class LifecycleTests(unittest.TestCase):
         }), encoding='utf-8')
         with self.assertRaisesRegex(d.Rejected, 'GUIDED_RESULT_SCOPE_MISMATCH'):
             run._verify_guided(self.repo, self.directory, captured, {'verification': ['fixture-check']})
+
+        # Missing usage artifact stays explicitly UNKNOWN and never reports observed telemetry.
+        usage, status, denials = run._parse_copilot_observations(
+            self.directory / 'worker' / 'copilot.jsonl', str(self.directory / 'worker' / 'absent-usage.json'), None)
+        self.assertEqual((usage, status, denials), ('UNKNOWN', 'MISSING (metrics UNKNOWN)', 0))
 
 
 class ReconciliationTests(unittest.TestCase):

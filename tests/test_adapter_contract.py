@@ -933,7 +933,8 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         self.assertIsNone(err)
         self.assertIn('write(%s)' % (self.repo / 'a.txt'), profile['args'])
         self.assertIn('write(%s)' % (worker_dir / 'result.json'), profile['args'])
-        self.assertIn('write(%s)' % (worker_dir / '*.log'), profile['args'])
+        self.assertIn('write(%s)' % (worker_dir / 'verification.log'), profile['args'])
+        self.assertFalse(any(a.startswith('write(') and '*' in a for a in profile['args']))
         self.assertNotIn('write(%s)' % worker_dir, profile['args'])
         self.assertNotIn('write(%s)' % (worker_dir / 'copilot-usage.json'), profile['args'])
         self.assertNotIn('write(%s)' % mission_dir, profile['args'])
@@ -941,13 +942,18 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         for denied in ('shell(git push:*)', 'shell(git commit:*)', 'shell(gh pr:*)', 'shell(copilot:*)'):
             self.assertIn(denied, profile['args'])
 
-        # Rejects wrong evidence dir, observe mode, or symlinked result.json
+        # Rejects wrong evidence dir, observe mode, or symlinked worker targets
         self.assertIsNotNone(adapters.derive_profile(
             'copilot', self.repo, mode='implement', allowed_paths=['a.txt'], grant_sha256='a' * 64,
             evidence_dir=self.evidence, mission_dir=mission_dir, guided_evidence_write=True)[1])
         self.assertIsNotNone(adapters.derive_profile(
             'copilot', self.repo, mode='observe', evidence_dir=worker_dir,
             mission_dir=mission_dir, guided_evidence_write=True)[1])
+        (worker_dir / 'verification.log').symlink_to(self.repo / 'a.txt')
+        self.assertIsNotNone(adapters.derive_profile(
+            'copilot', self.repo, mode='implement', allowed_paths=['a.txt'], grant_sha256='a' * 64,
+            evidence_dir=worker_dir, mission_dir=mission_dir, guided_evidence_write=True)[1])
+        (worker_dir / 'verification.log').unlink()
         (worker_dir / 'result.json').symlink_to(self.repo / 'a.txt')
         self.assertIsNotNone(adapters.derive_profile(
             'copilot', self.repo, mode='implement', allowed_paths=['a.txt'], grant_sha256='a' * 64,
