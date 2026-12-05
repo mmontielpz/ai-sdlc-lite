@@ -776,8 +776,11 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         subprocess.run(['git', '-C', str(self.repo), 'config', 'user.name', 'Test User'], check=True)
         subprocess.run(['git', '-C', str(self.repo), 'config', 'user.email', 'test@example.com'], check=True)
         subprocess.run(['git', '-C', str(self.repo), 'remote', 'add', 'origin', 'https://github.com/org/repo.git'], check=True)
+        (self.repo / 'AGENTS.md').write_text('Use the repository instructions.\n', encoding='utf-8')
+        (self.repo / '.agents/skills/kuwaken').mkdir(parents=True)
+        (self.repo / '.agents/skills/kuwaken/SKILL.md').write_text('Use the KUWAKEN skill.\n', encoding='utf-8')
         (self.repo / 'a.txt').write_text('hello\n', encoding='utf-8')
-        subprocess.run(['git', '-C', str(self.repo), 'add', 'a.txt'], check=True)
+        subprocess.run(['git', '-C', str(self.repo), 'add', 'AGENTS.md', '.agents/skills/kuwaken/SKILL.md', 'a.txt'], check=True)
         subprocess.run(['git', '-C', str(self.repo), 'commit', '-q', '-m', 'init'], check=True)
         subprocess.run(['git', '-C', str(self.repo), 'checkout', '-q', '-b', 'feat/profile'], check=True)
         self.state = self.base / 'state'
@@ -820,6 +823,9 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         profile, err = adapters.derive_profile('copilot', self.repo, mode='observe', evidence_dir=self.evidence)
         self.assertIsNone(err)
         self.assertEqual((profile['provider'], profile['mode'], profile['assurance']), ('copilot', 'observe', 'POLICY_ONLY'))
+        self.assertEqual(profile['context']['availability'], 'OBSERVED')
+        self.assertEqual(profile['context']['native_discovery'], 'NOT_QUALIFIED')
+        self.assertEqual(profile['context']['instruction_consumption'], 'NOT_QUALIFIED')
         self.assertFalse(any(a.startswith('write(') for a in profile['args']))
         self.assertFalse(any(a.startswith('--allow-all') or a == '--yolo' for a in profile['args']))
         self.assertIn('shell(git push:*)', profile['args'])
@@ -842,6 +848,25 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         self.assertIn(str(self.fake_bin), opt['args'])
         self.assertIn('shell(%s:*)' % self.kuwaken_bin, opt['args'])
         self.assertTrue(any('POLICY_ONLY' in note and 'kuwaken' in note for note in opt['limitations']))
+
+    def test_copilot_context_is_required_without_changing_native_permission_args(self):
+        expected, err = adapters.derive_profile('copilot', self.repo, mode='observe', evidence_dir=self.evidence)
+        self.assertIsNone(err)
+        (self.repo / 'AGENTS.md').unlink()
+        missing, err = adapters.derive_profile('copilot', self.repo, mode='observe', evidence_dir=self.evidence)
+        self.assertIsNone(missing)
+        self.assertIn('COPILOT_CONTEXT_UNAVAILABLE', err)
+
+        code, _, err, run_mock = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo), '--evidence', str(self.evidence)], tty=True)
+        self.assertEqual(code, 2)
+        self.assertIn('COPILOT_CONTEXT_UNAVAILABLE', err)
+        run_mock.assert_not_called()
+
+        (self.repo / 'AGENTS.md').write_text('Use the repository instructions.\n', encoding='utf-8')
+        actual, err = adapters.derive_profile('copilot', self.repo, mode='observe', evidence_dir=self.evidence)
+        self.assertIsNone(err)
+        self.assertEqual(actual['args'], expected['args'])
 
     def test_codex_native_policy_matches_exact_grant_paths(self):
         profile, error = adapters.derive_profile('codex', self.repo, mode='implement',

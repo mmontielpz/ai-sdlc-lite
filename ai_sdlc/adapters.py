@@ -37,6 +37,7 @@ MATRIX_SCHEMA = 'ai-sdlc-adapter-matrix/1'
 PROFILE_SCHEMA = 'kuwaken-provider-profile/1'
 SUPPORTED_PROFILE_PROVIDERS = ('copilot', 'codex')
 SKILL_SOURCE = '.agents/skills/kuwaken/SKILL.md'
+COPILOT_CONTEXT_FILES = ('AGENTS.md', SKILL_SOURCE)
 MAX_BYTES = 65536
 MAX_TEXT = 400
 MAX_DEPTH = 8
@@ -473,6 +474,26 @@ def _safe_abs_file(raw, label):
     return parent / path.name, None
 
 
+def _copilot_context(repo_path):
+    paths = []
+    for relative in COPILOT_CONTEXT_FILES:
+        path, err = _safe_abs_file(repo_path / relative, 'Copilot context')
+        if err:
+            return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s (%s)' % (relative, err)
+        try:
+            if path.stat().st_size == 0:
+                return None, 'COPILOT_CONTEXT_INVALID: %s is empty' % relative
+        except OSError:
+            return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s is unreadable' % relative
+        paths.append(str(path))
+    return {
+        'availability': 'OBSERVED',
+        'paths': paths,
+        'native_discovery': 'NOT_QUALIFIED',
+        'instruction_consumption': 'NOT_QUALIFIED',
+    }, None
+
+
 def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha256=None,
                    evidence_dir=None, kuwaken_bin=None, allow_kuwaken=False, grant=None, mission_dir=None,
                    no_auto_update=False):
@@ -502,6 +523,11 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         if not kuwaken_bin:
             return None, '--allow-kuwaken requires a verified kuwaken executable path'
         bin_path, err = _safe_abs_file(kuwaken_bin, 'kuwaken executable')
+        if err:
+            return None, err
+    copilot_context = None
+    if provider == 'copilot':
+        copilot_context, err = _copilot_context(repo_path)
         if err:
             return None, err
     write_targets = []
@@ -591,6 +617,7 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         'mission_dir': str(mission_path) if mission_path is not None else None,
         'evidence_dir': str(ev_path) if ev_path is not None else None,
         'authorized_paths': sorted(set(allowed_paths)) if mode == 'implement' else [],
+        'context': copilot_context,
         'usage_file': usage_file,
         'args': args,
         'limitations': limitations,
