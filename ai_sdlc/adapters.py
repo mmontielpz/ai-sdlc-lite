@@ -475,16 +475,43 @@ def _safe_abs_file(raw, label):
 
 
 def _copilot_context(repo_path):
+    real_root = os.path.realpath(str(repo_path))
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
     paths = []
     for relative in COPILOT_CONTEXT_FILES:
-        path, err = _safe_abs_file(repo_path / relative, 'Copilot context')
+        parts = _safe_parts(relative)
+        if parts is None:
+            return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s (unsafe relative path)' % relative
+        path, err = _safe_abs_file(repo_path.joinpath(*parts), 'Copilot context')
         if err:
             return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s (%s)' % (relative, err)
         try:
-            if path.stat().st_size == 0:
-                return None, 'COPILOT_CONTEXT_INVALID: %s is empty' % relative
+            if os.path.commonpath([real_root, os.path.realpath(str(path))]) != real_root:
+                return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s (escapes repository)' % relative
+        except ValueError:
+            return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s (escapes repository)' % relative
+        try:
+            fd = os.open(str(path), flags)
         except OSError:
             return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s is unreadable' % relative
+        try:
+            with os.fdopen(fd, 'r', encoding='utf-8') as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s must be a regular non-symlink file' % relative
+                has_content = False
+                while True:
+                    chunk = stream.read(8192)
+                    if not chunk:
+                        break
+                    if chunk.strip():
+                        has_content = True
+                        break
+        except UnicodeDecodeError:
+            return None, 'COPILOT_CONTEXT_INVALID: %s is not valid UTF-8' % relative
+        except OSError:
+            return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s is unreadable' % relative
+        if not has_content:
+            return None, 'COPILOT_CONTEXT_INVALID: %s is empty' % relative
         paths.append(str(path))
     return {
         'availability': 'OBSERVED',
