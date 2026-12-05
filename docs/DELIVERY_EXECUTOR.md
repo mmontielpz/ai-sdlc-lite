@@ -376,6 +376,36 @@ and usage when the native JSON stream exposes it. Unobserved native permission
 prompts remain UNKNOWN. Disposable fixtures demonstrate lifecycle behavior.
 Live self-dogfooding requires separate recorded evidence.
 
+### Prepared checkout and Copilot provider
+
+`kuwaken mission prepare` creates, or idempotently verifies, an ordinary
+isolated checkout and a private pre-work `baseline.json` without granting
+authority. The source must be clean at `--start-sha` (default: its HEAD). It
+reports `checkout_state` and `baseline_state` as `CREATED` or `REUSED`, and
+prints the `grant` command as `next`. Add `--provider copilot` to also check
+the native Copilot context (`AGENTS.md` and the KUWAKEN skill).
+
+```sh
+kuwaken mission prepare --repo /path/to/source --checkout /path/to/new-checkout \
+  --branch feat/example --start-sha FULL_SHA --base main --provider copilot
+```
+
+`mission resume --guided --provider copilot` uses the same guided flow with
+one native Copilot invocation (`codex` remains the default). The invocation
+uses `--no-auto-update`, `--output-format json`, a private worker directory and
+a derived profile. Besides the grant-authorized paths, its only write rules
+are the literal files `worker/result.json` and `worker/verification.log`;
+`copilot-usage.json` is written through `--usage-output-file`. Push, commit,
+`gh pr` and nested `copilot` shell commands are denied. The run refuses a
+baseline that differs from the grant, a symlinked result or log path, or stale
+artifacts from an earlier worker.
+
+Caveats: these rules are `POLICY_ONLY`. They are not technical read-only or
+sandbox enforcement, and `--add-dir` grants path access. Folder-trust
+confirmation on a new directory is not bypassed. Native approval prompts and
+subscription cost remain `UNKNOWN`. A passing result does not attest that the
+worker ran the declared checks.
+
 ### One correction
 
 `grant --attempts 2` allows one corrective candidate (default 1; never more than
