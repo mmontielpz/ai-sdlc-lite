@@ -35,7 +35,7 @@ SCHEMA_ID = 'ai-sdlc-adapter/1'
 REPORT_SCHEMA = 'ai-sdlc-adapter-report/1'
 MATRIX_SCHEMA = 'ai-sdlc-adapter-matrix/1'
 PROFILE_SCHEMA = 'kuwaken-provider-profile/1'
-SUPPORTED_PROFILE_PROVIDERS = ('copilot',)
+SUPPORTED_PROFILE_PROVIDERS = ('copilot', 'codex')
 SKILL_SOURCE = '.agents/skills/kuwaken/SKILL.md'
 MAX_BYTES = 65536
 MAX_TEXT = 400
@@ -530,6 +530,20 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
     elif grant_sha256 is not None and (not isinstance(grant_sha256, str) or not _HEX_RE.fullmatch(grant_sha256)):
         return None, 'invalid grant_sha256'
 
+    if provider == 'codex':
+        if no_auto_update:
+            return None, '--no-auto-update is supported only for Copilot'
+        return {
+            'contract': PROFILE_SCHEMA, 'provider': provider, 'mode': mode, 'assurance': 'POLICY_ONLY',
+            'grant_sha256': grant_sha256 if mode == 'implement' else None,
+            'allow_kuwaken': bool(allow_kuwaken), 'no_auto_update': False, 'repository': str(repo_path),
+            'mission_dir': str(mission_path) if mission_path else None,
+            'evidence_dir': str(ev_path) if ev_path else None,
+            'authorized_paths': sorted(set(allowed_paths)) if mode == 'implement' else [],
+            'usage_file': None, 'args': [],
+            'limitations': ['native policy is checked at launch; runtime enforcement and usage UNKNOWN'],
+        }, None
+
     args = []
     if no_auto_update:
         args.append('--no-auto-update')
@@ -581,6 +595,85 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         'args': args,
         'limitations': limitations,
     }, None
+
+
+def codex_policy(profile, config, requirements):
+    '''Verify the bounded native policy subset without supplying overrides.'''
+    if (not isinstance(config, dict) or requirements is not None
+            or config.get('approval_policy') not in ('never', 'on-request')
+            or config.get('sandbox_workspace_write') or config.get('sandbox_permissions')
+            or config.get('workspace_roots') or config.get('mcp_servers') or config.get('plugins')
+            or config.get('apps') or config.get('hooks') or config.get('model_provider') not in (None, 'openai')
+            or config.get('approvals_reviewer') not in (None, 'user')):
+        return 'native policy is unsupported or indeterminate'
+    selected = config.get('default_permissions')
+    legacy = config.get('sandbox_mode')
+    if profile['mode'] == 'observe':
+        if (selected, legacy) not in ((':read-only', None), (None, 'read-only')):
+            return 'observe mode requires an effective native read-only policy'
+        return None
+    definitions = config.get('permissions')
+    if (legacy is not None or not isinstance(selected, str) or selected.startswith(':')
+            or not isinstance(definitions, dict)):
+        return 'implement mode requires an explicit native permission profile'
+    policy = definitions.get(selected)
+    if not isinstance(policy, dict):
+        return 'native permission profile is unavailable'
+    policy = {key: value for key, value in policy.items() if value is not None}
+    if set(policy) - {'description', 'filesystem', 'network'}:
+        return 'native profile inheritance, extra roots or network access are unsupported'
+    network = policy.get('network', {})
+    if isinstance(network, dict):
+        network = {key: value for key, value in network.items() if value is not None}
+    if not isinstance(network, dict) or set(network) - {'enabled'} or network.get('enabled', False) is not False:
+        return 'native profile network access is unsupported'
+    filesystem = policy.get('filesystem')
+    if not isinstance(filesystem, dict) or filesystem.get(':minimal') != 'read':
+        return 'native filesystem policy is indeterminate'
+    filesystem = {key: value for key, value in filesystem.items() if value is not None}
+    repo = Path(profile['repository'])
+    evidence = Path(profile['evidence_dir']) if profile['evidence_dir'] else None
+    mission = Path(profile['mission_dir'])
+    if evidence and (evidence == mission or evidence in mission.parents
+                     or (mission in evidence.parents and evidence != mission / 'worker')
+                     or evidence == repo or repo in evidence.parents or evidence in repo.parents):
+        return 'worker evidence overlaps protected mission or repository paths'
+
+    writes = set()
+    evidence_writable = False
+    allowed = [(repo / entry.rstrip('/'), entry.endswith('/')) for entry in profile['authorized_paths']]
+    for raw, access in filesystem.items():
+        if raw == ':minimal':
+            continue
+        if access not in ('write', 'read', 'deny') or not isinstance(raw, str) or not raw.startswith('/'):
+            return 'native filesystem policy must use literal absolute paths'
+        path = Path(raw)
+        if str(path) != raw or any(character in raw for character in '*?[]{}') or '..' in path.parts:
+            return 'native filesystem policy must use literal absolute paths'
+        try:
+            info = path.lstat()
+        except (OSError, ValueError):
+            return 'native filesystem path cannot be verified'
+        if any(part.is_symlink() for part in (path, *path.parents)):
+            return 'native filesystem path cannot be verified'
+        if access != 'write':
+            continue
+        if not (stat.S_ISDIR(info.st_mode) or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
+            return 'native writable path cannot be verified'
+        if path == evidence and stat.S_ISDIR(info.st_mode) and not info.st_mode & 0o077:
+            evidence_writable = True
+            continue
+        if repo not in path.parents or path.relative_to(repo).parts[0] in ('.git', '.codex', '.agents', '.aws'):
+            return 'native writable root exceeds the grant'
+        if not any((path == target and (directory or stat.S_ISREG(info.st_mode)))
+                   or (directory and target in path.parents) for target, directory in allowed):
+            return 'native writable root exceeds the grant'
+        writes.add(path)
+    if evidence and not evidence_writable:
+        return 'native policy does not grant the designated private worker evidence path'
+    if not writes:
+        return 'native policy grants no verifiable repository writes'
+    return None
 
 
 def format_profile_command(executable, profile):

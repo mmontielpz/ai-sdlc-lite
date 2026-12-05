@@ -190,6 +190,9 @@ class CompatibilityAndPackaging(ExperienceCliCase):
         mission_lines = [line for line in lines if line.lstrip().startswith('mission ')]
         self.assertEqual(len(mission_lines), 1)
         added += mission_lines
+        codex_lines = [line for line in lines if line.lstrip().startswith('codex ')]
+        self.assertEqual(len(codex_lines), 1)
+        added += codex_lines
         self.assertEqual(''.join(line for line in lines if line not in added), BASELINE_USAGE)
         self.assertEqual(self.run_cli('--help')[1], cli.USAGE)
 
