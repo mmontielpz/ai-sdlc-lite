@@ -776,8 +776,11 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         subprocess.run(['git', '-C', str(self.repo), 'config', 'user.name', 'Test User'], check=True)
         subprocess.run(['git', '-C', str(self.repo), 'config', 'user.email', 'test@example.com'], check=True)
         subprocess.run(['git', '-C', str(self.repo), 'remote', 'add', 'origin', 'https://github.com/org/repo.git'], check=True)
+        (self.repo / 'AGENTS.md').write_text('Use the repository instructions.\n', encoding='utf-8')
+        (self.repo / '.agents/skills/kuwaken').mkdir(parents=True)
+        (self.repo / '.agents/skills/kuwaken/SKILL.md').write_text('Use the KUWAKEN skill.\n', encoding='utf-8')
         (self.repo / 'a.txt').write_text('hello\n', encoding='utf-8')
-        subprocess.run(['git', '-C', str(self.repo), 'add', 'a.txt'], check=True)
+        subprocess.run(['git', '-C', str(self.repo), 'add', 'AGENTS.md', '.agents/skills/kuwaken/SKILL.md', 'a.txt'], check=True)
         subprocess.run(['git', '-C', str(self.repo), 'commit', '-q', '-m', 'init'], check=True)
         subprocess.run(['git', '-C', str(self.repo), 'checkout', '-q', '-b', 'feat/profile'], check=True)
         self.state = self.base / 'state'
@@ -820,6 +823,9 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         profile, err = adapters.derive_profile('copilot', self.repo, mode='observe', evidence_dir=self.evidence)
         self.assertIsNone(err)
         self.assertEqual((profile['provider'], profile['mode'], profile['assurance']), ('copilot', 'observe', 'POLICY_ONLY'))
+        self.assertEqual(profile['context']['availability'], 'OBSERVED')
+        self.assertEqual(profile['context']['native_discovery'], 'NOT_QUALIFIED')
+        self.assertEqual(profile['context']['instruction_consumption'], 'NOT_QUALIFIED')
         self.assertFalse(any(a.startswith('write(') for a in profile['args']))
         self.assertFalse(any(a.startswith('--allow-all') or a == '--yolo' for a in profile['args']))
         self.assertIn('shell(git push:*)', profile['args'])
@@ -842,6 +848,79 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         self.assertIn(str(self.fake_bin), opt['args'])
         self.assertIn('shell(%s:*)' % self.kuwaken_bin, opt['args'])
         self.assertTrue(any('POLICY_ONLY' in note and 'kuwaken' in note for note in opt['limitations']))
+
+    def test_copilot_context_is_required_without_changing_native_permission_args(self):
+        agents_path = self.repo / 'AGENTS.md'
+        skill_path = self.repo / '.agents/skills/kuwaken/SKILL.md'
+        expected, err = adapters.derive_profile('copilot', self.repo, mode='observe', evidence_dir=self.evidence)
+        self.assertIsNone(err)
+        self.assertEqual(expected['context']['paths'], [str(agents_path), str(skill_path)])
+
+        def assert_launch_blocked(expected_code):
+            profile, derive_err = adapters.derive_profile('copilot', self.repo, mode='observe', evidence_dir=self.evidence)
+            self.assertIsNone(profile)
+            self.assertIn(expected_code, derive_err)
+            code, _, cli_err, run_mock = self._run_cli_inproc(
+                ['copilot', '--repo', str(self.repo), '--evidence', str(self.evidence)], tty=True)
+            self.assertEqual(code, 2)
+            self.assertIn(expected_code, cli_err)
+            run_mock.assert_not_called()
+
+        # Missing AGENTS.md or SKILL.md blocks launch
+        agents_path.unlink()
+        assert_launch_blocked('COPILOT_CONTEXT_UNAVAILABLE')
+        agents_path.write_text('Use the repository instructions.\n', encoding='utf-8')
+
+        skill_path.unlink()
+        assert_launch_blocked('COPILOT_CONTEXT_UNAVAILABLE')
+        skill_path.write_text('Use the KUWAKEN skill.\n', encoding='utf-8')
+
+        # Empty, whitespace-only, and non-UTF-8 context files are rejected
+        for bad_content in (b'', b'   \n\t\n', b'\xff\xfe\x00'):
+            skill_path.write_bytes(bad_content)
+            assert_launch_blocked('COPILOT_CONTEXT_INVALID')
+        skill_path.write_text('Use the KUWAKEN skill.\n', encoding='utf-8')
+
+        # Unreadable context file is rejected before launch
+        if os.name == 'posix' and hasattr(os, 'geteuid') and os.geteuid() != 0:
+            agents_path.chmod(0o000)
+            try:
+                assert_launch_blocked('COPILOT_CONTEXT_UNAVAILABLE')
+            finally:
+                agents_path.chmod(0o644)
+
+        # Symlinked context file and symlinked parent directory escaping repository are rejected
+        external_file = self.base / 'external-agents.md'
+        external_file.write_text('External instructions.\n', encoding='utf-8')
+        agents_path.unlink()
+        agents_path.symlink_to(external_file)
+        assert_launch_blocked('COPILOT_CONTEXT_UNAVAILABLE')
+        agents_path.unlink()
+        agents_path.write_text('Use the repository instructions.\n', encoding='utf-8')
+
+        external_agents_dir = self.base / 'external-agents'
+        (external_agents_dir / 'skills/kuwaken').mkdir(parents=True)
+        (external_agents_dir / 'skills/kuwaken/SKILL.md').write_text('External skill.\n', encoding='utf-8')
+        shutil.rmtree(self.repo / '.agents')
+        (self.repo / '.agents').symlink_to(external_agents_dir)
+        assert_launch_blocked('COPILOT_CONTEXT_UNAVAILABLE')
+        (self.repo / '.agents').unlink()
+        skill_path.parent.mkdir(parents=True)
+        skill_path.write_text('Use the KUWAKEN skill.\n', encoding='utf-8')
+
+        # Restored valid repository-local context preserves native permission arguments
+        actual, err = adapters.derive_profile('copilot', self.repo, mode='observe', evidence_dir=self.evidence)
+        self.assertIsNone(err)
+        self.assertEqual(actual['args'], expected['args'])
+
+        # Missing context also blocks implement mode with an active persisted grant
+        self._capture_grant()
+        agents_path.unlink()
+        code, _, err, run_mock = self._run_cli_inproc(
+            ['copilot', '--repo', str(self.repo), '--evidence', str(self.evidence)], tty=True)
+        self.assertEqual(code, 2)
+        self.assertIn('COPILOT_CONTEXT_UNAVAILABLE', err)
+        run_mock.assert_not_called()
 
     def test_codex_native_policy_matches_exact_grant_paths(self):
         profile, error = adapters.derive_profile('codex', self.repo, mode='implement',

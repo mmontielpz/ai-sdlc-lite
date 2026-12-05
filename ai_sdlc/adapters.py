@@ -37,6 +37,7 @@ MATRIX_SCHEMA = 'ai-sdlc-adapter-matrix/1'
 PROFILE_SCHEMA = 'kuwaken-provider-profile/1'
 SUPPORTED_PROFILE_PROVIDERS = ('copilot', 'codex')
 SKILL_SOURCE = '.agents/skills/kuwaken/SKILL.md'
+COPILOT_CONTEXT_FILES = ('AGENTS.md', SKILL_SOURCE)
 MAX_BYTES = 65536
 MAX_TEXT = 400
 MAX_DEPTH = 8
@@ -473,6 +474,53 @@ def _safe_abs_file(raw, label):
     return parent / path.name, None
 
 
+def _copilot_context(repo_path):
+    real_root = os.path.realpath(str(repo_path))
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    paths = []
+    for relative in COPILOT_CONTEXT_FILES:
+        parts = _safe_parts(relative)
+        if parts is None:
+            return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s (unsafe relative path)' % relative
+        path, err = _safe_abs_file(repo_path.joinpath(*parts), 'Copilot context')
+        if err:
+            return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s (%s)' % (relative, err)
+        try:
+            if os.path.commonpath([real_root, os.path.realpath(str(path))]) != real_root:
+                return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s (escapes repository)' % relative
+        except ValueError:
+            return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s (escapes repository)' % relative
+        try:
+            fd = os.open(str(path), flags)
+        except OSError:
+            return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s is unreadable' % relative
+        try:
+            with os.fdopen(fd, 'r', encoding='utf-8') as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s must be a regular non-symlink file' % relative
+                has_content = False
+                while True:
+                    chunk = stream.read(8192)
+                    if not chunk:
+                        break
+                    if chunk.strip():
+                        has_content = True
+                        break
+        except UnicodeDecodeError:
+            return None, 'COPILOT_CONTEXT_INVALID: %s is not valid UTF-8' % relative
+        except OSError:
+            return None, 'COPILOT_CONTEXT_UNAVAILABLE: %s is unreadable' % relative
+        if not has_content:
+            return None, 'COPILOT_CONTEXT_INVALID: %s is empty' % relative
+        paths.append(str(path))
+    return {
+        'availability': 'OBSERVED',
+        'paths': paths,
+        'native_discovery': 'NOT_QUALIFIED',
+        'instruction_consumption': 'NOT_QUALIFIED',
+    }, None
+
+
 def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha256=None,
                    evidence_dir=None, kuwaken_bin=None, allow_kuwaken=False, grant=None, mission_dir=None,
                    no_auto_update=False):
@@ -502,6 +550,11 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         if not kuwaken_bin:
             return None, '--allow-kuwaken requires a verified kuwaken executable path'
         bin_path, err = _safe_abs_file(kuwaken_bin, 'kuwaken executable')
+        if err:
+            return None, err
+    copilot_context = None
+    if provider == 'copilot':
+        copilot_context, err = _copilot_context(repo_path)
         if err:
             return None, err
     write_targets = []
@@ -591,6 +644,7 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         'mission_dir': str(mission_path) if mission_path is not None else None,
         'evidence_dir': str(ev_path) if ev_path is not None else None,
         'authorized_paths': sorted(set(allowed_paths)) if mode == 'implement' else [],
+        'context': copilot_context,
         'usage_file': usage_file,
         'args': args,
         'limitations': limitations,
