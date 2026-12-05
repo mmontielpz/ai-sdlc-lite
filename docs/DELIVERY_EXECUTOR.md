@@ -272,6 +272,25 @@ Another session or provider resumes by running the same delivery command with th
 same plan, journal and mission directory. `mission status` prints journal
 declarations only and reports remote state as `NOT_OBSERVED`.
 
+### External delivery reconciliation
+
+When hosted delivery was completed by a separate native session, `mission
+reconcile` imports its evidence without repeating hosted mutations:
+
+```sh
+kuwaken mission reconcile --repo /path/to/checkout --mission /private/mission \
+  --delivery /private/hosted-delivery --authorization /private/authorization \
+  --candidate FULL_SHA
+```
+
+The command validates the exact candidate, base, branch, repository, sealed plan
+digest, remote sidecar and PR identity, delivery journal, candidate proof,
+separate hosted authorization, and the local Gate 1 envelope. The local envelope
+is never treated as hosted authorization. Imported files are created exclusively
+with provenance digests; repeated execution verifies the existing record and is
+idempotent. Changed, incomplete, conflicting, or unauthorized evidence fails
+closed without overwriting artifacts. Gate 2 remains a separate owner decision.
+
 ## Mission lifecycle
 
 ```sh
