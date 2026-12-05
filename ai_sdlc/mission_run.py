@@ -25,6 +25,8 @@ from . import mission as m
 from .native_git import REASON, Journal, clean
 
 CONTEXT_CONTRACT = 'kuwaken-mission-context/1'
+RECONCILIATION_CONTRACT = 'kuwaken-external-reconciliation/1'
+RECONCILIATION_FILE = 'external-reconciliation.json'
 ACCEPTANCE_CONTRACT = 'kuwaken-acceptance/1'
 CLOSURE_JOURNAL_CONTRACT = 'kuwaken-closure-journal/1'
 LIFECYCLE_CONTRACT = 'kuwaken-lifecycle/1'
@@ -51,6 +53,7 @@ USAGE = (
     '           --mission-text TEXT --allow PATH --check NAME (--security-check NAME | --no-security-checks)\n'
     '           --verify-command TEXT [--repo PATH] [--wait SECONDS]\n'
     '       kuwaken mission accept [--wait SECONDS] [--repo PATH] [--mission DIR] [--retire-branch] [--approver NAME] [--hours 1-168]\n'
+    '       kuwaken mission reconcile --repo PATH --mission DIR --delivery DIR --authorization FILE --candidate SHA\n'
     '       kuwaken mission grant --repo PATH --envelope FILE --mission DIR --approver NAME\n'
     '       kuwaken mission status --repo PATH --mission DIR')
 
@@ -187,6 +190,180 @@ def _private(path, code):
     info = d.safe_path(path).lstat()
     d.require(info.st_uid == os.geteuid() and info.st_nlink == 1 and not info.st_mode & 0o077, code)
     return d.load(path)
+
+
+def _file_digest(path):
+    return hashlib.sha256(d.read(path)).hexdigest()
+
+
+def _external_file(directory, name):
+    directory = d.safe_path(directory)
+    path = directory / name
+    d.require(d.present(path), 'RECONCILIATION_EVIDENCE_MISSING')
+    d.require(not path.is_symlink(), 'RECONCILIATION_EVIDENCE_UNSAFE')
+    d.safe_path(path)
+    return path
+
+
+def _copy_external(source, target):
+    data = d.read(source)
+    if d.present(target):
+        d.require(not target.is_symlink() and d.read(target) == data, 'RECONCILIATION_CONFLICT')
+        return
+    fd = os.open(str(target), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            target.unlink()
+        raise
+
+
+def _validate_reconciliation_inputs(repo, directory, delivery, authorization, candidate):
+    d.require(d.oid(candidate), 'RECONCILIATION_CANDIDATE_INVALID')
+    delivery = d.safe_path(delivery)
+    authorization = Path(os.path.abspath(os.path.expanduser(str(authorization))))
+    d.require(d.present(authorization) and not authorization.is_symlink(), 'RECONCILIATION_EVIDENCE_MISSING')
+    authorization = d.safe_path(authorization)
+    d.require(os.path.commonpath([str(delivery), str(repo)]) != str(repo)
+              and os.path.commonpath([str(authorization), str(repo)]) != str(repo),
+              'RECONCILIATION_SOURCE_INSIDE_REPOSITORY')
+    plan_path = _external_file(delivery, 'delivery-plan.json')
+    journal_path = _external_file(delivery, 'delivery.jsonl')
+    sidecar_path = _external_file(delivery, 'delivery.jsonl.remote.json')
+    proof_path = _external_file(delivery, 'candidate-proof.json')
+    plan = d.load(plan_path)
+    d.keys(plan, 'contract request snapshot authorized_state digest')
+    d.require(plan['contract'] == d.CONTRACT
+              and plan['digest'] == d.digest({k: v for k, v in plan.items() if k != 'digest'}),
+              'RECONCILIATION_PLAN_INVALID')
+    request = plan['request']
+    d.validate_request(request)
+    d.require(request['operations'] == ['commit', 'push', 'pull_request']
+              and request['authorization_ref'] and not request['authorization_ref'].startswith('mission-grant:'),
+              'HOSTED_AUTHORIZATION_MISSING')
+    proof = d.load(proof_path)
+    d.keys(proof, 'candidate_sha parent_sha tree plan_sha256 evidence_manifest_verified local_mutations hosted_mutations')
+    d.require(proof['candidate_sha'] == candidate and proof['parent_sha'] == request['base_sha']
+              and proof['plan_sha256'] == plan['digest'] and proof['evidence_manifest_verified'] is True
+              and proof['local_mutations'] == 'NONE' and proof['hosted_mutations'] == 'NONE',
+              'RECONCILIATION_CANDIDATE_MISMATCH')
+    sidecar = d.load(sidecar_path)
+    d.keys(sidecar, 'binding pr_number')
+    binding = sidecar['binding']
+    d.keys(binding, 'base destination expected_old plan_digest pull_request ref repository sha source pr_number receipt steps')
+    receipt = binding['receipt']
+    d.keys(receipt, 'acceptance branch ci commit_sha contract plan_digest pull_request remote_sha status')
+    d.require(binding['base'] == request['base_sha'] and binding['repository'] == request['repository']
+              and binding['ref'] == request['remote']['expected_ref'] and binding['sha'] == candidate
+              and binding['plan_digest'] == plan['digest'] and binding['pr_number'] == sidecar['pr_number']
+              and binding['steps'][plan['digest'] + ':push'] == 'complete'
+              and binding['steps'][plan['digest'] + ':pull_request'] == 'complete'
+              and receipt['commit_sha'] == candidate and receipt['remote_sha'] == candidate
+              and receipt['plan_digest'] == plan['digest'] and receipt['pull_request'] == request['repository'] + '/pull/' + str(sidecar['pr_number']),
+              'RECONCILIATION_DELIVERY_MISMATCH')
+    proof_tree = proof['tree']
+    local_head = _line(repo, 'rev-parse', '--verify', 'HEAD')
+    d.require(local_head == candidate and _branch(repo) == request['expected_branch']
+              and _line(repo, 'rev-parse', '--verify', candidate + '^') == request['base_sha']
+              and _line(repo, 'rev-parse', '--verify', candidate + '^{tree}') == proof_tree
+              and not _changed(repo), 'RECONCILIATION_LOCAL_IDENTITY_MISMATCH')
+    with m.Mission(repo, directory) as held:
+        grant = held.grant
+    d.require(grant['repository'] == request['repository'] and grant['base_sha'] == request['base_sha']
+              and grant['branch'] == request['expected_branch'] and grant['pr_base'] == request['pull_request']['base']
+              and grant['operations'] == ['stage', 'commit']
+              and all(any(path == allowed or (allowed.endswith('/') and path.startswith(allowed))
+                          for allowed in grant['allowed_paths'])
+                      for path in request['authorized_files']),
+              'LOCAL_GRANT_MISMATCH')
+    auth_text = d.read(authorization).decode('utf-8', 'strict')
+    for marker in (candidate, request['base_sha'], request['expected_branch'], plan['digest'],
+                   'Supervised authorization boundary'):
+        d.require(marker in auth_text, 'HOSTED_AUTHORIZATION_MISMATCH')
+    with Journal(journal_path, request['repository'], plan['snapshot']['root'], create=False) as journal:
+        d.require(len(journal.entries) >= 1, 'RECONCILIATION_JOURNAL_INVALID')
+    return dict(
+        contract=RECONCILIATION_CONTRACT,
+        candidate_sha=candidate,
+        plan_digest=plan['digest'],
+        repository=request['repository'],
+        base_sha=request['base_sha'],
+        branch=request['expected_branch'],
+        pr_number=sidecar['pr_number'],
+        hosted_authorization_ref=request['authorization_ref'],
+        imported_at=int(time.time()),
+        sources={
+            'plan': {'path': str(plan_path), 'sha256': _file_digest(plan_path)},
+            'delivery_journal': {'path': str(journal_path), 'sha256': _file_digest(journal_path)},
+            'remote_sidecar': {'path': str(sidecar_path), 'sha256': _file_digest(sidecar_path)},
+            'candidate_proof': {'path': str(proof_path), 'sha256': _file_digest(proof_path)},
+            'hosted_authorization': {'path': str(authorization), 'sha256': _file_digest(authorization)},
+        },
+        imported_files={
+            'plan': 'plan.json',
+            'delivery_journal': 'delivery.jsonl',
+            'remote_sidecar': 'delivery.jsonl.remote.json',
+        },
+    ), plan, sidecar
+
+
+def _validate_imported_reconciliation(repo, directory, record):
+    d.keys(record, 'contract candidate_sha plan_digest repository base_sha branch pr_number hosted_authorization_ref '
+             'imported_at sources imported_files')
+    d.require(record['contract'] == RECONCILIATION_CONTRACT and type(record['imported_at']) is int,
+              'RECONCILIATION_RECORD_INVALID')
+    for value in record['sources'].values():
+        d.keys(value, 'path sha256')
+        d.require(_file_digest(Path(value['path'])) == value['sha256'], 'RECONCILIATION_SOURCE_CHANGED')
+    for name in record['imported_files'].values():
+        d.require(d.present(directory / name) and not (directory / name).is_symlink(), 'RECONCILIATION_IMPORT_MISSING')
+    plan = d.load(directory / record['imported_files']['plan'])
+    d.require(plan['digest'] == record['plan_digest'], 'RECONCILIATION_PLAN_INVALID')
+    sidecar = d.load(directory / record['imported_files']['remote_sidecar'])
+    d.require(sidecar['binding']['sha'] == record['candidate_sha']
+              and sidecar['binding']['plan_digest'] == record['plan_digest']
+              and sidecar['pr_number'] == record['pr_number'], 'RECONCILIATION_DELIVERY_MISMATCH')
+    return record
+
+
+def reconcile_external(repo, directory, delivery, authorization, candidate):
+    repo, directory = d.safe_path(repo), Path(os.path.abspath(str(directory)))
+    record_path = directory / RECONCILIATION_FILE
+    if d.present(record_path):
+        record = _private(record_path, 'RECONCILIATION_RECORD_UNSAFE')
+        _validate_imported_reconciliation(repo, directory, record)
+        d.require(record['candidate_sha'] == candidate, 'RECONCILIATION_CANDIDATE_MISMATCH')
+        return dict(phase='RECONCILED', candidate_sha=candidate, imported=False, idempotent=True,
+                    provenance=str(record_path))
+    record, plan, sidecar = _validate_reconciliation_inputs(repo, directory, delivery, authorization, candidate)
+    plan_path = _external_file(delivery, 'delivery-plan.json')
+    journal_path = _external_file(delivery, 'delivery.jsonl')
+    sidecar_path = _external_file(delivery, 'delivery.jsonl.remote.json')
+    _copy_external(plan_path, directory / 'plan.json')
+    _copy_external(journal_path, directory / 'delivery.jsonl')
+    _copy_external(sidecar_path, directory / 'delivery.jsonl.remote.json')
+    with m.Mission(repo, directory) as held:
+        sealed = held._events('sealed')
+        if sealed:
+            d.require(sealed[0]['plan_digest'] == plan['digest']
+                      and sealed[0]['head_sha'] == plan['request']['base_sha'],
+                      'RECONCILIATION_MISSION_CONFLICT')
+        else:
+            held._append('sealed', plan_digest=plan['digest'], head_sha=plan['request']['base_sha'],
+                         delivery_journal=str(directory / 'delivery.jsonl'))
+        observed = held._events('observed')
+        if observed:
+            d.require(observed[-1]['candidate'] == candidate and observed[-1]['pr_number'] == sidecar['pr_number'],
+                      'RECONCILIATION_MISSION_CONFLICT')
+        else:
+            held.observe(candidate, sidecar['pr_number'], sidecar['binding']['receipt']['ci'])
+    _write(record_path, d.canonical(record) + b'\n')
+    return dict(phase='RECONCILED', candidate_sha=candidate, imported=True, idempotent=False,
+                provenance=str(record_path))
 
 
 def _evidence(directory, name, value):
@@ -423,7 +600,12 @@ def accept(repo, directory, retire=False, approver=None, hours=24, clock=time.ti
     d.require(not d.present(acceptance), 'GRANT_EXISTS')
     d.require(sys.stdin.isatty(), 'NON_INTERACTIVE_APPROVAL_REQUIRED')
     gate1, plan = _plan(directory, None, repo)
-    context = _context(directory, gate1)
+    if d.present(directory / RECONCILIATION_FILE):
+        _validate_imported_reconciliation(repo, directory, _private(directory / RECONCILIATION_FILE,
+                                                                    'RECONCILIATION_RECORD_UNSAFE'))
+        context = {}
+    else:
+        context = _context(directory, gate1)
     request = plan['request']
     declared = _sidecar(repo, directory)
     candidate = _line(repo, 'rev-parse', '--verify', 'HEAD')
@@ -521,7 +703,12 @@ class Closure:
         self.accepted = _acceptance(directory)
         gate1, plan = _plan(directory, self.accepted['gate1_sha256'], repo)
         self.request = plan['request']
-        self.security = _context(directory, gate1).get('security_checks', ())
+        if d.present(directory / RECONCILIATION_FILE):
+            _validate_imported_reconciliation(repo, directory, _private(directory / RECONCILIATION_FILE,
+                                                                        'RECONCILIATION_RECORD_UNSAFE'))
+            self.security = ()
+        else:
+            self.security = _context(directory, gate1).get('security_checks', ())
         d.require(self.accepted['repository'] == gate1['repository'] and self.accepted['branch'] == gate1['branch']
                   and self.accepted['base_sha'] == gate1['base_sha'], 'ACCEPTANCE_GRANT_MISMATCH')
         self.journal = ClosureJournal(directory / 'closure.jsonl', gate1['repository'], repo, create=False)
@@ -991,6 +1178,8 @@ def main(argv):
             d.require('--mission-text' in values and values['--allow'], 'USAGE')
             given = (values.get('--mission-text'), values['--allow'], values['--check'])
             facts = given + (values.get('--attempts'),) if all(given) else None
+        elif action == 'reconcile':
+            values = _options(argv[1:], ('--repo', '--mission', '--delivery', '--authorization', '--candidate'))
         elif action == 'resume':
             guided = '--guided' in argv[1:]
             if guided:
@@ -1029,6 +1218,9 @@ def main(argv):
                                         attempts=_count(values.get('--attempts'), 1, m.MAX_CANDIDATES))
             result = dict(phase='GATE_1_GRANTED', grant_sha256=captured['digest'], assurance=m.ASSURANCE, reasons=[],
                           next=command('resume', repo, directory) + " --message 'ONE LINE'")
+        elif action == 'reconcile':
+            result = reconcile_external(repo, directory, values['--delivery'], values['--authorization'],
+                                        values['--candidate'])
         elif action == 'resume':
             given = (values.get('--mission-text'), values['--allow'], values['--check'])
             facts = given + (values.get('--attempts'),) if all(given) else None

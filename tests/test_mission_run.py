@@ -888,6 +888,116 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.host.mutations, ['push', 'create'])
 
 
+class ReconciliationTests(unittest.TestCase):
+    git = fx.NativeCLITests.git
+
+    def setUp(self):
+        fx.NativeCLITests.setUp(self)
+        self.addCleanup(self._close_journals)
+        self.directory = Path(self.tmp.name) / 'state' / 'mission'
+        self.directory.mkdir(mode=0o700, parents=True)
+        envelope = dict(
+            contract=run.m.GRANT_CONTRACT, gate='gate1', tier='supervised',
+            mission='reconciliation fixture', repository=self.request['repository'],
+            base_sha=self.base, branch='feature/test', pr_base='master',
+            allowed_paths=['a.txt'], operations=['stage', 'commit'], required_checks=[],
+            expires_at=int(time.time()) + 3600, attempt_limit=1, minimum_assurance=run.m.ASSURANCE)
+        with patch('sys.stdin', fx.io.StringIO('YES\n')), patch.object(sys.stdin, 'isatty', return_value=True):
+            run.m.capture(self.repo, envelope, self.directory, 'Test')
+        self.plan, _ = d.plan(self.repo, self.request)
+        (self.repo / 'a.txt').write_text('candidate')
+        self.git('add', 'a.txt')
+        self.git('commit', '-m', 'candidate')
+        self.candidate = self.git('rev-parse', 'HEAD').strip()
+        self.delivery = Path(self.tmp.name) / 'external'
+        self.delivery.mkdir(mode=0o700)
+        self.authorization = Path(self.tmp.name) / 'hosted-authorization.md'
+        self._write_external()
+
+    def _close_journals(self):
+        for journal in getattr(self, 'journals', []):
+            journal.close()
+
+    def _write_external(self):
+        request = copy.deepcopy(self.request)
+        request['pull_request']['base'] = 'master'
+        plan = self.plan
+        (self.delivery / 'delivery-plan.json').write_bytes(d.canonical(plan) + b'\n')
+        from ai_sdlc.native_git import Journal
+        journal_path = self.delivery / 'delivery.jsonl'
+        with Journal(journal_path, request['repository'], self.repo):
+            pass
+        number = 7
+        sidecar = {
+            'binding': {
+                'base': self.base, 'destination': request['remote']['destination'], 'expected_old': None,
+                'plan_digest': plan['digest'], 'pull_request': request['pull_request'],
+                'ref': request['remote']['expected_ref'], 'repository': request['repository'],
+                'sha': self.candidate, 'source': str(self.delivery / 'delivery-plan.json'),
+                'pr_number': number,
+                'receipt': {
+                    'acceptance': 'PENDING', 'branch': 'feature/test', 'ci': 'CI_PASS',
+                    'commit_sha': self.candidate, 'contract': d.CONTRACT, 'plan_digest': plan['digest'],
+                    'pull_request': request['repository'] + '/pull/' + str(number),
+                    'remote_sha': self.candidate, 'status': 'CI_PASS',
+                },
+                'steps': {plan['digest'] + ':push': 'complete', plan['digest'] + ':pull_request': 'complete'},
+            },
+            'pr_number': number,
+        }
+        (self.delivery / 'delivery.jsonl.remote.json').write_bytes(d.canonical(sidecar) + b'\n')
+        proof = {
+            'candidate_sha': self.candidate, 'parent_sha': self.base,
+            'tree': self.git('rev-parse', self.candidate + '^{tree}').strip(),
+            'plan_sha256': plan['digest'], 'evidence_manifest_verified': True,
+            'local_mutations': 'NONE', 'hosted_mutations': 'NONE',
+        }
+        (self.delivery / 'candidate-proof.json').write_bytes(d.canonical(proof) + b'\n')
+        self.authorization.write_text(
+            'Supervised authorization boundary\n'
+            f'candidate {self.candidate}\nbase {self.base}\nbranch feature/test\nplan {plan["digest"]}\n'
+        )
+        self.plan_digest = plan['digest']
+
+    def test_import_is_provenance_preserving_and_idempotent(self):
+        sources = {path: path.read_bytes() for path in self.delivery.iterdir()}
+        first = run.reconcile_external(self.repo, self.directory, self.delivery, self.authorization, self.candidate)
+        second = run.reconcile_external(self.repo, self.directory, self.delivery, self.authorization, self.candidate)
+        self.assertEqual((first['phase'], first['imported'], second['idempotent']), ('RECONCILED', True, True))
+        self.assertEqual(sources, {path: path.read_bytes() for path in self.delivery.iterdir()})
+        self.assertTrue((self.directory / run.RECONCILIATION_FILE).exists())
+        self.assertEqual(run._plan(self.directory, None, self.repo)[1]['digest'], self.plan_digest)
+
+    def test_negative_controls_fail_closed_without_import(self):
+        cases = (
+            ('candidate', lambda: run.reconcile_external(self.repo, self.directory, self.delivery,
+                                                         self.authorization, 'f' * 40)),
+            ('tamper', lambda: ((self.delivery / 'delivery.jsonl.remote.json').write_text('{}'),
+                                run.reconcile_external(self.repo, self.directory, self.delivery,
+                                                        self.authorization, self.candidate))[1]),
+            ('authorization', lambda: run.reconcile_external(self.repo, self.directory, self.delivery,
+                                                             self.authorization.with_name('missing.md'),
+                                                             self.candidate)),
+        )
+        for name, action in cases:
+            with self.subTest(name=name):
+                with self.assertRaises(d.Rejected):
+                    action()
+                self.assertFalse((self.directory / run.RECONCILIATION_FILE).exists())
+                self.fresh_reconciliation()
+
+    def fresh_reconciliation(self):
+        self._close_journals()
+        self.tmp.cleanup()
+        self.setUp()
+
+    def test_partial_import_never_overwrites_existing_artifact(self):
+        (self.directory / 'plan.json').write_text('tampered\n')
+        with self.assertRaisesRegex(d.Rejected, 'RECONCILIATION_CONFLICT'):
+            run.reconcile_external(self.repo, self.directory, self.delivery, self.authorization, self.candidate)
+        self.assertEqual((self.directory / 'plan.json').read_text(), 'tampered\n')
+
+
 def fx_sha(path):
     import hashlib
     return hashlib.sha256(path.read_bytes()).hexdigest()
