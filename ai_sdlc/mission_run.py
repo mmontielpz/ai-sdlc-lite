@@ -58,7 +58,7 @@ USAGE = (
     '           [--wait SECONDS] [--mission-text TEXT --allow PATH --check NAME [--attempts 1-2]]\n'
     '       kuwaken mission resume --guided --start-sha SHA --checkout NEW --branch BRANCH --base BRANCH\n'
     '           --mission-text TEXT --allow PATH --check NAME (--security-check NAME | --no-security-checks)\n'
-    '           --verify-command TEXT [--repo PATH] [--wait SECONDS]\n'
+    '           --verify-command TEXT [--provider codex|copilot] [--repo PATH] [--wait SECONDS]\n'
     '       kuwaken mission accept [--wait SECONDS] [--repo PATH] [--mission DIR] [--retire-branch] [--approver NAME] [--hours 1-168]\n'
     '           [--security-check NAME ...] (required for imported delivery)\n'
     '       kuwaken mission reconcile --repo PATH --mission DIR --delivery DIR --authorization FILE --candidate SHA\n'
@@ -1224,9 +1224,13 @@ def _verify_guided(repo, directory, gate1, context):
     baseline = _private(directory / 'baseline.json', 'GUIDED_BASELINE_UNSAFE')
     result = directory / 'worker' / 'result.json'
     d.require(d.present(result), 'GUIDED_RESULT_MISSING')
+    d.safe_path(result)
+    d.require(stat.S_ISREG(result.lstat().st_mode), 'GUIDED_RESULT_UNSAFE')
     d.require(baseline.get('baseline_sha') == gate1['base_sha'], 'GUIDED_BASELINE_MISMATCH')
     declaration = d.load(result)
-    d.require(isinstance(declaration, dict) and declaration.get('allowed_paths') == gate1['allowed_paths']
+    d.require(isinstance(declaration, dict) and declaration.get('baseline_sha') == gate1['base_sha']
+              and declaration.get('execution_state') == 'complete'
+              and declaration.get('allowed_paths') == gate1['allowed_paths']
               and declaration.get('required_verification') == context['verification']
               and all(path in gate1['allowed_paths'] for path in declaration.get('allowed_sensitive_paths', [])),
               'GUIDED_RESULT_SCOPE_MISMATCH')
@@ -1291,40 +1295,9 @@ def _codex_config(exe, repo, env):
                 server.kill()
 
 
-def _run_guided_worker(repo, directory, captured, codex, verification):
-    baseline, worker = directory / 'baseline.json', directory / 'worker'
-    worker.mkdir(mode=0o700)
-    objective = captured['mission'].split(GUIDED_BINDING, 1)[0]
-    prompt = (
-        f'Implement this authorized mission: {objective}\n'
-        f'Allowed paths: {json.dumps(captured["allowed_paths"])}. Baseline: {baseline}. '
-        f'The owner handles all Git/GitHub delivery and gates. Do not commit, push, accept, launch '
-        f'another worker, or call mission resume. Run these authorized checks on the final edits: '
-        f'{json.dumps(verification)}. Record their actual evidence and use this exact required_verification '
-        f'list in {worker / "result.json"} under RESULT_CONTRACT.md. '
-        'Use the exact allowed paths above. Finish only after verification.'
-    )
-    from .cli import _native_invocation, _resolve_profile
-
-    flags = ['--repo', str(repo), '--mission', str(directory), '--mode', 'implement', '--evidence', str(worker)]
-    profile, _, _, meta, error = _resolve_profile('codex', flags, allow_mode_and_format=True)
-    d.require(error is None and profile['grant_sha256'] == captured['digest'], error or 'GRANT_BINDING_CHANGED')
-    argv, env = _native_invocation('codex', codex, repo, profile, meta[1], ('exec', '--ephemeral', '--json', prompt))
-    started = time.monotonic()
+def _parse_codex_usage(log_path):
     usage = 'UNKNOWN'
-    with os.fdopen(os.open(worker / 'codex.jsonl', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as log:
-        with subprocess.Popen(argv, cwd=repo, env=env, stdin=subprocess.DEVNULL, stdout=log, start_new_session=True) as worker_process:
-            try:
-                exit_code = worker_process.wait(timeout=MAX_WAIT)
-            except (KeyboardInterrupt, subprocess.TimeoutExpired):
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(worker_process.pid, signal.SIGKILL)
-                exit_code = worker_process.wait()
-                _evidence(directory, 'guided-worker', dict(worker_commands=1, exit_code=exit_code,
-                                                          elapsed_ms=int((time.monotonic() - started) * 1000),
-                                                          reported_usage='UNKNOWN', native_approval_prompts='UNKNOWN'))
-                raise d.Rejected('GUIDED_WORKER_INTERRUPTED') from None
-    with (worker / 'codex.jsonl').open('rb') as log:
+    with log_path.open('rb') as log:
         for line in log:
             with contextlib.suppress(ValueError, UnicodeError):
                 event = json.loads(line)
@@ -1337,22 +1310,136 @@ def _run_guided_worker(repo, directory, captured, codex, verification):
                         if (all(name in sample for name in ('input_tokens', 'cached_input_tokens', 'output_tokens'))
                                 and all(type(n) is int and n >= 0 for n in sample.values()) and any(sample.values())):
                             usage = sample
-    _evidence(directory, 'guided-worker', dict(worker_commands=1, exit_code=exit_code,
-                                              elapsed_ms=int((time.monotonic() - started) * 1000),
-                                              reported_usage=usage, native_approval_prompts='UNKNOWN'))
+    return usage
+
+
+def _parse_copilot_observations(log_path, usage_path, usage_before):
+    from .cli import _verify_usage_artifact
+
+    denials = 0
+    with log_path.open('rb') as log:
+        for line in log:
+            with contextlib.suppress(ValueError, UnicodeError):
+                event = json.loads(line)
+                if isinstance(event, dict) and event.get('type') == 'tool.execution_complete':
+                    err = event.get('data', {}).get('error')
+                    if isinstance(err, dict) and err.get('code') == 'denied':
+                        denials += 1
+    status = _verify_usage_artifact(usage_path, usage_before)
+    usage = 'UNKNOWN'
+    if status.startswith('OBSERVED '):
+        payload = d.load(Path(usage_path))
+        sample = {'dollar_cost': 'UNKNOWN'}
+        for key in ('totalUserRequests', 'totalPremiumRequestCost', 'totalNanoAiu', 'totalApiDurationMs'):
+            if key in payload and type(payload[key]) is int and payload[key] >= 0:
+                sample[key] = payload[key]
+        if isinstance(payload.get('tokenDetails'), dict):
+            sample['tokenDetails'] = payload['tokenDetails']
+        if len(sample) > 1:
+            usage = sample
+    return usage, status, denials
+
+
+def _run_guided_worker(repo, directory, captured, executable, verification, provider='codex'):
+    from . import adapters
+    from .cli import _native_invocation, _resolve_profile, _usage_fingerprint
+
+    d.require(provider in adapters.SUPPORTED_PROFILE_PROVIDERS, 'USAGE')
+    baseline, worker = directory / 'baseline.json', directory / 'worker'
+    d.require(not d.present(worker), 'GUIDED_WORKER_ALREADY_RAN')
+    if provider == 'copilot':
+        d.require(_private(baseline, 'GUIDED_BASELINE_UNSAFE').get('baseline_sha') == captured['base_sha'],
+                  'GUIDED_BASELINE_MISMATCH')
+    worker.mkdir(mode=0o700)
+    objective = captured['mission'].split(GUIDED_BINDING, 1)[0]
+    prompt = (
+        f'Implement this authorized mission: {objective}\n'
+        f'Allowed paths: {json.dumps(captured["allowed_paths"])}. Baseline: {baseline}. '
+        f'The owner handles all Git/GitHub delivery and gates. Do not commit, push, accept, launch '
+        f'another worker, or call mission resume. Run these authorized checks on the final edits: '
+        f'{json.dumps(verification)}. Record their actual evidence and use this exact required_verification '
+        f'list in {worker / "result.json"} under RESULT_CONTRACT.md. '
+        'Use the exact allowed paths above. Finish only after verification.'
+    )
+    if provider == 'codex':
+        flags = ['--repo', str(repo), '--mission', str(directory), '--mode', 'implement', '--evidence', str(worker)]
+        profile, _, _, meta, error = _resolve_profile('codex', flags, allow_mode_and_format=True)
+        d.require(error is None and profile['grant_sha256'] == captured['digest'], error or 'GRANT_BINDING_CHANGED')
+        argv, env = _native_invocation('codex', executable, repo, profile, meta[1],
+                                       ('exec', '--ephemeral', '--json', prompt))
+        log_path, usage_before = worker / 'codex.jsonl', None
+    else:
+        with m.Mission(repo, directory) as held:
+            held._live()
+            grant_live = held.grant
+            d.require(grant_live['digest'] == captured['digest'], 'GRANT_BINDING_CHANGED')
+            d.require(_branch(repo) == grant_live['branch']
+                      and _line(repo, 'rev-parse', '--verify', 'HEAD') == grant_live['base_sha'],
+                      'GRANT_BINDING_CHANGED')
+            origin = _line(repo, 'config', '--local', '--get', 'remote.origin.url', ok=(0, 1))
+            repo_url = origin[:-4] if origin.endswith('.git') else origin
+            d.require(repo_url == grant_live['repository'], 'GRANT_REPOSITORY_MISMATCH')
+        profile, error = adapters.derive_profile(
+            provider='copilot', repo=repo, mode='implement', grant=captured,
+            evidence_dir=worker, mission_dir=directory, no_auto_update=True, guided_evidence_write=True)
+        d.require(error is None and profile['grant_sha256'] == captured['digest'], error or 'GRANT_BINDING_CHANGED')
+        d.require(not d.present(worker / 'result.json') and not d.present(Path(profile['usage_file'])),
+                  'GUIDED_STALE_ARTIFACT')
+        usage_before = _usage_fingerprint(profile['usage_file'])
+        argv, env = _native_invocation('copilot', executable, repo, profile, None,
+                                       ('--output-format', 'json', '-p', prompt))
+        log_path = worker / 'copilot.jsonl'
+
+    started = time.monotonic()
+    with os.fdopen(os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as log:
+        with subprocess.Popen(argv, cwd=repo, env=env, stdin=subprocess.DEVNULL, stdout=log, start_new_session=True) as worker_process:
+            try:
+                exit_code = worker_process.wait(timeout=MAX_WAIT)
+            except (KeyboardInterrupt, subprocess.TimeoutExpired):
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(worker_process.pid, signal.SIGKILL)
+                exit_code = worker_process.wait()
+                _evidence(directory, 'guided-worker', dict(provider=provider, worker_commands=1, exit_code=exit_code,
+                                                          elapsed_ms=int((time.monotonic() - started) * 1000),
+                                                          reported_usage='UNKNOWN', native_approval_prompts='UNKNOWN'))
+                raise d.Rejected('GUIDED_WORKER_INTERRUPTED') from None
+    if provider == 'codex':
+        usage = _parse_codex_usage(log_path)
+        _evidence(directory, 'guided-worker', dict(provider=provider, worker_commands=1, exit_code=exit_code,
+                                                  elapsed_ms=int((time.monotonic() - started) * 1000),
+                                                  reported_usage=usage, native_approval_prompts='UNKNOWN'))
+    else:
+        usage, usage_status, denials = _parse_copilot_observations(log_path, profile['usage_file'], usage_before)
+        _evidence(directory, 'guided-worker', dict(provider=provider, worker_commands=1, exit_code=exit_code,
+                                                  elapsed_ms=int((time.monotonic() - started) * 1000),
+                                                  reported_usage=usage, usage_artifact=usage_status,
+                                                  runtime_denials=denials, native_approval_prompts='UNKNOWN'))
+        d.require(not usage_status.startswith(('STALE', 'INVALID')), 'GUIDED_USAGE_ARTIFACT_INVALID')
     d.require(exit_code == 0, 'GUIDED_WORKER_FAILED')
 
 
 def _guided(repo, directory, values, seconds):
+    from . import adapters
+
+    provider = values.get('--provider', 'codex')
+    d.require(provider in adapters.SUPPORTED_PROFILE_PROVIDERS, 'USAGE')
     checks = dict(security_checks=sorted(set(values['--security-check'])),
                   verification=list(dict.fromkeys(values['--verify-command'])))
-    codex = shutil.which('codex')
-    d.require(codex is not None, 'CODEX_UNAVAILABLE')
+    executable = shutil.which(provider)
+    d.require(executable is not None, 'CODEX_UNAVAILABLE' if provider == 'codex' else 'COPILOT_UNAVAILABLE')
+    if provider == 'copilot':
+        _, err = adapters._copilot_context(repo)
+        if err:
+            raise d.Rejected('COPILOT_CONTEXT_INVALID' if 'COPILOT_CONTEXT_INVALID' in err
+                             else 'COPILOT_CONTEXT_UNAVAILABLE')
     captured, _ = grant(repo, directory, values['--mission-text'], values['--allow'], values['--check'],
                         base=values['--base'], guided_checks=checks)
     _scope_command('baseline', repo, directory, out=directory / 'baseline.json')
     (directory / 'baseline.json').chmod(0o600)
-    _run_guided_worker(repo, directory, captured, codex, checks['verification'])
+    if provider == 'codex':
+        _run_guided_worker(repo, directory, captured, executable, checks['verification'])
+    else:
+        _run_guided_worker(repo, directory, captured, executable, checks['verification'], provider=provider)
     result = wait(repo, directory, seconds, message=values.get('--message', values['--mission-text']))
     if result['phase'] != 'AWAITING_GATE_2':
         return result
@@ -1546,12 +1633,15 @@ def main(argv):
             guided = '--guided' in argv[1:]
             if guided:
                 values = _options(argv[1:], ('--repo', '--message', '--wait', '--mission-text', '--start-sha',
-                                             '--checkout', '--branch', '--base'),
+                                             '--checkout', '--branch', '--base', '--provider'),
                                   ('--allow', '--check', '--security-check', '--verify-command'),
                                   ('--guided', '--no-security-checks'))
                 d.require(all(values.get(flag) for flag in ('--mission-text', '--start-sha', '--checkout',
                                                             '--branch', '--base', '--allow', '--check',
                                                             '--verify-command')), 'USAGE')
+                if '--provider' in values:
+                    from . import adapters
+                    d.require(values['--provider'] in adapters.SUPPORTED_PROFILE_PROVIDERS, 'USAGE')
                 d.require(all(d.text(value) for key in ('--security-check', '--verify-command')
                               for value in values[key]), 'USAGE')
                 d.require(bool(values['--security-check']) != bool(values.get('--no-security-checks')), 'USAGE')

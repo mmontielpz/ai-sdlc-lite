@@ -523,7 +523,7 @@ def _copilot_context(repo_path):
 
 def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha256=None,
                    evidence_dir=None, kuwaken_bin=None, allow_kuwaken=False, grant=None, mission_dir=None,
-                   no_auto_update=False):
+                   no_auto_update=False, guided_evidence_write=False):
     """Derive a deterministic, session-scoped native CLI argument profile without executing anything."""
     if grant is not None and mode == 'implement':
         allowed_paths = grant.get('allowed_paths', ()) if isinstance(grant, dict) else ()
@@ -586,6 +586,8 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
     if provider == 'codex':
         if no_auto_update:
             return None, '--no-auto-update is supported only for Copilot'
+        if guided_evidence_write:
+            return None, 'guided_evidence_write is supported only for Copilot'
         return {
             'contract': PROFILE_SCHEMA, 'provider': provider, 'mode': mode, 'assurance': 'POLICY_ONLY',
             'grant_sha256': grant_sha256 if mode == 'implement' else None,
@@ -596,6 +598,22 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
             'usage_file': None, 'args': [],
             'limitations': ['native policy is checked at launch; runtime enforcement and usage UNKNOWN'],
         }, None
+
+    guided_write_targets = []
+    if guided_evidence_write:
+        if mode != 'implement' or ev_path is None or mission_path is None or ev_path != mission_path / 'worker':
+            return None, 'guided_evidence_write requires implement mode with worker evidence directory'
+        if ev_path == repo_path or repo_path in ev_path.parents or ev_path in repo_path.parents:
+            return None, 'worker evidence overlaps repository'
+        result_path = ev_path / 'result.json'
+        try:
+            if stat.S_ISLNK(os.lstat(str(result_path)).st_mode):
+                return None, 'worker result path is a symlink'
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return None, 'worker result path is unreadable'
+        guided_write_targets = [str(result_path), str(ev_path / '*.log')]
 
     args = []
     if no_auto_update:
@@ -612,6 +630,8 @@ def derive_profile(provider, repo, mode='observe', allowed_paths=(), grant_sha25
         args += ['--allow-tool', 'shell(kuwaken:*)']
         args += ['--allow-tool', 'shell(%s:*)' % bin_path]
     for target in write_targets:
+        args += ['--allow-tool', 'write(%s)' % target]
+    for target in guided_write_targets:
         args += ['--allow-tool', 'write(%s)' % target]
     for deny in ('shell(git push:*)', 'shell(git commit:*)', 'shell(gh pr:*)', 'shell(copilot:*)'):
         args += ['--deny-tool', deny]

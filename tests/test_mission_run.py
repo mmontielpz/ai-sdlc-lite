@@ -900,6 +900,174 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(prompts.count('Type YES'), 1)
         self.assertEqual(self.host.mutations, ['push', 'create'])
 
+    def _add_context_to_repo(self):
+        (self.repo / 'AGENTS.md').write_text('Repository instructions.\n', encoding='utf-8')
+        skill = self.repo / '.agents' / 'skills' / 'kuwaken' / 'SKILL.md'
+        skill.parent.mkdir(parents=True, exist_ok=True)
+        skill.write_text('KUWAKEN skill.\n', encoding='utf-8')
+        self.git('add', 'AGENTS.md', '.agents/skills/kuwaken/SKILL.md')
+        self.git('commit', '-m', 'Add context')
+
+    def test_guided_copilot_end_to_end_reuses_lifecycle_with_narrow_profile_and_fresh_usage(self):
+        self.git('restore', '--', 'a.txt')
+        self.git('branch', '-m', 'master')
+        self._add_context_to_repo()
+        base = self.git('rev-parse', 'HEAD').strip()
+        target = Path(self.tmp.name) / 'guided-copilot'
+        self.host.repo = target
+        self.host.base_tip = base
+        self.host.security = {'CodeQL': ('completed', 'success')}
+        self.host.trunk['CodeQL'] = ('completed', 'success')
+        seen_argv = []
+        seen_env = {}
+
+        class FakeCopilotProcess:
+            pid = 99999
+
+            def __init__(self, argv, cwd, env, stdin, stdout, start_new_session):
+                seen_argv.extend(argv)
+                seen_env.update(env)
+                worker_dir = Path(env['KUWAKEN_EVIDENCE_DIR'])
+                (Path(cwd) / 'a.txt').write_text('copilot guided change\n', encoding='utf-8')
+                (worker_dir / 'check.log').write_text('ok\n', encoding='utf-8')
+                (worker_dir / 'result.json').write_text(json.dumps({
+                    'schema': 'ai-sdlc-lite-result/1', 'task_id': 'guided-copilot', 'baseline_sha': base,
+                    'baseline_dirty_paths': [], 'allowed_paths': ['a.txt'], 'modified_paths': ['a.txt'],
+                    'verification': [{'command': 'fixture-check', 'exit_code': 0, 'evidence': 'check.log'}],
+                    'required_verification': ['fixture-check'], 'execution_state': 'complete',
+                    'claimed_status': 'PASS',
+                }), encoding='utf-8')
+                (worker_dir / 'copilot-usage.json').write_text(json.dumps({
+                    'totalUserRequests': 1, 'totalPremiumRequestCost': 1, 'totalNanoAiu': 500,
+                    'tokenDetails': {'input': {'tokenCount': 10}, 'output': {'tokenCount': 20}},
+                }), encoding='utf-8')
+                stdout.write((json.dumps({
+                    'type': 'tool.execution_complete', 'data': {'success': False, 'error': {'code': 'denied'}},
+                }) + '\n').encode('utf-8'))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def wait(self, timeout=None):
+                return 0
+
+        which = shutil.which
+        real_popen = subprocess.Popen
+        worker_launches = []
+
+        def dispatch_popen(argv, *args, **kwargs):
+            if argv and argv[0] == '/fake/copilot':
+                worker_launches.append(argv)
+                return FakeCopilotProcess(argv, kwargs['cwd'], kwargs['env'], kwargs['stdin'], kwargs['stdout'],
+                                          kwargs['start_new_session'])
+            return real_popen(argv, *args, **kwargs)
+
+        with patch.object(run.shutil, 'which', side_effect=lambda tool: '/fake/copilot' if tool == 'copilot' else which(tool)), \
+                patch.object(run.subprocess, 'Popen', side_effect=dispatch_popen):
+            code, result, prompts = self.here(
+                'resume', '--guided', '--provider', 'copilot', '--start-sha', base, '--checkout', str(target),
+                '--branch', 'feature/test', '--base', 'master', '--mission-text', 'Change a',
+                '--allow', 'a.txt', '--check', 'ci-gate', '--security-check', 'CodeQL',
+                '--verify-command', 'fixture-check', '--wait', '1', answer='YES\nYES\n', tty=True)
+        self.assertEqual((code, result['phase'], len(worker_launches)), (0, 'CLOSED', 1), result)
+        self.assertEqual((prompts + self.summary).count('Type YES'), 2)
+        self.assertEqual(self.host.mutations, CLOSURE_MUTATIONS)
+        self.assertEqual(seen_argv[0], '/fake/copilot')
+        self.assertIn('--output-format', seen_argv)
+        self.assertIn('json', seen_argv)
+        self.assertIn('-p', seen_argv)
+        self.assertIn('--no-auto-update', seen_argv)
+        self.assertIn('write(%s)' % (target / 'a.txt'), seen_argv)
+        self.assertIn('shell(git commit:*)', seen_argv)
+        self.assertIn('shell(git push:*)', seen_argv)
+        self.assertFalse(any(a.startswith('--allow-all') or a == '--yolo' for a in seen_argv))
+        mdir = run.default_directory(target, 'feature/test')
+        ev = d.load(mdir / 'evidence' / 'guided-worker.json')
+        self.assertEqual((ev['provider'], ev['worker_commands'], ev['runtime_denials']), ('copilot', 1, 1))
+        self.assertEqual(ev['reported_usage']['dollar_cost'], 'UNKNOWN')
+        self.assertEqual(ev['native_approval_prompts'], 'UNKNOWN')
+
+    def test_guided_copilot_blocks_missing_context_second_worker_and_invalid_artifacts(self):
+        # Missing Copilot context blocks before Gate 1 capture and never launches a worker.
+        self.git('restore', '--', 'a.txt')
+        self.git('branch', '-m', 'master')
+        base = self.git('rev-parse', 'HEAD').strip()
+        target = Path(self.tmp.name) / 'guided-copilot-noctx'
+        which = shutil.which
+        real_popen = subprocess.Popen
+        copilot_calls = []
+
+        def guard_popen(argv, *args, **kwargs):
+            if argv and argv[0] == '/fake/copilot':
+                copilot_calls.append(argv)
+                raise AssertionError('copilot should not launch')
+            return real_popen(argv, *args, **kwargs)
+
+        with patch.object(run.shutil, 'which', side_effect=lambda tool: '/fake/copilot' if tool == 'copilot' else which(tool)), \
+                patch.object(run.subprocess, 'Popen', side_effect=guard_popen):
+            code, blocked, prompts = self.here(
+                'resume', '--guided', '--provider', 'copilot', '--start-sha', base, '--checkout', str(target),
+                '--branch', 'feature/test', '--base', 'master', '--mission-text', 'Change a',
+                '--allow', 'a.txt', '--check', 'ci-gate', '--security-check', 'CodeQL',
+                '--verify-command', 'fixture-check', '--wait', '1', answer='YES\n', tty=True)
+        self.assertEqual((code, blocked['reasons']), (2, ['COPILOT_CONTEXT_UNAVAILABLE']), blocked)
+        self.assertEqual(prompts.count('Type YES'), 0)
+        self.assertEqual(copilot_calls, [])
+
+        # Invalid usage JSON fails closed and a second worker launch is refused.
+        self.git('checkout', '-q', '-b', 'feature/test')
+        self._add_context_to_repo()
+        grant_res = self.grant()
+        captured = d.load(self.directory / 'grant.json')
+        self.assertEqual(captured['digest'], grant_res['grant_sha256'])
+        run._scope_command('baseline', self.repo, self.directory, out=self.directory / 'baseline.json')
+        (self.directory / 'baseline.json').chmod(0o600)
+
+        class BadUsageProc:
+            pid = 99998
+
+            def __init__(self, argv, cwd, env, stdin, stdout, start_new_session):
+                (Path(env['KUWAKEN_EVIDENCE_DIR']) / 'copilot-usage.json').write_text('{bad', encoding='utf-8')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def wait(self, timeout=None):
+                return 0
+
+        def bad_usage_popen(argv, *args, **kwargs):
+            if argv and argv[0] == '/fake/copilot':
+                return BadUsageProc(argv, kwargs['cwd'], kwargs['env'], kwargs['stdin'], kwargs['stdout'],
+                                    kwargs['start_new_session'])
+            return real_popen(argv, *args, **kwargs)
+
+        with patch.object(run.subprocess, 'Popen', side_effect=bad_usage_popen):
+            with self.assertRaisesRegex(d.Rejected, 'GUIDED_USAGE_ARTIFACT_INVALID'):
+                run._run_guided_worker(self.repo, self.directory, captured, '/fake/copilot', ['fixture-check'],
+                                       provider='copilot')
+        # Second worker into the same execution is refused without launching.
+        with patch.object(run.subprocess, 'Popen', side_effect=guard_popen):
+            with self.assertRaisesRegex(d.Rejected, 'GUIDED_WORKER_ALREADY_RAN'):
+                run._run_guided_worker(self.repo, self.directory, captured, '/fake/copilot', ['fixture-check'],
+                                       provider='copilot')
+            self.assertEqual(copilot_calls, [])
+
+        # Mismatched baseline_sha in result.json fails closed in _verify_guided.
+        (self.directory / 'worker' / 'result.json').write_text(json.dumps({
+            'schema': 'ai-sdlc-lite-result/1', 'task_id': 'bad', 'baseline_sha': '0' * 40,
+            'baseline_dirty_paths': [], 'allowed_paths': ['a.txt'], 'modified_paths': ['a.txt'],
+            'verification': [], 'required_verification': ['fixture-check'], 'execution_state': 'complete',
+            'claimed_status': 'PASS',
+        }), encoding='utf-8')
+        with self.assertRaisesRegex(d.Rejected, 'GUIDED_RESULT_SCOPE_MISMATCH'):
+            run._verify_guided(self.repo, self.directory, captured, {'verification': ['fixture-check']})
+
 
 class ReconciliationTests(unittest.TestCase):
     git = fx.NativeCLITests.git

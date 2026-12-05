@@ -40,7 +40,7 @@ EXPECTED = {  # the locked classification; any change must be a deliberate, evid
     'claude-code': {**dict.fromkeys(CAPABILITIES, U), 'version_detect': S, 'skill_install': S, 'skill_discovery': S,
                     'skill_invocation': S, 'noninteractive_run': S, 'structured_output': S, 'usage_reporting': S},
     'copilot': {'version_detect': S, 'skill_install': S, 'skill_discovery': S, 'skill_invocation': S,
-                'instruction_file': N, 'noninteractive_run': S, 'structured_output': U, 'resume': U, 'cancellation': U,
+                'instruction_file': S, 'noninteractive_run': S, 'structured_output': S, 'resume': U, 'cancellation': U,
                 'timeout': U, 'native_sandbox': N, 'native_approval': N, 'usage_reporting': S},
     'codex': {'version_detect': S, 'skill_install': S, 'skill_discovery': N, 'skill_invocation': S,
               'instruction_file': N, 'noninteractive_run': S, 'structured_output': S, 'resume': U, 'cancellation': U,
@@ -208,10 +208,10 @@ class StatusEvidenceConsistency(Project):
         self.assert_invalid(self.setCap('skill_install', basis='none'), 'SUPPORTED requires')
 
     def test_not_qualified_requires_documentation_or_configuration_evidence(self):
-        self.assert_invalid(self.setCap('instruction_file', basis='observed'), 'NOT_QUALIFIED requires')
-        self.assert_invalid(self.setCap('instruction_file', basis='none'), 'NOT_QUALIFIED requires')
-        self.assert_invalid(self.setCap('instruction_file', evidence=[]), 'NOT_QUALIFIED requires')
-        self.assert_valid(self.setCap('instruction_file', basis='configuration'))
+        self.assert_invalid(self.setCap('native_approval', basis='observed'), 'NOT_QUALIFIED requires')
+        self.assert_invalid(self.setCap('native_approval', basis='none'), 'NOT_QUALIFIED requires')
+        self.assert_invalid(self.setCap('native_approval', evidence=[]), 'NOT_QUALIFIED requires')
+        self.assert_valid(self.setCap('native_approval', basis='configuration'))
 
     def test_unknown_requires_no_basis_and_no_evidence(self):
         self.assert_invalid(self.setCap('resume', evidence=['README.md']), 'UNKNOWN requires')
@@ -921,6 +921,37 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn('COPILOT_CONTEXT_UNAVAILABLE', err)
         run_mock.assert_not_called()
+
+    def test_copilot_guided_evidence_write_is_narrow_and_preserves_deny_rules(self):
+        mission_dir = self.base / 'mission'
+        mission_dir.mkdir(mode=0o700)
+        worker_dir = mission_dir / 'worker'
+        worker_dir.mkdir(mode=0o700)
+        profile, err = adapters.derive_profile(
+            'copilot', self.repo, mode='implement', allowed_paths=['a.txt'], grant_sha256='a' * 64,
+            evidence_dir=worker_dir, mission_dir=mission_dir, no_auto_update=True, guided_evidence_write=True)
+        self.assertIsNone(err)
+        self.assertIn('write(%s)' % (self.repo / 'a.txt'), profile['args'])
+        self.assertIn('write(%s)' % (worker_dir / 'result.json'), profile['args'])
+        self.assertIn('write(%s)' % (worker_dir / '*.log'), profile['args'])
+        self.assertNotIn('write(%s)' % worker_dir, profile['args'])
+        self.assertNotIn('write(%s)' % (worker_dir / 'copilot-usage.json'), profile['args'])
+        self.assertNotIn('write(%s)' % mission_dir, profile['args'])
+        self.assertFalse(any(a.startswith('--allow-all') or a == '--yolo' for a in profile['args']))
+        for denied in ('shell(git push:*)', 'shell(git commit:*)', 'shell(gh pr:*)', 'shell(copilot:*)'):
+            self.assertIn(denied, profile['args'])
+
+        # Rejects wrong evidence dir, observe mode, or symlinked result.json
+        self.assertIsNotNone(adapters.derive_profile(
+            'copilot', self.repo, mode='implement', allowed_paths=['a.txt'], grant_sha256='a' * 64,
+            evidence_dir=self.evidence, mission_dir=mission_dir, guided_evidence_write=True)[1])
+        self.assertIsNotNone(adapters.derive_profile(
+            'copilot', self.repo, mode='observe', evidence_dir=worker_dir,
+            mission_dir=mission_dir, guided_evidence_write=True)[1])
+        (worker_dir / 'result.json').symlink_to(self.repo / 'a.txt')
+        self.assertIsNotNone(adapters.derive_profile(
+            'copilot', self.repo, mode='implement', allowed_paths=['a.txt'], grant_sha256='a' * 64,
+            evidence_dir=worker_dir, mission_dir=mission_dir, guided_evidence_write=True)[1])
 
     def test_codex_native_policy_matches_exact_grant_paths(self):
         profile, error = adapters.derive_profile('codex', self.repo, mode='implement',
