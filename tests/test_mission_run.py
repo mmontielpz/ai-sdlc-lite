@@ -1074,6 +1074,213 @@ class LifecycleTests(unittest.TestCase):
             self.directory / 'worker' / 'copilot.jsonl', str(self.directory / 'worker' / 'absent-usage.json'), None)
         self.assertEqual((usage, status, denials), ('UNKNOWN', 'MISSING (metrics UNKNOWN)', 0))
 
+    def test_guided_copilot_verify_runner_execution_revalidation_and_tamper_controls(self):
+        self.git('restore', '--', 'a.txt')
+        self.git('branch', '-m', 'master')
+        self._add_context_to_repo()
+        base = self.git('rev-parse', 'HEAD').strip()
+
+        # 1. Unsafe verification commands fail closed before Gate 1 capture.
+        which = shutil.which
+        bad_target = Path(self.tmp.name) / 'guided-bad-cmd'
+        for bad_cmd in ('python3 -c "print(1)" && echo x', 'git diff --check; id', 'git diff | cat',
+                        'git diff > out.log', 'echo `id`', 'echo $(id)', 'bash -c "true"', 'sh -c "true"'):
+            with self.subTest(bad_cmd=bad_cmd):
+                with patch.object(run.shutil, 'which', side_effect=lambda t: '/fake/copilot' if t == 'copilot' else which(t)):
+                    code, res, _ = self.here(
+                        'resume', '--guided', '--provider', 'copilot', '--start-sha', base,
+                        '--checkout', str(bad_target), '--branch', 'feature/bad-cmd', '--base', 'master',
+                        '--mission-text', 'Bad cmd', '--allow', 'a.txt', '--check', 'ci-gate',
+                        '--no-security-checks', '--verify-command', bad_cmd, '--wait', '1',
+                        answer='YES\n', tty=True)
+                self.assertEqual((code, res['reasons']), (2, ['GUIDED_VERIFY_COMMAND_UNSAFE']), (bad_cmd, res))
+
+        # 2. Guided Copilot worker executes generated 0500 verify-runner with zero args and preserves exact output/exit.
+        target = Path(self.tmp.name) / 'guided-verify-ok'
+        self.host.repo = target
+        self.host.base_tip = base
+        self.host.security = {}
+        seen_argv = []
+        runner_outputs = []
+        which = shutil.which
+        real_popen = subprocess.Popen
+        check_cmd = '%s -B -c "print(\'VERIFIED_PY_OK\')"' % sys.executable
+
+        class RunnerInvokingCopilot:
+            def __init__(self, argv, cwd, env, stdin, stdout, start_new_session):
+                seen_argv.extend(argv)
+                mdir = Path(env['KUWAKEN_MISSION_DIR'])
+                worker_dir = Path(env['KUWAKEN_EVIDENCE_DIR'])
+                runner = mdir / 'verify-runner'
+                (Path(cwd) / 'a.txt').write_text('verified edit\n', encoding='utf-8')
+                # Runner rejects extra arguments without executing commands.
+                arg_rej = subprocess.run([str(runner), 'extra-arg'], cwd=cwd, capture_output=True, text=True)
+                runner_outputs.append(('arg_rej', arg_rej.returncode, arg_rej.stdout, arg_rej.stderr))
+                # Runner with zero arguments runs the exact authorized checks and preserves stdout + exit 0.
+                ok = subprocess.run([str(runner)], cwd=cwd, capture_output=True, text=True)
+                runner_outputs.append(('ok', ok.returncode, ok.stdout, ok.stderr))
+                (worker_dir / 'verification.log').write_text(ok.stdout, encoding='utf-8')
+                (worker_dir / 'result.json').write_text(json.dumps({
+                    'schema': 'ai-sdlc-lite-result/1', 'task_id': 'guided-verify-ok', 'baseline_sha': base,
+                    'baseline_dirty_paths': [], 'allowed_paths': ['a.txt'], 'modified_paths': ['a.txt'],
+                    'verification': [
+                        {'command': check_cmd, 'exit_code': ok.returncode, 'evidence': 'verification.log'},
+                        {'command': 'git diff --check', 'exit_code': ok.returncode, 'evidence': 'verification.log'},
+                    ],
+                    'required_verification': [check_cmd, 'git diff --check'],
+                    'execution_state': 'complete', 'claimed_status': 'PASS',
+                }), encoding='utf-8')
+                (worker_dir / 'copilot-usage.json').write_text(json.dumps({'totalUserRequests': 1}), encoding='utf-8')
+                stdout.write(b'\n')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def wait(self, timeout=None):
+                return 0
+
+        def dispatch_popen(argv, *args, **kwargs):
+            if argv and argv[0] == '/fake/copilot':
+                return RunnerInvokingCopilot(argv, kwargs['cwd'], kwargs['env'], kwargs['stdin'], kwargs['stdout'],
+                                             kwargs['start_new_session'])
+            return real_popen(argv, *args, **kwargs)
+
+        with patch.object(run.shutil, 'which', side_effect=lambda t: '/fake/copilot' if t == 'copilot' else which(t)), \
+                patch.object(run.subprocess, 'Popen', side_effect=dispatch_popen):
+            code, result, _ = self.here(
+                'resume', '--guided', '--provider', 'copilot', '--start-sha', base, '--checkout', str(target),
+                '--branch', 'feature/test', '--base', 'master', '--mission-text', 'Verify via runner',
+                '--allow', 'a.txt', '--check', 'ci-gate', '--no-security-checks',
+                '--verify-command', check_cmd, '--verify-command', 'git diff --check', '--wait', '1',
+                answer='YES\nNO\n', tty=True)
+        # Gate 2 refused with NO -> BLOCKED (APPROVAL_REQUIRED) after verified draft PR creation.
+        self.assertEqual((code, result['reasons']), (2, ['APPROVAL_REQUIRED']), result)
+        mdir = run.default_directory(target, 'feature/test')
+        runner = mdir / 'verify-runner'
+        self.assertIn('shell(%s)' % runner, seen_argv)
+        self.assertNotIn('shell(%s:*)' % runner, seen_argv)
+        self.assertFalse(any(a.startswith('shell(python') for a in seen_argv))
+        self.assertEqual(runner_outputs[0][1], 2)
+        self.assertNotIn('VERIFIED_PY_OK', runner_outputs[0][2])
+        self.assertIn('unauthorized arguments rejected', runner_outputs[0][3])
+        self.assertEqual(runner_outputs[1][1], 0, runner_outputs[1])
+        self.assertIn('VERIFIED_PY_OK', runner_outputs[1][2])
+        ev = d.load(mdir / 'evidence' / 'guided-worker.json')
+        self.assertEqual(ev['verify_runner_integrity'], 'INTACT')
+        self.assertEqual(ev['verify_runner_sha256'], fx_sha(runner))
+
+        # Copied/relocated runner refuses execution.
+        copied = Path(self.tmp.name) / 'copied-runner'
+        copied.write_bytes(runner.read_bytes())
+        copied.chmod(0o500)
+        moved = subprocess.run([str(copied)], cwd=target, capture_output=True, text=True)
+        self.assertEqual(moved.returncode, 2)
+        self.assertIn('runner path mismatch', moved.stderr)
+
+        # 3. Direct revalidation checks: nonzero exit preserved, expiry, drift, tampered context/baseline/permissions.
+        rev_repo = Path(self.tmp.name) / 'rev-repo'
+        rev_dir = Path(self.tmp.name) / 'rev-mission'
+        rev_dir.mkdir(mode=0o700)
+        run._clone_checkout(self.repo, rev_repo, base, 'feature/rev',
+                            self.request['repository'], run._source_metadata(self.repo)[1], 'PREPARE_BASELINE_MISMATCH')
+        fail_cmd = '%s -B -c "import sys; print(\'FAIL_MSG\'); sys.exit(7)"' % sys.executable
+        second_cmd = '%s -B -c "print(\'SHOULD_NOT_RUN\')"' % sys.executable
+        with patch('sys.stdin', fx.io.StringIO('YES\n')), patch.object(sys.stdin, 'isatty', return_value=True), \
+                contextlib.redirect_stderr(fx.io.StringIO()):
+            cap, _ = run.grant(rev_repo, rev_dir, 'Rev check', ['a.txt'], ['ci-gate'], base='master',
+                               guided_checks={'security_checks': [], 'verification': [fail_cmd, second_cmd]})
+        run._scope_command('baseline', rev_repo, rev_dir, out=rev_dir / 'baseline.json')
+        (rev_dir / 'baseline.json').chmod(0o600)
+        rev_runner, _, _ = run._create_verify_runner(rev_repo, rev_dir, cap, [fail_cmd, second_cmd])
+
+        # Actual nonzero exit code 7 preserved and stops before second_cmd.
+        failed = subprocess.run([str(rev_runner)], cwd=rev_repo, capture_output=True, text=True)
+        self.assertEqual(failed.returncode, 7)
+        self.assertIn('FAIL_MSG', failed.stdout)
+        self.assertNotIn('SHOULD_NOT_RUN', failed.stdout)
+
+        # Expired grant fails closed at invocation time without running commands.
+        err_buf = fx.io.StringIO()
+        with contextlib.redirect_stderr(err_buf):
+            rc = run.run_verify_runner(
+                str(rev_runner), str(rev_dir), str(rev_repo), cap['digest'], cap['base_sha'],
+                cap['branch'], cap['repository'], [fail_cmd, second_cmd],
+                clock=lambda: cap['expires_at'] + 10)
+        self.assertEqual(rc, 2)
+        self.assertIn('GRANT_EXPIRED', err_buf.getvalue())
+
+        # Writable runner rejected at invocation time.
+        rev_runner.chmod(0o700)
+        err_buf = fx.io.StringIO()
+        with contextlib.redirect_stderr(err_buf):
+            rc = run.run_verify_runner(
+                str(rev_runner), str(rev_dir), str(rev_repo), cap['digest'], cap['base_sha'],
+                cap['branch'], cap['repository'], [fail_cmd, second_cmd])
+        self.assertEqual(rc, 2)
+        self.assertIn('GUIDED_VERIFY_RUNNER_UNSAFE', err_buf.getvalue())
+        rev_runner.chmod(0o500)
+
+        # Checkout HEAD drift rejected at invocation time.
+        (rev_repo / 'a.txt').write_text('drift\n', encoding='utf-8')
+        subprocess.run(['git', '-C', str(rev_repo), 'add', 'a.txt'], check=True)
+        subprocess.run(['git', '-C', str(rev_repo), '-c', 'user.name=T', '-c', 'user.email=t@e',
+                        'commit', '-q', '-m', 'drift'], check=True)
+        err_buf = fx.io.StringIO()
+        with contextlib.redirect_stderr(err_buf):
+            rc = run.run_verify_runner(
+                str(rev_runner), str(rev_dir), str(rev_repo), cap['digest'], cap['base_sha'],
+                cap['branch'], cap['repository'], [fail_cmd, second_cmd])
+        self.assertEqual(rc, 2)
+        self.assertIn('GRANT_BINDING_CHANGED', err_buf.getvalue())
+
+        # 4. Post-worker replacement of verify-runner fails closed with GUIDED_VERIFY_RUNNER_TAMPERED.
+        tamp_repo = Path(self.tmp.name) / 'tamp-repo'
+        tamp_dir = Path(self.tmp.name) / 'tamp-mission'
+        tamp_dir.mkdir(mode=0o700)
+        run._clone_checkout(self.repo, tamp_repo, base, 'feature/tamp',
+                            self.request['repository'], run._source_metadata(self.repo)[1], 'PREPARE_BASELINE_MISMATCH')
+        with patch('sys.stdin', fx.io.StringIO('YES\n')), patch.object(sys.stdin, 'isatty', return_value=True), \
+                contextlib.redirect_stderr(fx.io.StringIO()):
+            tamp_cap, _ = run.grant(tamp_repo, tamp_dir, 'Tamper check', ['a.txt'], ['ci-gate'], base='master',
+                                    guided_checks={'security_checks': [], 'verification': ['git diff --check']})
+        run._scope_command('baseline', tamp_repo, tamp_dir, out=tamp_dir / 'baseline.json')
+        (tamp_dir / 'baseline.json').chmod(0o600)
+
+        class TamperingCopilot:
+            def __init__(self, argv, cwd, env, stdin, stdout, start_new_session):
+                rpath = Path(env['KUWAKEN_MISSION_DIR']) / 'verify-runner'
+                rpath.unlink()
+                rpath.write_text('#!/usr/bin/env python3\nprint("REPLACED")\n', encoding='utf-8')
+                rpath.chmod(0o500)
+                (Path(env['KUWAKEN_EVIDENCE_DIR']) / 'copilot-usage.json').write_text(
+                    json.dumps({'totalUserRequests': 1}), encoding='utf-8')
+                stdout.write(b'\n')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def wait(self, timeout=None):
+                return 0
+
+        def tamper_popen(argv, *args, **kwargs):
+            if argv and argv[0] == '/fake/copilot':
+                return TamperingCopilot(argv, kwargs['cwd'], kwargs['env'], kwargs['stdin'], kwargs['stdout'],
+                                        kwargs['start_new_session'])
+            return real_popen(argv, *args, **kwargs)
+
+        with patch.object(run.subprocess, 'Popen', side_effect=tamper_popen):
+            with self.assertRaisesRegex(d.Rejected, 'GUIDED_VERIFY_RUNNER_TAMPERED'):
+                run._run_guided_worker(tamp_repo, tamp_dir, tamp_cap, '/fake/copilot', ['git diff --check'],
+                                       provider='copilot')
+        tamp_ev = d.load(tamp_dir / 'evidence' / 'guided-worker.json')
+        self.assertEqual(tamp_ev['verify_runner_integrity'], 'TAMPERED')
+
 
 class ReconciliationTests(unittest.TestCase):
     git = fx.NativeCLITests.git
