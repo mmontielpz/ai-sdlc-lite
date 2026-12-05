@@ -54,12 +54,12 @@
       "note": "Loaded .agents/skills/kuwaken/SKILL.md and quality-and-security.md and completed bounded ST-03 task with kuwaken verify PASS."
     },
     "instruction_file": {
-      "status": "NOT_QUALIFIED",
-      "basis": "documented",
+      "status": "SUPPORTED",
+      "basis": "observed",
       "evidence": [
         "QUALIFICATION_MATRIX.md"
       ],
-      "note": "AGENTS.md is the documented instruction file; behavior is not independently observed."
+      "note": "AGENTS.md discovered natively (copilot instruction list) and consumed without manual injection in agent-operated M05 non-interactive smoke on 1.0.121 (Linux); independent human clean-room G3/G10 and interactive TTY remain pending."
     },
     "noninteractive_run": {
       "status": "SUPPORTED",
@@ -70,10 +70,12 @@
       "note": "copilot -p ... --allow-all-tools --allow-all-paths --max-autopilot-continues 15 -s completed cleanly (exit 0, 72s) on Linux."
     },
     "structured_output": {
-      "status": "UNKNOWN",
-      "basis": "none",
-      "evidence": [],
-      "note": "Not recorded."
+      "status": "SUPPORTED",
+      "basis": "observed",
+      "evidence": [
+        "QUALIFICATION_MATRIX.md"
+      ],
+      "note": "--output-format json emitted structured JSONL tool, denial, and assistant events in agent-operated M05 non-interactive smoke on 1.0.121 (Linux); interactive TTY remains untested."
     },
     "resume": {
       "status": "UNKNOWN",
@@ -109,7 +111,7 @@
         "QUALIFICATION_MATRIX.md",
         "README.md"
       ],
-      "note": "Native prompts exist; command matching and prompt reduction are unqualified."
+      "note": "Non-interactive -p runtime denials were observed on 1.0.121 (Linux, agent-operated M05 smoke); interactive TTY prompts, prompt observability, and command matching remain NOT_TESTED/UNKNOWN."
     },
     "usage_reporting": {
       "status": "SUPPORTED",
@@ -128,7 +130,7 @@
     "The version is a historical observation, not a compatibility claim for any installed version.",
     "Installer readiness is Copilot discovery only and does not establish task approval or sandbox enforcement.",
     "No live qualification has been run; a declaration is not a qualification.",
-    "ST-03 observed bounded live qualification on Linux (1.0.117); independent human G3/G10 and non-Linux platforms remain pending."
+    "ST-03 observed bounded live qualification on Linux (1.0.117); agent-operated M05 non-interactive smoke observed 1.0.121 on Linux (QUALIFICATION_MATRIX.md); independent human G3/G10, interactive TTY, deep qualification, and non-Linux platforms remain pending."
   ],
   "execution_authorized": false
 }
