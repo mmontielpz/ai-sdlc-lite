@@ -831,7 +831,7 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         self.assertIn('grant_sha256', err)
 
         # unsupported provider and unsafe paths are refused
-        self.assertIsNotNone(adapters.derive_profile('codex', self.repo)[1])
+        self.assertEqual(adapters.derive_profile('codex', self.repo)[0]['args'], [])
         self.assertIsNotNone(adapters.derive_profile('copilot', self.repo, mode='implement',
                                                      allowed_paths=['../escape.txt'], grant_sha256='a' * 64)[1])
 
@@ -842,6 +842,95 @@ class ProviderProfileAndLauncherTests(unittest.TestCase):
         self.assertIn(str(self.fake_bin), opt['args'])
         self.assertIn('shell(%s:*)' % self.kuwaken_bin, opt['args'])
         self.assertTrue(any('POLICY_ONLY' in note and 'kuwaken' in note for note in opt['limitations']))
+
+    def test_codex_native_policy_matches_exact_grant_paths(self):
+        profile, error = adapters.derive_profile('codex', self.repo, mode='implement',
+                                                 allowed_paths=['a.txt'], grant_sha256='a' * 64,
+                                                 mission_dir=self.state, evidence_dir=self.evidence)
+        self.assertIsNone(error)
+        filesystem = {':minimal': 'read', str(self.repo): 'read',
+                      str(self.repo / 'a.txt'): 'write', str(self.evidence): 'write'}
+        filesystem['glob_scan_max_depth'] = None
+        policy = {'filesystem': filesystem, 'network': {'enabled': False, 'domains': None},
+                  'extends': None, 'workspace_roots': None, 'credentials': None}
+        config = {'default_permissions': 'bounded', 'permissions': {'bounded': policy},
+                  'sandbox_mode': None, 'approval_policy': 'on-request'}
+        self.assertIsNone(adapters.codex_policy(profile, config, None))
+        for changed in ({'sandbox_mode': 'workspace-write'}, {'approval_policy': 'on-failure'},
+                        {'default_permissions': ':workspace'}, {'workspace_roots': ['/tmp']},
+                        {'default_permissions': None}):
+            self.assertIsNotNone(adapters.codex_policy(profile, dict(config, **changed), None), changed)
+        for root in (self.repo, self.repo / '.git', self.state, self.base):
+            with mock.patch.dict(filesystem, {str(root): 'write'}):
+                self.assertIn('exceeds the grant', adapters.codex_policy(profile, config, None))
+        with mock.patch.dict(policy, {'extends': ':workspace'}):
+            self.assertIsNotNone(adapters.codex_policy(profile, config, None))
+        self.assertIsNotNone(adapters.codex_policy(profile, config, {}))
+
+    def test_codex_launcher_preserves_effective_policy_and_blocks_unclassified_policy(self):
+        commands = ['codex', '--repo', str(self.repo), '--mode', 'observe']
+        native = {'codex': '/usr/bin/codex', 'kuwaken': str(self.kuwaken_bin)}
+        with mock.patch('ai_sdlc.mission_run._codex_config', return_value=(
+                {'default_permissions': ':read-only', 'approval_policy': 'never'}, None)) as inspect:
+            code, _, error, run_mock = self._run_cli_inproc(commands, which_map=native)
+            self.assertEqual(code, 0, error)
+            inspect.assert_called_once()
+            run_mock.assert_called_once()
+            self.assertEqual(run_mock.call_args.args[0], ['/usr/bin/codex'])
+            self.assertEqual(run_mock.call_args.kwargs['env']['KUWAKEN_PROVIDER'], 'codex')
+            self.assertIn('POLICY_ONLY', error)
+            self.assertIn('UNKNOWN', error)
+        with mock.patch('ai_sdlc.mission_run._codex_config', return_value=(
+                {'default_permissions': ':workspace', 'approval_policy': 'never'}, None)):
+            code, _, error, run_mock = self._run_cli_inproc(commands, which_map=native)
+            self.assertEqual(code, 2)
+            self.assertIn('requires an effective native read-only policy', error)
+            run_mock.assert_not_called()
+
+    def test_codex_launches_one_worker_after_rechecking_bound_grant(self):
+        captured, directory = self._capture_grant()
+        real_git = subprocess.run
+        mapping = {'codex': '/usr/bin/codex', 'kuwaken': str(self.kuwaken_bin), 'git': shutil.which('git')}
+        model = mock.Mock(return_value=subprocess.CompletedProcess([], 0))
+
+        def dispatch(argv, **options):
+            return model(argv, **options) if argv[0] == mapping['codex'] else real_git(argv, **options)
+
+        config = {'default_permissions': 'bounded', 'approval_policy': 'never',
+                  'permissions': {'bounded': {'filesystem': {':minimal': 'read',
+                                                           str(self.repo / 'a.txt'): 'write'}}}}
+        args = ['codex', '--repo', str(self.repo), '--mission', str(directory), '--mode', 'implement']
+        with mock.patch('ai_sdlc.mission_run._codex_config', return_value=(config, None)) as inspect:
+            code, _, error, _ = self._run_cli_inproc(args, which_map=mapping, run_side_effect=dispatch)
+            self.assertEqual(code, 0, error)
+            inspect.assert_called_once()
+            model.assert_called_once()
+            self.assertEqual(model.call_args.args[0], [mapping['codex']])
+            self.assertEqual(model.call_args.kwargs['env']['KUWAKEN_GRANT_SHA256'], captured['digest'])
+
+    def test_codex_implementation_rejects_expired_or_rebound_grant_before_native_probe(self):
+        from ai_sdlc import mission_run
+        self._capture_grant()
+        real_git = subprocess.run
+        mapping = {'codex': '/usr/bin/codex', 'kuwaken': str(self.kuwaken_bin), 'git': shutil.which('git')}
+
+        def git_only(argv, **options):
+            self.assertEqual(argv[0], mapping['git'])
+            return real_git(argv, **options)
+
+        args = ['codex', '--repo', str(self.repo), '--mode', 'implement']
+        with mock.patch('ai_sdlc.mission_run._codex_config') as inspect:
+            with mock.patch('ai_sdlc.mission.Mission._live',
+                            side_effect=mission_run.d.Rejected('GRANT_EXPIRED')):
+                code, _, error, _ = self._run_cli_inproc(args, which_map=mapping, run_side_effect=git_only)
+                self.assertEqual(code, 2)
+                self.assertIn('GRANT_EXPIRED', error)
+            subprocess.run(['git', '-C', str(self.repo), 'remote', 'set-url', 'origin',
+                            'https://github.com/org/different.git'], check=True)
+            code, _, error, _ = self._run_cli_inproc(args, which_map=mapping, run_side_effect=git_only)
+            self.assertEqual(code, 2)
+            self.assertIn('GRANT_REPOSITORY_MISMATCH', error)
+            inspect.assert_not_called()
 
     def test_adapter_profile_distinguishes_absent_valid_and_invalid_grants(self):
         # Absent grant -> defaults to observe (zero write rules); --mode implement fails closed

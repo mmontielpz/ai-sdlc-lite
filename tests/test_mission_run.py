@@ -840,6 +840,18 @@ class LifecycleTests(unittest.TestCase):
         self.guided_launches = launched.call_count
         return outcome
 
+    def test_guided_worker_uses_checked_native_policy_before_starting(self):
+        grant_result = self.grant()
+        captured = d.load(self.directory / 'grant.json')
+        self.assertEqual(captured['digest'], grant_result['grant_sha256'])
+        with patch.object(run, '_codex_config', return_value=(
+                {'default_permissions': ':workspace', 'approval_policy': 'never'}, None)) as inspect:
+            with self.assertRaisesRegex(d.Rejected, 'explicit native permission profile'):
+                run._run_guided_worker(self.repo, self.directory, captured, '/fake/codex', ['fixture-check'])
+        inspect.assert_called_once()
+        self.assertFalse((self.directory / 'worker' / 'codex.jsonl').exists())
+        self.assertEqual(self.host.mutations, [])
+
     def test_guided_fixture_closes_with_one_invocation_two_prompts_and_one_worker(self):
         self.host.security = {'CodeQL': ('completed', 'success')}
         self.host.trunk['CodeQL'] = ('completed', 'success')
